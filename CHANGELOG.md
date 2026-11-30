@@ -9,6 +9,8 @@ version being packed. Write for users: what changed for them, not how.
   **Share link: anyone with it** and **Share link: only me**. The link goes to your clipboard. Later, **Update shared page**
   uploads your changes to the same link, and **Stop sharing** deletes it. Settings › Account lists everything you shared.
   Accounts are open to people approved on Loom's waitlist.
+- **Your account at the top of the sidebar.** Signed in, your GitHub picture and @name show beside Loom's mark; click them for
+  Settings › Account.
 
 ## 0.4.37
 
