@@ -55,7 +55,7 @@ public sealed partial class PanelWorkspace
 	/// <returns>The host, or null for a panel that is not open or whose type is not host-bound.</returns>
 	public LoknHost? GetHost( Guid panelId ) => GetHostId( panelId ) is { } hostId ? _app.Hosts.Get( hostId ) : null;
 
-	/// <summary>Shows every waiting panel whose source is now on screen, in a split beside it, without moving the focus.</summary>
+	/// <summary>Shows every waiting panel whose source is now on screen, in a split beside it along its longer side, without moving the focus.</summary>
 	/// <remarks>Forgets waits that ended otherwise: the panel was shown, such as by the user, or closed.</remarks>
 	private void PlaceWaiting()
 	{
@@ -72,7 +72,7 @@ public sealed partial class PanelWorkspace
 			if ( Panes.FirstOrDefault( pane => pane.PanelId == besideId ) is not { } pane )
 				continue;
 
-			Root = Replace( Root, pane.Id, new DockSplit( Guid.NewGuid(), SplitAxis.Horizontal, DefaultRatio, pane, new DockPane( Guid.NewGuid(), panelId ) ) );
+			Root = Replace( Root, pane.Id, new DockSplit( Guid.NewGuid(), ComputeBalancedAxis( pane.Id ), DefaultRatio, pane, new DockPane( Guid.NewGuid(), panelId ) ) );
 			_waiting.Remove( waiting );
 		}
 	}

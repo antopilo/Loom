@@ -690,7 +690,9 @@ builder
 ## Workspace API
 
 - `Open(typeId, paneId: null, input: null)` fills an empty pane or splits an occupied
-  pane to the right, keeping every panel visible.
+  pane, keeping every panel visible: to the right while the pane is wider than tall,
+  else below, so panels opened one after another balance the layout instead of
+  making ever narrower columns. `OpenBeside` splits the same way.
 - `Activate(panelId)` focuses the pane containing the panel. A hidden panel (below)
   first comes back into the layout, in the active pane or beside it.
 - `OpenBeside(typeId, besidePanelId, input)` opens a panel in a split beside another.

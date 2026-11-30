@@ -11,6 +11,8 @@ version being packed. Write for users: what changed for them, not how.
   Accounts are open to people approved on Loom's waitlist.
 - **Your account at the top of the sidebar.** Signed in, your GitHub picture and @name show beside Loom's mark; click them for
   Settings › Account.
+- **Panels share the space better.** A panel that opens beside another, such as a report beside its chat, now goes below it when
+  that panel is already a narrow column, instead of making the columns ever narrower.
 
 ## 0.4.37
 

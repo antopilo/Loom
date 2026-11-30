@@ -310,6 +310,10 @@ internal static class BrowserChecks
 		var browsers = app.Panels.Panels.Where( panel => panel.TypeId == "browser.page" ).ToArray();
 		CoreChecks.Check( browsers.Length == 1 && app.Panels.Panes.Any( pane => pane.Id == sourcePane && pane.PanelId == source ), "A followed link opens a browser panel beside its source, which keeps its pane." );
 		CoreChecks.Check( app.Panels.Root is DockSplit { Axis: SplitAxis.Horizontal }, "The browser opens to the side of the source." );
+		var third = app.Panels.OpenBeside( "source.page", browsers[0].Id );
+		CoreChecks.Check( app.Panels.Root is DockSplit { Axis: SplitAxis.Horizontal, Second: DockSplit { Axis: SplitAxis.Vertical, Second: DockPane { PanelId: var below } } }
+			&& below == third, "A panel opened beside one in a column splits it below, balancing the layout." );
+		app.Panels.Close( third );
 
 		app.Panels.Activate( source );
 		app.OpenLink( new Uri( "https://github.com/a/b/pull/2" ), source );

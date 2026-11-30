@@ -8,6 +8,9 @@ public sealed partial class PanelWorkspace
 	/// <summary>Defines the initial equally sized split ratio.</summary>
 	private const double DefaultRatio = 0.5;
 
+	/// <summary>Defines the workspace's assumed width over its height, for choosing how a new split divides a pane: a landscape window less the sidebar.</summary>
+	private const double WorkspaceAspect = 1.6;
+
 	/// <summary>Defines the minimum stored split fraction.</summary>
 	private const double MinimumRatio = 0.05;
 
@@ -364,7 +367,8 @@ public sealed partial class PanelWorkspace
 		session.Lifetime.Dispose();
 	}
 
-	/// <summary>Puts a panel in a pane, filling it when empty or splitting it to open on its right, and makes it active.</summary>
+	/// <summary>Puts a panel in a pane, filling it when empty or splitting it along its longer side (<see cref="ComputeBalancedAxis"/>), and makes it
+	/// active.</summary>
 	private void Place( Guid panelId, DockPane pane )
 	{
 		var destination = pane.PanelId is null ? pane with
@@ -372,7 +376,7 @@ public sealed partial class PanelWorkspace
 			PanelId = panelId,
 		} : new DockPane( Guid.NewGuid(), panelId );
 		Root = Replace( Root, pane.Id, pane.PanelId is null ? destination
-			: new DockSplit( Guid.NewGuid(), SplitAxis.Horizontal, DefaultRatio, pane, destination ) );
+			: new DockSplit( Guid.NewGuid(), ComputeBalancedAxis( pane.Id ), DefaultRatio, pane, destination ) );
 		ActivePaneId = destination.Id;
 		_app.MarkChanged();
 	}
@@ -383,6 +387,26 @@ public sealed partial class PanelWorkspace
 		if ( FindPane( Root, ActivePaneId ) is null )
 			ActivePaneId = Panes[0].Id;
 	}
+
+	/// <summary>Chooses how a split of a pane keeps the layout balanced: side by side while the pane is wider than tall, else one above the other, so
+	/// panels opened one after another fill the workspace in turns instead of in ever narrower columns.</summary>
+	/// <param name="paneId">The pane to split.</param>
+	private SplitAxis ComputeBalancedAxis( Guid paneId )
+	{
+		var (width, height) = MeasurePane( Root, paneId, 1, 1 ) ?? (1, 1);
+		return width * WorkspaceAspect >= height ? SplitAxis.Horizontal : SplitAxis.Vertical;
+	}
+
+	/// <summary>Measures a pane as fractions of the workspace's width and height, or returns null when the subtree does not hold it.</summary>
+	private static (double Width, double Height)? MeasurePane( DockNode node, Guid paneId, double width, double height ) => node switch
+	{
+		DockPane pane => pane.Id == paneId ? (width, height) : null,
+		DockSplit { Axis: SplitAxis.Horizontal } split => MeasurePane( split.First, paneId, width * split.Ratio, height )
+			?? MeasurePane( split.Second, paneId, width * (1 - split.Ratio), height ),
+		DockSplit split => MeasurePane( split.First, paneId, width, height * split.Ratio )
+			?? MeasurePane( split.Second, paneId, width, height * (1 - split.Ratio) ),
+		_ => null,
+	};
 
 	/// <summary>Stores a panel factory and its owning module cancellation token.</summary>
 	private sealed record RegisteredPanel( PanelDefinition Definition, CancellationToken Lifetime );
