@@ -47,6 +47,8 @@
 	// again as a pen line on one overlay. The originals come back when the style changes.
 	const sketched = [];
 	let overlay = null;
+	// The attributes that place a shape, which a sketched copy draws as its path instead.
+	const geometry = new Set( ["d", "x", "y", "width", "height", "rx", "ry", "cx", "cy", "r", "x1", "y1", "x2", "y2", "points", "pathLength", "id"] );
 	const sketch = () => {
 		for ( const [original, copy] of sketched.splice( 0 ) )
 		{
@@ -57,9 +59,12 @@
 		if ( body.dataset.chart !== "sketch" )
 			return;
 		let seed = 1;
-		for ( const shape of document.querySelectorAll( ".report svg :is([class^='fill-'], .line, .area, .outlined, .shape, .stroke, .gridline)" ) )
+		// Every drawn shape of the report's figures, classed chart pieces and plain diagram boxes, lines and arrows alike; not the shapes that only
+		// define others (markers, patterns, clips, masks) nor Loom's own.
+		for ( const shape of document.querySelectorAll( "svg :is(path, rect, line, polyline, polygon, circle, ellipse)" ) )
 		{
-			if ( !( shape instanceof SVGGeometryElement ) || /m/.test( ( shape.getAttribute( "d" ) || "" ).slice( 1 ) ) )
+			if ( !( shape instanceof SVGGeometryElement ) || shape.closest( "defs, marker, pattern, clipPath, mask, symbol, [data-loom-ui]" )
+				|| /m/.test( ( shape.getAttribute( "d" ) || "" ).slice( 1 ) ) || getComputedStyle( shape ).display === "none" )
 				continue;
 			const pixels = shape.getScreenCTM()?.a || 1;
 			const subpaths = shape.tagName === "path" ? shape.getAttribute( "d" ).split( /(?=M)/ ) : [null];
@@ -92,7 +97,16 @@
 				else if ( shape.tagName === "rect" )
 				{
 					const w = shape.width.baseVal.value, h = shape.height.baseVal.value;
-					corners.push( w, w + h, 2 * w + h );
+					// A rounded box keeps its corners round: only its straight sides wobble.
+					if ( !shape.rx.baseVal.value && !shape.ry.baseVal.value )
+						corners.push( w, w + h, 2 * w + h );
+				}
+				else if ( ["polyline", "polygon"].includes( shape.tagName ) )
+				{
+					let walked = 0;
+					const points = [...shape.points];
+					for ( let k = 1; k < points.length; k++ )
+						corners.push( walked += Math.hypot( points[k].x - points[k - 1].x, points[k].y - points[k - 1].y ) );
 				}
 				corners.push( length );
 				for ( let c = corners.length - 1; c > 0; c-- )
@@ -129,11 +143,15 @@
 				if ( closed )
 					d += "Z";
 			}
+			// The copy looks like the shape: its class, colors, width, dashes, arrowheads and transform; only its outline is new.
 			const copy = document.createElementNS( ns, "path" );
-			copy.setAttribute( "class", shape.getAttribute( "class" ) );
+			for ( const attribute of shape.attributes )
+				if ( !geometry.has( attribute.name ) )
+					copy.setAttribute( attribute.name, attribute.value );
+			// A line has no inside, but a path does: it would fill the sliver its wobble makes.
+			if ( shape.tagName === "line" )
+				copy.setAttribute( "fill", "none" );
 			copy.setAttribute( "d", d );
-			if ( shape.getAttribute( "transform" ) )
-				copy.setAttribute( "transform", shape.getAttribute( "transform" ) );
 			shape.after( copy );
 			shape.style.display = "none";
 			sketched.push( [shape, copy] );
