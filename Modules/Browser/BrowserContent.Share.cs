@@ -8,7 +8,7 @@ using Microsoft.Web.WebView2.Core;
 namespace Lokn.Modules.Browser;
 
 /// <summary>Holds the Share button a page made by Loom shows in the address bar, such as a report: it saves the page as a PDF in Downloads and shows it
-/// in Explorer, or copies the whole page as an image.</summary>
+/// in Explorer, copies the whole page as an image, and, with a Loom account (<see cref="IArtifactSharing"/>), shares it as a link.</summary>
 internal sealed partial class BrowserContent
 {
 	/// <summary>Defines the largest image, in pixels, a page is copied as at twice its size; a longer page is copied at its own size.</summary>
@@ -29,7 +29,7 @@ internal sealed partial class BrowserContent
 	/// <summary>Counts exports, so only the latest clears the status it showed.</summary>
 	private int _shareCount;
 
-	/// <summary>Builds the Share button and, while it is open, its menu: Export as PDF and Copy as image.</summary>
+	/// <summary>Builds the Share button and, while it is open, its menu: Export as PDF, Copy as image, and the link items of a page file.</summary>
 	private Button BuildShare( Theme theme, BrowserTab tab )
 	{
 		var status = _shareStatus.Value;
@@ -43,6 +43,7 @@ internal sealed partial class BrowserContent
 		[
 			new MenuAction( "Export as PDF", () => _context.Run( () => Share( tab, ExportPdfAsync ) ) ),
 			new MenuAction( "Copy as image", () => _context.Run( () => Share( tab, CopyImageAsync ) ) ),
+			.. BuildLinkEntries( tab ),
 		];
 		button.Children =
 		[
@@ -53,6 +54,94 @@ internal sealed partial class BrowserContent
 			} ),
 		];
 		return button;
+	}
+
+	/// <summary>Builds the link items of a page file when Loom has an account service: Sign in to share; or share it for anyone with the link or only
+	/// the user; or, once shared, copy the link, upload the page again, change who can open it, and stop sharing.</summary>
+	private List<MenuEntry> BuildLinkEntries( BrowserTab tab )
+	{
+		if ( _context.App.Services.Get<IArtifactSharing>() is not { } sharing || !Uri.TryCreate( tab.Source, UriKind.Absolute, out var source ) || !source.IsFile )
+			return [];
+
+		var path = source.LocalPath;
+		var title = tab.LoomName ?? tab.Title;
+		if ( sharing.Account is not { } account )
+			return [new MenuSeparator(), new MenuAction( "Sign in to share a link\u2026", () => _context.Run( () =>
+			{
+				UpdateShareMenu( false );
+				sharing.SignIn();
+			} ) )];
+
+		var login = account.Login;
+		if ( _module.FindShared( path, login ) is not { } shared )
+			return
+			[
+				new MenuSeparator(),
+				new MenuAction( "Share link: anyone with it", () => ShareLink( tab, async () =>
+					CopyLink( path, login, await sharing.ShareAsync( title, BrowserModule.PackPage( path ), ArtifactVisibility.Public ) ) ) ),
+				new MenuAction( "Share link: only me", () => ShareLink( tab, async () =>
+					CopyLink( path, login, await sharing.ShareAsync( title, BrowserModule.PackPage( path ), ArtifactVisibility.Private ) ) ) ),
+			];
+
+		var isPrivate = shared.Visibility == ArtifactVisibility.Private;
+		return
+		[
+			new MenuSeparator(),
+			new MenuAction( isPrivate ? "Copy link (only you)" : "Copy link", () => ShareLink( tab, () =>
+				Task.FromResult( CopyText( shared.Url.AbsoluteUri, "Link copied" ) ) ) ),
+			new MenuAction( "Update shared page", () => ShareLink( tab, async () =>
+				CopyLink( path, login, await ChangeShared( path, login, () => sharing.ReplaceAsync( shared.Id, BrowserModule.PackPage( path ) ) ) ) ) ),
+			new MenuAction( isPrivate ? "Make link public" : "Make link private", () => ShareLink( tab, async () =>
+				CopyLink( path, login, await ChangeShared( path, login, () => sharing.SetVisibilityAsync( shared.Id,
+					isPrivate ? ArtifactVisibility.Public : ArtifactVisibility.Private ) ) ) ) ),
+			new MenuAction( "Stop sharing", () => ShareLink( tab, async () =>
+			{
+				try
+				{
+					await sharing.DeleteAsync( shared.Id );
+				}
+				catch ( SharingException error ) when ( error.IsMissing )
+				{
+					// Deleted already, such as on another PC: forgetting it here is all that is left.
+				}
+				_context.Run( () => _module.RecordShared( path, login, null ) );
+				return "Stopped sharing";
+			} ) ),
+		];
+	}
+
+	/// <summary>Runs one link action of the Share menu, showing how it went on the Share button.</summary>
+	private void ShareLink( BrowserTab tab, Func<Task<string>> action ) => _context.Run( () => Share( tab, ( _, _ ) => action(), "Could not share" ) );
+
+	/// <summary>Records a page's shared artifact and copies its link.</summary>
+	private string CopyLink( string path, string login, SharedArtifact artifact )
+	{
+		_context.Run( () => _module.RecordShared( path, login, artifact ) );
+		return CopyText( artifact.Url.AbsoluteUri, artifact.Visibility == ArtifactVisibility.Private ? "Link copied (only you)" : "Link copied" );
+	}
+
+	/// <summary>Copies text and returns the status to show, or why it could not.</summary>
+	private string CopyText( string text, string status )
+	{
+		if ( _context.App.Window?.Clipboard is not { } clipboard )
+			return "Could not copy: no clipboard";
+
+		_context.Run( () => clipboard.WriteText( text ) );
+		return status;
+	}
+
+	/// <summary>Runs a change to a shared page; when the account no longer has it, such as after it was deleted on another PC, forgets it here too.</summary>
+	private async Task<SharedArtifact> ChangeShared( string path, string login, Func<Task<SharedArtifact>> change )
+	{
+		try
+		{
+			return await change();
+		}
+		catch ( SharingException error ) when ( error.IsMissing )
+		{
+			_context.Run( () => _module.RecordShared( path, login, null ) );
+			throw new SharingException( "This page is no longer shared. Share it again." );
+		}
 	}
 
 	/// <summary>Opens or closes the Share menu, hiding the pages meanwhile, since a native page would cover it.</summary>
@@ -67,7 +156,10 @@ internal sealed partial class BrowserContent
 	}
 
 	/// <summary>Closes the menu and runs one export of the tab's page, then shows how it went on the Share button for a moment.</summary>
-	private async void Share( BrowserTab tab, Func<CoreWebView2, string, Task<string>> export )
+	/// <param name="tab">The tab whose page is exported.</param>
+	/// <param name="export">Exports the page and returns the status to show.</param>
+	/// <param name="failure">Starts the status shown when the export fails.</param>
+	private async void Share( BrowserTab tab, Func<CoreWebView2, string, Task<string>> export, string failure = "Could not export" )
 	{
 		UpdateShareMenu( false );
 		if ( tab.Controller?.CoreWebView2 is not { } web )
@@ -79,9 +171,10 @@ internal sealed partial class BrowserContent
 		{
 			status = await export( web, tab.LoomName ?? tab.Title );
 		}
-		catch ( Exception error ) when ( error is COMException or InvalidOperationException or IOException or UnauthorizedAccessException or JsonException or FormatException )
+		catch ( Exception error ) when ( error is COMException or InvalidOperationException or IOException or UnauthorizedAccessException or JsonException or FormatException
+			or SharingException or HttpRequestException or TaskCanceledException )
 		{
-			status = $"Could not export: {error.Message}";
+			status = $"{failure}: {error.Message}";
 		}
 
 		_context.Run( () => _shareStatus.Value = status );

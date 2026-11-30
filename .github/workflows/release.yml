@@ -40,6 +40,8 @@ jobs:
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The account service's address stays out of the source; the Account module is built with it (scripts/release.ps1).
+          LOOM_SERVICE_URL: ${{ secrets.LOOM_SERVICE_URL }}
           MODULES_ONLY: ${{ inputs.modules-only }}
         run: |
           $arguments = @{ Repository = "${{ github.server_url }}/${{ github.repository }}" }

@@ -3,6 +3,13 @@
 Each release's section becomes its release notes: `scripts/installer.ps1` passes the section whose heading is the
 version being packed. Write for users: what changed for them, not how.
 
+## 0.4.38
+
+- **Share a report as a link.** Sign in with GitHub in **Settings › Account**, then the **Share** button of a report has
+  **Share link: anyone with it** and **Share link: only me**. The link goes to your clipboard. Later, **Update shared page**
+  uploads your changes to the same link, and **Stop sharing** deletes it. Settings › Account lists everything you shared.
+  Accounts are open to people approved on Loom's waitlist.
+
 ## 0.4.37
 
 - **The host tag stays clear of the window buttons.** In the top-right panel, the tag that names a paired PC now sits beside the

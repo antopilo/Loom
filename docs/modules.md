@@ -223,6 +223,7 @@ feature out when it is null:
 |`IMarkdownRenderer`|Markdown|Draws Markdown text; without it, show plain text.|
 |`IAgentService`|Omp|`AskAsync` and `AskSmallAsync`: one-off questions to the profile's model, such as naming chats or writing commit messages.|
 |`IFileSideView`|Files|`Show( app, modeKey )`: shows the Files side view at the left edge in a mode, opening it when hidden, and leaves the focus where it was.|
+|`IArtifactSharing`|Account|The user's Loom account (GitHub sign-in) and links to pages Loom made: `ShareAsync` uploads one self-contained html file for anyone with the link or only its owner, then `ReplaceAsync`, `SetVisibilityAsync` and `DeleteAsync`; failures are a `SharingException` worded for the user. Only builds made with `LOOM_SERVICE_URL` publish it; the service's address and code are not in this repository.|
 
 Panel lookups by content type use `app.Panels.FindContent<T>()`, which returns the panel's
 identifier and content, shown or hidden. `app.Settings.Changed` reports every settings change,

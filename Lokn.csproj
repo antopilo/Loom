@@ -66,6 +66,7 @@
 		<ProjectReference Include="Modules\Workspaces\Lokn.Modules.Workspaces.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
 		<ProjectReference Include="Modules\Projects\Lokn.Modules.Projects.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
 		<ProjectReference Include="Modules\GitHub\Lokn.Modules.GitHub.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
+		<ProjectReference Include="Modules\Account\Lokn.Modules.Account.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
 		<ProjectReference Include="Modules\Git\Lokn.Modules.Git.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
 		<ProjectReference Include="Modules\Browser\Lokn.Modules.Browser.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
 		<ProjectReference Include="Modules\Design\Lokn.Modules.Design.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />

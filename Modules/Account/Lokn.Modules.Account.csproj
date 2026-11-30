@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<!-- This module's release version; raise it to publish the module as an update (scripts/release.ps1). -->
+		<Version>1.0.0</Version>
+		<!-- Windows Credential Manager keeps the account's token, through source-generated LibraryImport stubs. -->
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(LOOM_SERVICE_URL)' != ''">
+		<!-- The address of Loom's account service is not in the source: release builds take it from the LOOM_SERVICE_URL environment variable
+		     (a GitHub Actions secret in CI), and a build without it has no account (AccountModule.ReadServiceUrl). -->
+		<AssemblyMetadata Include="LoomServiceUrl" Value="$(LOOM_SERVICE_URL)" />
+	</ItemGroup>
+</Project>

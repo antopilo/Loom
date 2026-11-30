@@ -67,7 +67,7 @@ running Lokn has the Release output locked.
 | Publish a self-contained build for other PCs (`artifacts\publish\win-x64`) | `pwsh scripts/publish.ps1` |
 | Build the Windows installer (`artifacts\installer\Loom-win-Setup.exe`; raise `<Version>` in `Lokn.csproj` and add its `CHANGELOG.md` section first) | `pwsh scripts/installer.ps1` |
 | See what a release would publish, without uploading | `pwsh scripts/release.ps1 -DryRun` |
-| Publish the app and new module versions to GitHub (`-ModulesOnly` for modules alone) | `pwsh scripts/release.ps1` |
+| Publish the app and new module versions to GitHub (`-ModulesOnly` for modules alone; needs `LOOM_SERVICE_URL`, the account service's address, which is never committed) | `pwsh scripts/release.ps1` |
 | Run the default checks | `pwsh scripts/check.ps1` |
 | Run chosen suites | `pwsh scripts/check.ps1 -Suite worktrees,hotload` |
 | Start Lokn when it is not running | `pwsh scripts/run.ps1` |
@@ -123,7 +123,7 @@ their running app, or their users' copies of Loom:
 What a change needs before it is live:
 
 - **Source module:** nothing. Saving its file reloads it.
-- **Built-in module** (`Modules/Omp`, `Git` (with the Git panel and the side view's Changes and History modes), `Projects`, `Conversations` (with `Chat` and Home), `Files`, `Editor`, `Notifications`, `Worktrees`, `Terminal`, `Browser`, `Design` (HTML design studio and `design_*` tools), `Overview` (a project's overview page), `Workspaces`, `Setup` (Get started), `Remote` (daemon gateway, client, Remote access, Window stream)):
+- **Built-in module** (`Modules/Omp`, `Git` (with the Git panel and the side view's Changes and History modes), `Projects`, `Conversations` (with `Chat` and Home), `Files`, `Editor`, `Notifications`, `Worktrees`, `Terminal`, `Browser`, `Design` (HTML design studio and `design_*` tools), `Overview` (a project's overview page), `Workspaces`, `Setup` (Get started), `Remote` (daemon gateway, client, Remote access, Window stream), `Account` (GitHub sign-in to Loom's account service, shared links)):
   `reload-module.ps1 -Name <Module>`. It prints `RELOADED`, `FAILED` or `NO CHANGE`;
   the same lines are kept in `%TEMP%\Lokn\modules.log`. Modules that depend on the
   rebuilt one reload with it. A daemon started from the same build reloads the module

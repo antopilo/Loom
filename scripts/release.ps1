@@ -24,6 +24,10 @@ one Git's credential manager keeps for github.com. Refuses to run with uncommitt
 changes, because the release is tagged at the pushed commit. -DryRun builds everything and lists
 what would be published, without uploading.
 
+Needs $env:LOOM_SERVICE_URL, the address of Loom's account service: it is not in the source, and
+the Account module takes it from that variable when it is built. In CI it is the repository secret
+of the same name. A build without it has no account and cannot share pages as links.
+
 .github/workflows/release.yml runs this script on GitHub Actions when a v<Version> tag is pushed,
 or from "Run workflow". There the checkout is the commit to release, and a pushed tag must match
 <Version> in Lokn.csproj.
@@ -113,6 +117,11 @@ if ( -not $DryRun )
 if ( $isCi -and $env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$Version" )
 {
 	Stop-Release "tag $env:GITHUB_REF_NAME does not match <Version> $Version in Lokn.csproj"
+}
+
+if ( -not $env:LOOM_SERVICE_URL -and -not $DryRun )
+{
+	Stop-Release 'LOOM_SERVICE_URL is not set; a release without it ships Loom with no account service'
 }
 
 if ( -not $Token )

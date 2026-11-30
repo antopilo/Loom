@@ -27,6 +27,7 @@ internal static class BrowserChecks
 		try
 		{
 			CheckSession();
+			CheckPackPage( folder );
 			CheckPersistence( folder );
 			CheckMirror();
 			BrowserSyncChecks.Run();
@@ -49,6 +50,30 @@ internal static class BrowserChecks
 			TryDelete( folder );
 		}
 		Console.WriteLine( "PASS browser address parsing, search fallback, local hosts and files, session tabs with revisions, persistence with titles saved at shutdown and mirrors, panels over session tabs closing their tabs in the local role, browser_tabs capped, the daemon's no-window error, a paired host's session limited to web pages through its proxy with lent tools refusing files, browser panels and tools routed to their host's tabs with one WebView2 data folder per host, registration, and followed links in new tabs of the browser panel on screen." );
+	}
+
+	/// <summary>Packs a report that links a stylesheet with a font, a script, an image and a private file into one html file a shared link serves.</summary>
+	private static void CheckPackPage( string folder )
+	{
+		var report = Path.Combine( folder, "pack" );
+		Directory.CreateDirectory( Path.Combine( report, "kit", "fonts" ) );
+		File.WriteAllText( Path.Combine( report, "kit", "fonts", "a.woff2" ), "font" );
+		File.WriteAllText( Path.Combine( report, "kit", "style.css" ), "body{background:url('missing.png')}@font-face{src:url(\"fonts/a.woff2\")}" );
+		File.WriteAllText( Path.Combine( report, "kit", "app.js" ), "document.title = '</script>';" );
+		File.WriteAllBytes( Path.Combine( report, "shot.png" ), [1, 2, 3] );
+		File.WriteAllText( Path.Combine( report, "secret" ), "key" );
+		File.WriteAllText( Path.Combine( report, "page.html" ), """
+			<html><head><link rel="stylesheet" href="kit/style.css"><script src="kit/app.js" defer></script></head>
+			<body><img src="shot.png"><img src="secret"><img src="https://example.com/a.png"><a href="#top">top</a></body></html>
+			""" );
+
+		var packed = System.Text.Encoding.UTF8.GetString( BrowserModule.PackPage( Path.Combine( report, "page.html" ) ) );
+		CoreChecks.Check( packed.Contains( "<style>body{background:url('missing.png')}@font-face{src:url(\"data:font/woff2;base64,Zm9udA==\")}</style>", StringComparison.Ordinal )
+			&& !packed.Contains( "kit/style.css", StringComparison.Ordinal ), "A packed page holds its stylesheet with the fonts inside it." );
+		CoreChecks.Check( packed.Contains( "<script defer>document.title = '<\\/script>';</script>", StringComparison.Ordinal ), "A packed page holds its scripts, which cannot end early." );
+		CoreChecks.Check( packed.Contains( "src=\"data:image/png;base64,AQID\"", StringComparison.Ordinal ) && packed.Contains( "src=\"https://example.com/a.png\"", StringComparison.Ordinal ),
+			"A packed page holds its images and keeps web addresses." );
+		CoreChecks.Check( packed.Contains( "src=\"secret\"", StringComparison.Ordinal ) && !packed.Contains( "a2V5", StringComparison.Ordinal ), "A packed page never takes in a file of another type." );
 	}
 
 	/// <summary>Verifies a paired host's session in this window: its pages load through a proxy on loopback, only http, https and about:blank load here, a
