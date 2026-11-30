@@ -88,6 +88,9 @@ public sealed partial class BrowserModule
 			_syncTimer?.Dispose();
 			_syncTimer = null;
 			_pendingSync.Clear();
+			_liveTimer?.Dispose();
+			_liveTimer = null;
+			_livePages.Clear();
 			return;
 		}
 
@@ -147,16 +150,23 @@ public sealed partial class BrowserModule
 			if ( !File.Exists( page.Path ) || !IsArtifact( page.Path ) )
 				continue;
 
-			byte[] html;
+			(byte[] Html, bool IsLive) packed;
 			try
 			{
-				html = PackPage( page.Path );
+				// Packing reads files and may ask a local server, so it stays off the UI thread.
+				packed = await Task.Run( () => PackShared( page.Path ), context.Lifetime );
 			}
 			catch ( Exception error ) when ( error is IOException or UnauthorizedAccessException )
 			{
 				// Still being written: the write that finishes it schedules the page again.
 				continue;
 			}
+			// A page that took in a local server's answers before and finds none now lost its server: its link keeps the last answers it had.
+			if ( !packed.IsLive && _livePages.Contains( page.Path ) )
+				continue;
+
+			UpdateLive( page.Path, packed.IsLive );
+			var html = packed.Html;
 			var hash = Convert.ToHexString( SHA256.HashData( html ) );
 			if ( _syncedHashes.GetValueOrDefault( page.Path ) == hash )
 				continue;
@@ -177,6 +187,52 @@ public sealed partial class BrowserModule
 				// Offline or refused: the next change tries again, and Update shared page still works by hand.
 			}
 		}
+	}
+
+	/// <summary>Defines how often a shared page that shows a local server's answers is packed again, so its link follows the server.</summary>
+	private static readonly TimeSpan LiveInterval = TimeSpan.FromSeconds( 15 );
+
+	/// <summary>Holds the shared pages that show a local server's answers, by file.</summary>
+	private readonly HashSet<string> _livePages = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>Holds the timer that packs the live pages again, or null while there are none.</summary>
+	private Timer? _liveTimer;
+
+	/// <summary>Records whether a shared page shows a local server's answers, and runs the live timer while any does.</summary>
+	private void UpdateLive( string path, bool isLive )
+	{
+		if ( isLive )
+			_livePages.Add( path );
+		else
+			_livePages.Remove( path );
+		if ( _livePages.Count == 0 || _moduleContext is not { } context )
+		{
+			_liveTimer?.Dispose();
+			_liveTimer = null;
+			return;
+		}
+
+		_liveTimer ??= new Timer( _ => context.Post( () =>
+		{
+			foreach ( var live in _livePages.ToArray() )
+				ScheduleSync( live );
+		} ), null, LiveInterval, LiveInterval );
+	}
+
+	/// <summary>Packs a page for the Share menu off the UI thread, remembering what it uploads so the link is not uploaded again unchanged, and whether it
+	/// follows a local server.</summary>
+	/// <param name="path">The page's file.</param>
+	internal async Task<byte[]> PackForShareAsync( string path )
+	{
+		var full = Path.GetFullPath( path );
+		var (html, isLive) = await Task.Run( () => PackShared( full ) ).ConfigureAwait( false );
+		var hash = Convert.ToHexString( SHA256.HashData( html ) );
+		_moduleContext?.Post( () =>
+		{
+			_syncedHashes[full] = hash;
+			UpdateLive( full, isLive );
+		} );
+		return html;
 	}
 }
 

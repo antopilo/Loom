@@ -5,6 +5,39 @@
 	if ( window.__loomPack || !data )
 		return;
 	window.__loomPack = true;
+
+	// A shared link follows its page: when Loom uploads a new version, every open copy reloads in place, keeping where the reader was.
+	if ( location.protocol === "https:" && window.top === window )
+	{
+		const scroll = sessionStorage.getItem( "loom-scroll" );
+		if ( scroll )
+		{
+			sessionStorage.removeItem( "loom-scroll" );
+			addEventListener( "load", () => scrollTo( 0, +scroll ) );
+		}
+		const head = window.fetch;
+		let version = null;
+		const check = async () => {
+			try
+			{
+				const answer = await head( location.href, { method: "HEAD", cache: "no-store" } );
+				const next = answer.ok ? answer.headers.get( "etag" ) || answer.headers.get( "last-modified" ) : null;
+				if ( version && next && next !== version )
+				{
+					sessionStorage.setItem( "loom-scroll", String( scrollY ) );
+					location.reload();
+					return;
+				}
+				version ||= next;
+			}
+			catch
+			{
+				// Offline for a moment: the next check tries again.
+			}
+		};
+		check();
+		setInterval( () => document.visibilityState === "visible" && check(), 10000 );
+	}
 	const shim = document.currentScript?.textContent ?? "";
 	const files = JSON.parse( data.textContent );
 	const origin = "https://loom.invalid";
@@ -34,6 +67,10 @@
 		try
 		{
 			const url = new URL( text, base );
+			// A local server's answer the pack took in, by its address; a cache-busting query asks for the same answer.
+			for ( const address of [url.origin + url.pathname + url.search, url.origin + url.pathname] )
+				if ( url.origin !== origin && address in files )
+					return { key: address, hash: url.hash };
 			const key = decodeURIComponent( url.pathname );
 			return url.origin === origin && key in files ? { key, hash: url.hash } : null;
 		}

@@ -97,11 +97,17 @@ public sealed partial class BrowserModule
 	/// imports, frames and linked pages, travel inside it too and a small script serves them (<see cref="AddPackedFiles"/>). The style the user chose in the
 	/// report's ⚙ panel goes on its body, so the link shows it.</summary>
 	/// <param name="path">The page's file.</param>
-	internal byte[] PackPage( string path )
+	internal byte[] PackPage( string path ) => PackShared( path ).Html;
+
+	/// <summary>Packs a page as <see cref="PackPage"/> does, and reports whether it took in answers of a server on this PC, which can change while its
+	/// files stay the same.</summary>
+	/// <param name="path">The page's file.</param>
+	internal (byte[] Html, bool IsLive) PackShared( string path )
 	{
 		var full = Path.GetFullPath( path );
 		var folder = Path.GetDirectoryName( full )!;
-		var files = CollectPackedFiles( full, folder );
+		var set = CollectPackedFiles( full, folder );
+		var files = set.Files;
 		var html = FindStyle( path ) is { } style ? style.Apply( File.ReadAllText( path ) ) : File.ReadAllText( path );
 		html = StylesheetLink().Replace( html, match =>
 			ReadAttribute( match.Value, "rel" ).Contains( "stylesheet", StringComparison.OrdinalIgnoreCase ) && ResolveFile( folder, ReadAttribute( match.Value, "href" ) ) is { } css
@@ -110,14 +116,17 @@ public sealed partial class BrowserModule
 		html = ScriptSource().Replace( html, match =>
 			ResolveFile( folder, match.Groups["src"].Value ) is { } script
 				? $"<script{match.Groups["before"].Value}{match.Groups["after"].Value}>{RewriteImports( File.ReadAllText( script ), Path.GetDirectoryName( script )!, files ).Replace( "</script", "<\\/script", StringComparison.OrdinalIgnoreCase )}</script>"
-				: match.Value );
+				// A script a server on this PC serves runs from the answer the pack took in.
+				: Uri.TryCreate( match.Groups["src"].Value, UriKind.Absolute, out var address ) && set.Served.TryGetValue( address.GetLeftPart( UriPartial.Query ), out var served )
+					? $"<script{match.Groups["before"].Value}{match.Groups["after"].Value}>{Encoding.UTF8.GetString( served.Bytes ).Replace( "</script", "<\\/script", StringComparison.OrdinalIgnoreCase )}</script>"
+					: match.Value );
 		html = StyleBlock().Replace( html, match => match.Groups["open"].Value + PackCss( match.Groups["css"].Value, folder ) + "</style>" );
 		html = SourceAttribute().Replace( html, match =>
 			ResolveFile( folder, WebUtilityDecode( match.Groups["value"].Value ) ) is { } file && ComputeDataUri( file ) is { } data
 				? $"{match.Groups["name"].Value}={match.Groups["quote"].Value}{data}{match.Groups["quote"].Value}"
 				: match.Value );
 		html = InlineScript().Replace( html, match => match.Groups["open"].Value + RewriteImports( match.Groups["js"].Value, folder, files ) + "</script>" );
-		return Encoding.UTF8.GetBytes( AddPackedFiles( html, folder, files ) );
+		return (Encoding.UTF8.GetBytes( AddPackedFiles( html, set ) ), set.Served.Count > 0);
 	}
 
 	/// <summary>Turns the files a stylesheet's <c>url()</c>s name into <c>data:</c> addresses, relative to the stylesheet's folder, and puts the stylesheets

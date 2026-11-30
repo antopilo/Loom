@@ -58,10 +58,12 @@ public sealed partial class BrowserModule
 	/// artifact's own folder under the reports.</summary>
 	/// <param name="page">The page's file.</param>
 	/// <param name="folder">The page's folder.</param>
-	private Dictionary<string, string> CollectPackedFiles( string page, string folder )
+	private PackSet CollectPackedFiles( string page, string folder )
 	{
 		var found = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+		var served = new Dictionary<string, (string Type, byte[] Bytes)>( StringComparer.Ordinal );
 		var queue = new Queue<string>();
+		var addresses = new Queue<Uri>();
 		var total = 0L;
 		void Add( string file )
 		{
@@ -90,18 +92,69 @@ public sealed partial class BrowserModule
 		while ( queue.TryDequeue( out var file ) )
 		{
 			var directory = Path.GetDirectoryName( file )!;
-			foreach ( Match match in FileReference().Matches( File.ReadAllText( file ) ) )
+			var text = File.ReadAllText( file );
+			foreach ( Match match in FileReference().Matches( text ) )
 			{
 				if ( ResolveFile( directory, WebUtilityDecode( match.Value ) ) is { } named )
 					Add( named );
+			}
+			foreach ( Match match in LocalAddress().Matches( text ) )
+				addresses.Enqueue( new Uri( match.Value ) );
+		}
+		// What the page loads from a server on this PC, such as a live dashboard's data and images, goes in as it is now; the viewer has no such server.
+		var attempts = 0;
+		while ( addresses.TryDequeue( out var address ) && served.Count < PackFileLimit && attempts++ < PackFileLimit )
+		{
+			var key = address.GetLeftPart( UriPartial.Query );
+			if ( served.ContainsKey( key ) || ReadServed( address ) is not { } answer || total + answer.Bytes.Length > PackLimit )
+				continue;
+
+			total += answer.Bytes.Length;
+			served[key] = answer;
+			if ( !answer.Type.StartsWith( "text/", StringComparison.Ordinal ) && !answer.Type.Contains( "json" ) && !answer.Type.Contains( "javascript" ) && !answer.Type.Contains( "svg" ) )
+				continue;
+
+			var text = Encoding.UTF8.GetString( answer.Bytes );
+			foreach ( Match match in LocalAddress().Matches( text ) )
+				addresses.Enqueue( new Uri( match.Value ) );
+			foreach ( Match match in FileReference().Matches( text ) )
+			{
+				if ( CarriedTypes.ContainsKey( Path.GetExtension( match.Value ) ) && Uri.TryCreate( address, WebUtilityDecode( match.Value ), out var named )
+					&& named.Authority == address.Authority )
+					addresses.Enqueue( named );
 			}
 		}
 		// The page itself is already the document, and the stylesheets hold their fonts.
 		found.Remove( page );
 		foreach ( var file in found.Keys.Where( file => StylesheetOnlyTypes.Contains( Path.GetExtension( file ) ) ).ToArray() )
 			found.Remove( file );
-		return found;
+		return new PackSet( found, served );
 	}
+
+	/// <summary>Asks a server on this PC for one address, or null when nothing answers it well within a moment.</summary>
+	private static (string Type, byte[] Bytes)? ReadServed( Uri address )
+	{
+		try
+		{
+			using var request = new HttpRequestMessage( HttpMethod.Get, address );
+			using var response = LocalHttp.Send( request );
+			if ( !response.IsSuccessStatusCode || response.Content.Headers.ContentLength > PackLimit )
+				return null;
+
+			var type = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+			using var stream = response.Content.ReadAsStream();
+			using var copy = new MemoryStream();
+			stream.CopyTo( copy );
+			return (type, copy.ToArray());
+		}
+		catch ( Exception error ) when ( error is HttpRequestException or TaskCanceledException or IOException or InvalidOperationException )
+		{
+			return null;
+		}
+	}
+
+	/// <summary>Holds the client that reads a page's local server, quick to give up.</summary>
+	private static readonly HttpClient LocalHttp = new() { Timeout = TimeSpan.FromSeconds( 3 ) };
 
 	/// <summary>Computes a file's path under the virtual folder, or null for a file on another drive or too many folders above the page.</summary>
 	private static string? ComputeVirtualPath( string folder, string file )
@@ -123,15 +176,13 @@ public sealed partial class BrowserModule
 			? match.Groups["head"].Value + match.Groups["q"].Value + ImportPrefix + key + match.Groups["q"].Value
 			: match.Value );
 
-	/// <summary>Puts the packed files at the start of a page's head: the import map for its modules, the files, and the script that serves them.</summary>
+	/// <summary>Puts the packed files at the start of a page's head: the import map for its modules, the files and the local server's answers, and the
+	/// script that serves them and keeps an open page up to date.</summary>
 	/// <param name="html">The packed page.</param>
-	/// <param name="folder">The page's folder.</param>
-	/// <param name="files">The packed files.</param>
-	private static string AddPackedFiles( string html, string folder, Dictionary<string, string> files )
+	/// <param name="set">The packed files.</param>
+	private static string AddPackedFiles( string html, PackSet set )
 	{
-		if ( files.Count == 0 )
-			return html;
-
+		var files = set.Files;
 		var carried = new Dictionary<string, string[]>();
 		var imports = new Dictionary<string, string>();
 		foreach ( var (file, key) in files )
@@ -150,8 +201,11 @@ public sealed partial class BrowserModule
 			if ( type == "text/javascript" )
 				imports[ImportPrefix + key] = $"data:text/javascript;base64,{data}";
 		}
+		foreach ( var (address, (type, bytes)) in set.Served )
+			carried[address] = [type, Convert.ToBase64String( bytes )];
 
-		var head = new StringBuilder();
+		// The pack is UTF-8, which the page may not say; the declaration has to come first in the head.
+		var head = new StringBuilder( "<meta charset=\"utf-8\">" );
 		if ( imports.Count > 0 )
 			head.Append( "<script type=\"importmap\">" ).Append( JsonSerializer.Serialize( new { imports } ) ).Append( "</script>" );
 		head.Append( "<script type=\"application/json\" id=\"loom-pack\" data-dir=\"" ).Append( new Uri( VirtualRoot ).AbsolutePath ).Append( "\">" )
@@ -171,6 +225,15 @@ public sealed partial class BrowserModule
 	/// <summary>Finds a relative file name in text, such as <c>data/rows.json</c> or <c>../kit/app.js</c>; web addresses and paths of this PC are left out.</summary>
 	[GeneratedRegex( @"(?<![\w/:.%~\\-])(?:\.{1,2}/)*[\w%~.-]+(?:/[\w%~.-]+)*\.[A-Za-z0-9]{1,8}\b" )]
 	private static partial Regex FileReference();
+
+	/// <summary>Finds an address of a server on this PC, such as <c>http://127.0.0.1:8765/status.json</c>.</summary>
+	[GeneratedRegex( @"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?/[^\s""'`()<>\\]*", RegexOptions.IgnoreCase )]
+	private static partial Regex LocalAddress();
+
+	/// <summary>Holds what a page carries: its files, by file with each one's virtual path, and its local server's answers, by address.</summary>
+	/// <param name="Files">The files.</param>
+	/// <param name="Served">The local server's answers.</param>
+	private sealed record PackSet( Dictionary<string, string> Files, Dictionary<string, (string Type, byte[] Bytes)> Served );
 
 	/// <summary>Finds a relative module specifier: in <c>import … from</c>, <c>export … from</c>, a bare <c>import</c> or a dynamic <c>import()</c>.</summary>
 	[GeneratedRegex( @"(?<head>\b(?:import|export)\b[^""';()]*?\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(?<q>[""'])(?<spec>\.{1,2}/[^""']+|/[^""'/][^""']*)\k<q>" )]

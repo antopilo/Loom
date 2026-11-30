@@ -83,9 +83,9 @@ internal sealed partial class BrowserContent
 			[
 				new MenuSeparator(),
 				new MenuAction( "Share link: anyone with it", () => ShareLink( tab, async () =>
-					CopyLink( path, login, await sharing.ShareAsync( title, _module.PackPage( path ), ArtifactVisibility.Public ) ) ) ),
+					CopyLink( path, login, await sharing.ShareAsync( title, await _module.PackForShareAsync( path ), ArtifactVisibility.Public ) ) ) ),
 				new MenuAction( "Share link: only me", () => ShareLink( tab, async () =>
-					CopyLink( path, login, await sharing.ShareAsync( title, _module.PackPage( path ), ArtifactVisibility.Private ) ) ) ),
+					CopyLink( path, login, await sharing.ShareAsync( title, await _module.PackForShareAsync( path ), ArtifactVisibility.Private ) ) ) ),
 			];
 		}
 
@@ -96,7 +96,7 @@ internal sealed partial class BrowserContent
 			new MenuAction( isPrivate ? "Copy link (only you)" : "Copy link", () => ShareLink( tab, () =>
 				Task.FromResult( CopyText( shared.Url.AbsoluteUri, "Link copied" ) ) ) ),
 			new MenuAction( "Update shared page", () => ShareLink( tab, async () =>
-				CopyLink( path, login, await ChangeShared( path, login, () => sharing.ReplaceAsync( shared.Id, _module.PackPage( path ) ) ) ) ) ),
+				CopyLink( path, login, await ChangeShared( path, login, async () => await sharing.ReplaceAsync( shared.Id, await _module.PackForShareAsync( path ) ) ) ) ) ),
 			new MenuAction( isPrivate ? "Make link public" : "Make link private", () => ShareLink( tab, async () =>
 				CopyLink( path, login, await ChangeShared( path, login, () => sharing.SetVisibilityAsync( shared.Id,
 					isPrivate ? ArtifactVisibility.Public : ArtifactVisibility.Private ) ) ) ) ),
