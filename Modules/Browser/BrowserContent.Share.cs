@@ -126,10 +126,14 @@ internal sealed partial class BrowserContent
 	/// <summary>Runs one link action of the Share menu, showing how it went on the Share button.</summary>
 	private void ShareLink( BrowserTab tab, Func<Task<string>> action ) => _context.Run( () => Share( tab, ( _, _ ) => action(), "Could not share" ) );
 
-	/// <summary>Records a page's shared artifact and copies its link.</summary>
+	/// <summary>Records a page's shared artifact, copies its link, and opens the Share menu again, so the user sees the link.</summary>
 	private string CopyLink( string path, string login, SharedArtifact artifact )
 	{
-		_context.Run( () => _module.RecordShared( path, login, artifact ) );
+		_context.Run( () =>
+		{
+			_module.RecordShared( path, login, artifact );
+			UpdateShareMenu( true );
+		} );
 		return CopyText( artifact.Url.AbsoluteUri, artifact.Visibility == ArtifactVisibility.Private ? "Link copied (only you)" : "Link copied" );
 	}
 
