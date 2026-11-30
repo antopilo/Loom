@@ -17,6 +17,12 @@ internal sealed partial class BrowserContent
 	/// <summary>Defines how long the Share button shows how an export went, in milliseconds.</summary>
 	private const int ShareStatusTime = 2500;
 
+	/// <summary>Defines the Share menu's width, in logical pixels.</summary>
+	private const int ShareMenuWidth = 200;
+
+	/// <summary>Defines the Share menu's width when it shows a shared page's link, in logical pixels, so the whole link fits.</summary>
+	private const int LinkMenuWidth = 340;
+
 	/// <summary>Retains the Share button the menu opens under.</summary>
 	private readonly ElementHandle _shareButton = new();
 
@@ -50,7 +56,7 @@ internal sealed partial class BrowserContent
 			.. button.Children,
 			Cell.Mount<ContextMenuInput, ContextMenu>( "share", new( _shareButton, "Share", entries, () => _context.Run( () => UpdateShareMenu( false ) ) )
 			{
-				Width = 200,
+				Width = entries.Any( entry => entry is MenuNote ) ? LinkMenuWidth : ShareMenuWidth,
 			} ),
 		];
 		return button;
@@ -93,6 +99,7 @@ internal sealed partial class BrowserContent
 		return
 		[
 			new MenuSeparator(),
+			new MenuNote( isPrivate ? $"Only you: {shared.Url.AbsoluteUri}" : shared.Url.AbsoluteUri ),
 			new MenuAction( isPrivate ? "Copy link (only you)" : "Copy link", () => ShareLink( tab, () =>
 				Task.FromResult( CopyText( shared.Url.AbsoluteUri, "Link copied" ) ) ) ),
 			new MenuAction( "Update shared page", () => ShareLink( tab, async () =>

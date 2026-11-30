@@ -135,6 +135,7 @@ internal sealed class AccountView : GuardedCell<AccountModule>
 							Color = theme.Muted,
 							TextWrap = TextWrap.Wrap,
 						},
+						new Text { Content = artifact.Url.AbsoluteUri, Color = theme.Muted, Selectable = true, TextWrap = TextWrap.Wrap },
 					],
 				},
 				theme.BuildButton( "Copy link", () => service.App?.Window?.Clipboard.WriteText( artifact.Url.AbsoluteUri ) ),
