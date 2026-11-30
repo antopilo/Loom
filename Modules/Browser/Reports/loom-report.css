@@ -69,8 +69,8 @@ body[data-paper]:not([data-paper="ink"]) { --ink-2: color-mix(in srgb, var(--ink
 
 /* Page */
 * { box-sizing: border-box; }
-html, body { background: var(--paper); }
-body { margin: 0; min-height: 100vh; padding: 56px 32px 96px; color: var(--ink); font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+/* The paper is set on body only, so the canvas takes body's paper choice and fills every printed page to its edges. */
+body { margin: 0; min-height: 100vh; padding: 56px 32px 96px; background: var(--paper); color: var(--ink); font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
 .report { max-width: var(--measure); margin: 0 auto; }
 a { color: inherit; text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
 p { margin: 0 0 12px; }
@@ -258,7 +258,12 @@ body[data-chart="sketch"] .bar .track { border-radius: 3px 8px 4px 7px / 7px 3px
 code { font-family: var(--mono); font-size: 0.88em; }
 pre { font-family: var(--mono); font-size: 13px; line-height: 1.55; border-left: 2px solid var(--rule-strong); padding: 4px 0 4px 16px; overflow-x: auto; }
 
-@media print { body { padding: 0; } section { break-inside: avoid; } }
+/* Printed and exported as PDF, pages have no margin, so the paper reaches the edges; body's padding repeats on every page instead. */
+@page { margin: 0; }
+@media print {
+	body { min-height: 0; padding: 0.6in; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+	section { break-inside: avoid; }
+}
 
 /* Interactive pieces, wired by loom-report.js. Compare: two images on top of each other, a handle reveals the second over the first. */
 .compare { position: relative; overflow: hidden; border: 1px solid var(--rule-strong); user-select: none; touch-action: none; cursor: ew-resize; line-height: 0; }

@@ -13,6 +13,8 @@ version being packed. Write for users: what changed for them, not how.
   Settings › Account.
 - **Panels share the space better.** A panel that opens beside another, such as a report beside its chat, now goes below it when
   that panel is already a narrow column, instead of making the columns ever narrower.
+- **Cleaner PDFs of reports.** Export as PDF fills every page with the report's paper to its edges, with even margins on each page.
+- **A project's overview keeps to its page.** Opening the overview no longer pulls an overview panel out of another task's layout.
 
 ## 0.4.37
 

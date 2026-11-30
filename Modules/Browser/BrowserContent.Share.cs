@@ -193,10 +193,12 @@ internal sealed partial class BrowserContent
 		var settings = web.Environment.CreatePrintSettings();
 		settings.ShouldPrintBackgrounds = true;
 		settings.ShouldPrintHeaderAndFooter = false;
-		settings.MarginTop = 0;
-		settings.MarginBottom = 0;
-		settings.MarginLeft = 0;
-		settings.MarginRight = 0;
+		// Use standard print margins (0.5 inches) so content is not cut off and page breaks work properly.
+		const double margin = 0.5;
+		settings.MarginTop = margin;
+		settings.MarginBottom = margin;
+		settings.MarginLeft = margin;
+		settings.MarginRight = margin;
 		if ( !await web.PrintToPdfAsync( path, settings ) )
 			return "Could not save the PDF";
 

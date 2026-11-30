@@ -17,6 +17,9 @@ public sealed class OverviewModule : ILoknModule
 	/// <summary>Stores the open overview panels, so opening a project's overview again shows the one already on screen.</summary>
 	private readonly List<ProjectOverviewContent> _panels = [];
 
+	/// <summary>Stores the overview panels a project's page opened, so the page brings back its own and never takes one from another layout.</summary>
+	private readonly HashSet<Guid> _pagePanels = [];
+
 	/// <summary>Gets each project's last written brief line by <see cref="ProjectOverviewContent.BriefKey"/>, shared by its pages so reopening one
 	/// does not ask the model again.</summary>
 	internal Dictionary<string, BriefLine> Briefs { get; } = [];
@@ -69,18 +72,23 @@ public sealed class OverviewModule : ILoknModule
 			var name = app.GetModule<ConversationsModule>().Hosts.Find( hostId )?.Projects.Find( id )?.Name ?? "Project";
 			// The host is current before the layout opens, so panels the page opens without a host of their own open on it.
 			app.Hosts.SetCurrent( hostId );
-			workspaces.OpenSession( app, SessionKey( id, hostId ), $"{name} overview", () => { } );
-			var page = _panels.FirstOrDefault( panel => panel.ProjectId == projectId && panel.ProjectHostId == hostId && app.Panels.IsShown( panel.Id ) );
+			var key = SessionKey( id, hostId );
+			// A page opened for the first time starts from the layout on screen: panels shown there are not the page's own, so it never takes one.
+			var inherited = workspaces.CurrentSession == key ? [] : app.Panels.Panels.Where( panel => app.Panels.IsShown( panel.Id ) ).Select( panel => panel.Id ).ToHashSet();
+			workspaces.OpenSession( app, key, $"{name} overview", () => { } );
+			var page = _panels.FirstOrDefault( panel => panel.ProjectId == projectId && panel.ProjectHostId == hostId && app.Panels.IsShown( panel.Id )
+				&& !inherited.Contains( panel.Id ) );
 			if ( page is not null && app.Panels.Panels.Count( panel => app.Panels.IsShown( panel.Id ) ) == 1 )
 			{
 				app.Panels.Activate( page.Id );
 				return;
 			}
-			// The page shows its overview alone: everything else on it is hidden, and its own overview, open or hidden, fills the window.
-			var own = page ?? _panels.FirstOrDefault( panel => panel.ProjectId == projectId && panel.ProjectHostId == hostId );
+			// The page shows its overview alone: everything else on it is hidden, and its own overview, open or hidden, fills the window. An overview
+			// opened as a panel in another layout, as 0.4.13 did, stays there.
+			var own = page ?? _panels.FirstOrDefault( panel => panel.ProjectId == projectId && panel.ProjectHostId == hostId && _pagePanels.Contains( panel.Id ) );
 			app.Panels.HideAll();
 			if ( own is null || !app.Panels.Show( own.Id, app.Panels.ActivePaneId ) )
-				app.Panels.Open( PanelType, input: projectId, hostId: hostId );
+				_pagePanels.Add( app.Panels.Open( PanelType, input: projectId, hostId: hostId ) );
 			return;
 		}
 
