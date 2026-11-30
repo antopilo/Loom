@@ -39,6 +39,12 @@ internal sealed class AccountService : IArtifactSharing
 	/// <summary>Tracks whether a sign-in waits for the browser.</summary>
 	private readonly State<bool> _isSigningIn = new( false );
 
+	/// <summary>Tracks the account's GitHub picture once loaded.</summary>
+	private readonly State<ImageSource?> _avatar = new( null );
+
+	/// <summary>Stores the address of the picture shown or loading, so a new address loads again.</summary>
+	private Uri? _avatarUrl;
+
 	/// <summary>Stores the module's context while it runs.</summary>
 	private ModuleContext? _context;
 
@@ -68,8 +74,8 @@ internal sealed class AccountService : IArtifactSharing
 	/// <summary>Gets whether a sign-in waits for the browser.</summary>
 	internal bool IsSigningIn => _isSigningIn.Value;
 
-	/// <summary>Gets the service's web address, for the account's page.</summary>
-	internal Uri Site => _service;
+	/// <summary>Gets the account's GitHub picture, or null until it loaded or when the account has none.</summary>
+	internal ImageSource? Avatar => _avatar.Value;
 
 	/// <summary>Restores the kept account at once and checks it with the service in the background.</summary>
 	internal void Start( ModuleContext context )
@@ -86,7 +92,7 @@ internal sealed class AccountService : IArtifactSharing
 		if ( _token is null )
 			return;
 
-		_account.Value = AccountCache.Read();
+		ShowAccount( AccountCache.Read() );
 		_ = RefreshAsync( context.Lifetime );
 	}
 
@@ -197,7 +203,7 @@ internal sealed class AccountService : IArtifactSharing
 			AccountCache.Write( account );
 			_context?.Post( () =>
 			{
-				_account.Value = account;
+				ShowAccount( account );
 				_usage.Value = used;
 				_status.Value = "";
 			} );
@@ -241,7 +247,7 @@ internal sealed class AccountService : IArtifactSharing
 					return;
 
 				_token = token;
-				_account.Value = account;
+				ShowAccount( account );
 				_isSigningIn.Value = false;
 				_status.Value = "";
 			} );
@@ -361,17 +367,58 @@ internal sealed class AccountService : IArtifactSharing
 	private void Forget()
 	{
 		_token = null;
-		_account.Value = null;
+		ShowAccount( null );
 		_usage.Value = null;
 		try
 		{
 			AccountTokens.Delete();
 			AccountCache.Delete();
+			AccountAvatar.Delete();
 		}
 		catch ( IOException error )
 		{
 			_status.Value = error.Message;
 		}
+	}
+
+	/// <summary>Shows an account, or none, and loads its picture when its address changed; call on the UI thread.</summary>
+	private void ShowAccount( SharingAccount? account )
+	{
+		_account.Value = account;
+		if ( account is null )
+		{
+			_avatarUrl = null;
+			_avatar.Value = null;
+			return;
+		}
+		if ( _avatarUrl == account.Avatar )
+			return;
+
+		_avatarUrl = account.Avatar;
+		_ = LoadAvatarAsync( account.Avatar );
+	}
+
+	/// <summary>Reads the account's picture from the disk or GitHub in the background, then shows it unless another account shows by then.</summary>
+	private async Task LoadAvatarAsync( Uri url )
+	{
+		var bytes = await AccountAvatar.ReadAsync( _http, url, _context?.Lifetime ?? CancellationToken.None ).ConfigureAwait( false );
+		if ( bytes is null )
+			return;
+
+		_context?.Post( () =>
+		{
+			if ( _avatarUrl != url )
+				return;
+
+			try
+			{
+				_avatar.Value = ImageSource.Decode( bytes );
+			}
+			catch ( Exception error ) when ( error is FormatException or InvalidOperationException or ArgumentException or NotSupportedException )
+			{
+				// A picture Goo cannot decode leaves the initial in its place.
+			}
+		} );
 	}
 
 	/// <summary>Reads an account the service described.</summary>

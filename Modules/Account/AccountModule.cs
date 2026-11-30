@@ -32,12 +32,14 @@ public sealed class AccountModule : ILoknModule
 	/// <summary>Gets the account service, or null in a build without its address.</summary>
 	internal AccountService? Service => _service;
 
-	/// <summary>Registers the Settings entry and, when the build knows the service, the sharing service.</summary>
+	/// <summary>Registers the Settings entry and, when the build knows the service, the sharing service and the account beside Loom's mark.</summary>
 	public void Register( ModuleBuilder builder )
 	{
 		builder.Setting( Entry );
 		if ( _service is not null )
-			builder.Service<IArtifactSharing>( _service );
+			builder
+				.Service<IArtifactSharing>( _service )
+				.Slot( ShellSlots.TitleLeft, 0, context => new AccountChip( context, _service ) );
 	}
 
 	/// <summary>Restores the signed-in account and checks it with the service in the background.</summary>

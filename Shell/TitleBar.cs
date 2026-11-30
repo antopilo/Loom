@@ -63,11 +63,12 @@ internal sealed partial class TitleBar : GuardedCell<TitleBarInput>
 		} );
 	}
 
-	/// <summary>Builds one module contribution, sized by its own content and centered in the bar's height.</summary>
+	/// <summary>Builds one module contribution, sized by its own content and centered in the bar's height; in a narrow bar it shrinks only as far as
+	/// its content allows, such as a name that ends in an ellipsis.</summary>
 	private Blob BuildSlot( SlotItem item ) => new Container
 	{
 		Key = $"slot:{item.Id}",
-		FlexShrink = 0,
+		FlexShrink = 1,
 		Height = BarHeight,
 		// The slot is a column, so its content is centered down the bar by justifying, and across by aligning.
 		JustifyContent = JustifyContent.Center,
