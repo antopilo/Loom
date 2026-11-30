@@ -14,5 +14,7 @@
 		<!-- The report kit html reports get (BrowserModule.ReportKit): its stylesheet, script and fonts, written beside the reports. -->
 		<EmbeddedResource Include="Reports\loom-report.css;Reports\loom-report.js" LogicalName="Kit/%(Filename)%(Extension)" />
 		<EmbeddedResource Include="Reports\fonts\*" LogicalName="Kit/fonts/%(Filename)%(Extension)" />
+		<!-- The script a shared page serves its own files with (BrowserModule.Pack). -->
+		<EmbeddedResource Include="Reports\pack-shim.js" LogicalName="Pack/pack-shim.js" />
 	</ItemGroup>
 </Project>

@@ -72,6 +72,7 @@ public sealed partial class BrowserModule
 		File.WriteAllText( temporary, JsonSerializer.Serialize( shared, ReportsJson ) );
 		File.Move( temporary, SharedIndexPath, overwrite: true );
 		_sharedVersion.Value++;
+		UpdateSharedWatch();
 	}
 
 	/// <summary>Reads the shared pages once; an empty list when the file is missing or does not parse.</summary>
@@ -92,31 +93,42 @@ public sealed partial class BrowserModule
 	}
 
 	/// <summary>Packs a page file into one self-contained html file: linked stylesheets and scripts go inside it, and the fonts, images, sounds and videos
-	/// they and the page use become <c>data:</c> addresses. Web addresses stay as they are, and so do files of other types.</summary>
+	/// they and the page use become <c>data:</c> addresses. Web addresses stay as they are. The page's other files, such as data it fetches, modules it
+	/// imports, frames and linked pages, travel inside it too and a small script serves them (<see cref="AddPackedFiles"/>). The style the user chose in the
+	/// report's ⚙ panel goes on its body, so the link shows it.</summary>
 	/// <param name="path">The page's file.</param>
-	internal static byte[] PackPage( string path )
+	internal byte[] PackPage( string path )
 	{
-		var folder = Path.GetDirectoryName( Path.GetFullPath( path ) )!;
-		var html = File.ReadAllText( path );
+		var full = Path.GetFullPath( path );
+		var folder = Path.GetDirectoryName( full )!;
+		var files = CollectPackedFiles( full, folder );
+		var html = FindStyle( path ) is { } style ? style.Apply( File.ReadAllText( path ) ) : File.ReadAllText( path );
 		html = StylesheetLink().Replace( html, match =>
 			ReadAttribute( match.Value, "rel" ).Contains( "stylesheet", StringComparison.OrdinalIgnoreCase ) && ResolveFile( folder, ReadAttribute( match.Value, "href" ) ) is { } css
 				? $"<style>{PackCss( File.ReadAllText( css ), Path.GetDirectoryName( css )! ).Replace( "</style", "<\\/style", StringComparison.OrdinalIgnoreCase )}</style>"
 				: match.Value );
 		html = ScriptSource().Replace( html, match =>
 			ResolveFile( folder, match.Groups["src"].Value ) is { } script
-				? $"<script{match.Groups["before"].Value}{match.Groups["after"].Value}>{File.ReadAllText( script ).Replace( "</script", "<\\/script", StringComparison.OrdinalIgnoreCase )}</script>"
+				? $"<script{match.Groups["before"].Value}{match.Groups["after"].Value}>{RewriteImports( File.ReadAllText( script ), Path.GetDirectoryName( script )!, files ).Replace( "</script", "<\\/script", StringComparison.OrdinalIgnoreCase )}</script>"
 				: match.Value );
 		html = StyleBlock().Replace( html, match => match.Groups["open"].Value + PackCss( match.Groups["css"].Value, folder ) + "</style>" );
 		html = SourceAttribute().Replace( html, match =>
 			ResolveFile( folder, WebUtilityDecode( match.Groups["value"].Value ) ) is { } file && ComputeDataUri( file ) is { } data
 				? $"{match.Groups["name"].Value}={match.Groups["quote"].Value}{data}{match.Groups["quote"].Value}"
 				: match.Value );
-		return Encoding.UTF8.GetBytes( html );
+		html = InlineScript().Replace( html, match => match.Groups["open"].Value + RewriteImports( match.Groups["js"].Value, folder, files ) + "</script>" );
+		return Encoding.UTF8.GetBytes( AddPackedFiles( html, folder, files ) );
 	}
 
-	/// <summary>Turns the files a stylesheet's <c>url()</c>s name into <c>data:</c> addresses, relative to the stylesheet's folder.</summary>
-	private static string PackCss( string css, string folder ) => CssUrl().Replace( css, match =>
-		ResolveFile( folder, match.Groups["value"].Value ) is { } file && ComputeDataUri( file ) is { } data ? $"url(\"{data}\")" : match.Value );
+	/// <summary>Turns the files a stylesheet's <c>url()</c>s name into <c>data:</c> addresses, relative to the stylesheet's folder, and puts the stylesheets
+	/// its <c>@import</c>s name inside it.</summary>
+	private static string PackCss( string css, string folder, int depth = 0 )
+	{
+		css = CssImport().Replace( css, match => depth < 8 && ResolveFile( folder, match.Groups["value"].Value ) is { } file
+			&& file.EndsWith( ".css", StringComparison.OrdinalIgnoreCase ) ? PackCss( File.ReadAllText( file ), Path.GetDirectoryName( file )!, depth + 1 ) : match.Value );
+		return CssUrl().Replace( css, match =>
+			ResolveFile( folder, match.Groups["value"].Value ) is { } file && ComputeDataUri( file ) is { } data ? $"url(\"{data}\")" : match.Value );
+	}
 
 	/// <summary>Finds the file a page's relative or <c>file:</c> address names, or null for a web address, a fragment, or a missing file.</summary>
 	private static string? ResolveFile( string folder, string address )

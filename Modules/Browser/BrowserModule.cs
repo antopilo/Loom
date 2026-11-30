@@ -173,15 +173,20 @@ public sealed partial class BrowserModule : ILoknModule
 	{
 		_lifetime = context.Lifetime;
 		_app = context.App;
+		_moduleContext = context;
 		context.App.Hosts.Removed += ForgetHost;
+		// Shared pages follow their files and styles from now on.
+		UpdateSharedWatch();
 	}
 
-	/// <summary>Stops following removed hosts.</summary>
+	/// <summary>Stops following removed hosts and shared pages.</summary>
 	public void Stop()
 	{
 		if ( _app is { } app )
 			app.Hosts.Removed -= ForgetHost;
 		_app = null;
+		_moduleContext = null;
+		UpdateSharedWatch();
 	}
 
 	/// <summary>Drops a removed host's WebView2 environment and deletes its data folder when nothing holds it any more.</summary>

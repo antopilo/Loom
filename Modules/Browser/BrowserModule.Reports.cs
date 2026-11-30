@@ -34,6 +34,15 @@ public sealed partial class BrowserModule
 		}
 	}
 
+	/// <summary>Reports whether a file is an artifact a chat made with <c>browser_report</c>, the only pages Loom shares as links, so a link never
+	/// hosts any file the user opens.</summary>
+	/// <param name="path">The page's file.</param>
+	internal bool IsArtifact( string path )
+	{
+		var full = Path.GetFullPath( path );
+		return ReadReports().Any( report => string.Equals( Path.GetFullPath( report.Path ), full, StringComparison.OrdinalIgnoreCase ) );
+	}
+
 	/// <summary>Opens a listed report in Loom's browser on Windows or in the system browser elsewhere.</summary>
 	/// <param name="app">The application.</param>
 	/// <param name="report">The report.</param>

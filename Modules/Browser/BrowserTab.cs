@@ -492,6 +492,10 @@ internal sealed partial class BrowserTab
 
 			if ( root.TryGetProperty( "loomComments", out var list ) && list.ValueKind == JsonValueKind.Array )
 				UpdateComments( web, list );
+
+			if ( root.TryGetProperty( "loomStyle", out var style ) && style.ValueKind == JsonValueKind.Object
+				&& Uri.TryCreate( Source, UriKind.Absolute, out var page ) && page.IsFile )
+				_owner.Module.RecordStyle( page.LocalPath, ReportStyle.Read( style ) );
 		}
 		catch ( JsonException )
 		{

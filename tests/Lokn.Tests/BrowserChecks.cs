@@ -59,21 +59,36 @@ internal static class BrowserChecks
 		Directory.CreateDirectory( Path.Combine( report, "kit", "fonts" ) );
 		File.WriteAllText( Path.Combine( report, "kit", "fonts", "a.woff2" ), "font" );
 		File.WriteAllText( Path.Combine( report, "kit", "style.css" ), "body{background:url('missing.png')}@font-face{src:url(\"fonts/a.woff2\")}" );
-		File.WriteAllText( Path.Combine( report, "kit", "app.js" ), "document.title = '</script>';" );
+		File.WriteAllText( Path.Combine( report, "kit", "app.js" ), "document.title = '</script>'; import( './chart.mjs' ); fetch( '../data/rows.json' );" );
+		File.WriteAllText( Path.Combine( report, "kit", "chart.mjs" ), "export const chart = 1;" );
+		Directory.CreateDirectory( Path.Combine( report, "data" ) );
+		File.WriteAllText( Path.Combine( report, "data", "rows.json" ), "[1,2]" );
+		File.WriteAllText( Path.Combine( report, "other.html" ), "<p>other</p>" );
 		File.WriteAllBytes( Path.Combine( report, "shot.png" ), [1, 2, 3] );
 		File.WriteAllText( Path.Combine( report, "secret" ), "key" );
 		File.WriteAllText( Path.Combine( report, "page.html" ), """
 			<html><head><link rel="stylesheet" href="kit/style.css"><script src="kit/app.js" defer></script></head>
-			<body><img src="shot.png"><img src="secret"><img src="https://example.com/a.png"><a href="#top">top</a></body></html>
+			<body><img src="shot.png"><img src="secret"><img src="https://example.com/a.png"><a href="#top">top</a><a href="other.html">other</a></body></html>
 			""" );
 
-		var packed = System.Text.Encoding.UTF8.GetString( BrowserModule.PackPage( Path.Combine( report, "page.html" ) ) );
+		var module = new BrowserModule( Path.Combine( folder, "pack-root" ) );
+		var page = Path.Combine( report, "page.html" );
+		var packed = System.Text.Encoding.UTF8.GetString( module.PackPage( page ) );
 		CoreChecks.Check( packed.Contains( "<style>body{background:url('missing.png')}@font-face{src:url(\"data:font/woff2;base64,Zm9udA==\")}</style>", StringComparison.Ordinal )
-			&& !packed.Contains( "kit/style.css", StringComparison.Ordinal ), "A packed page holds its stylesheet with the fonts inside it." );
-		CoreChecks.Check( packed.Contains( "<script defer>document.title = '<\\/script>';</script>", StringComparison.Ordinal ), "A packed page holds its scripts, which cannot end early." );
+			&& !packed.Contains( "href=\"kit/style.css\"", StringComparison.Ordinal ), "A packed page holds its stylesheet with the fonts inside it." );
+		CoreChecks.Check( packed.Contains( "<script defer>document.title = '<\\/script>';", StringComparison.Ordinal ), "A packed page holds its scripts, which cannot end early." );
 		CoreChecks.Check( packed.Contains( "src=\"data:image/png;base64,AQID\"", StringComparison.Ordinal ) && packed.Contains( "src=\"https://example.com/a.png\"", StringComparison.Ordinal ),
 			"A packed page holds its images and keeps web addresses." );
 		CoreChecks.Check( packed.Contains( "src=\"secret\"", StringComparison.Ordinal ) && !packed.Contains( "a2V5", StringComparison.Ordinal ), "A packed page never takes in a file of another type." );
+		module.RecordStyle( page, new ReportStyle( "cream", "sketch", null ) );
+		var styled = System.Text.Encoding.UTF8.GetString( module.PackPage( page ) );
+		CoreChecks.Check( styled.Contains( "<body data-paper=\"cream\" data-chart=\"sketch\">", StringComparison.Ordinal ), "A packed page carries the style chosen in its ⚙ panel." );
+		var root = new Uri( "https://loom.invalid/_/_/_/_/_/_/_/_/" ).AbsolutePath;
+		CoreChecks.Check( packed.Contains( "id=\"loom-pack\"", StringComparison.Ordinal ) && packed.Contains( $"\"{root}data/rows.json\"", StringComparison.Ordinal )
+			&& packed.Contains( $"\"{root}other.html\"", StringComparison.Ordinal ) && packed.Contains( "window.__loomPack", StringComparison.Ordinal ),
+			"A packed page carries the data it fetches and the pages it links, with the script that serves them." );
+		CoreChecks.Check( packed.Contains( $"import( 'loom-pack:{root}kit/chart.mjs' )", StringComparison.Ordinal ) && packed.Contains( "\"importmap\"", StringComparison.Ordinal ),
+			"A packed page's modules import each other through its import map." );
 	}
 
 	/// <summary>Verifies a paired host's session in this window: its pages load through a proxy on loopback, only http, https and about:blank load here, a

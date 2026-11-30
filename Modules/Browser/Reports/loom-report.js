@@ -35,7 +35,12 @@
 	const saved = JSON.parse( localStorage.getItem( key ) || "{}" );
 	for ( const [name, value] of Object.entries( saved ) )
 		body.dataset[name] = value;
-	const save = () => localStorage.setItem( key, JSON.stringify( { paper: body.dataset.paper, chart: body.dataset.chart, type: body.dataset.type } ) );
+	// Loom keeps the choice too, so a link shared from this report shows it and updates when it changes.
+	const save = () => {
+		const style = { paper: body.dataset.paper, chart: body.dataset.chart, type: body.dataset.type };
+		localStorage.setItem( key, JSON.stringify( style ) );
+		window.chrome?.webview?.postMessage( { loomStyle: style } );
+	};
 
 	// The sketch style draws the whole report by hand. Chart shapes are redrawn as paths whose outlines move sideways by a smooth, slow wave, so
 	// edges stay sharp at any zoom; every border and rule of the page (boxes, tables, tags, rules, the timeline, legend dots) is hidden and drawn
