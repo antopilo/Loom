@@ -3,6 +3,14 @@
 Each release's section becomes its release notes: `scripts/installer.ps1` passes the section whose heading is the
 version being packed. Write for users: what changed for them, not how.
 
+## 0.4.39
+
+- **See your agents' helpers.** When an agent starts subagents, each one shows under its task in the sidebar, with a dot for how it
+  is doing and how long it has run. Click one to read its thinking, its tool calls and its answer as a chat of its own, write to it
+  while it works, or stop it alone. The task's title above it takes you back.
+- **Terminals are reused.** When an agent opens a terminal, it reuses the one it opened before if nothing runs there, instead of
+  opening another.
+
 ## 0.4.38
 
 - **Share a report as a link.** Sign in with GitHub in **Settings › Account**, then the **Share** button of a report has
