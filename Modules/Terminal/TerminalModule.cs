@@ -35,6 +35,9 @@ public sealed class TerminalModule : ILoknModule, ITerminalLauncher
 	/// <summary>Stores the application after startup, where launched terminals open.</summary>
 	private LoknApplication? _app;
 
+	/// <summary>Gets the open terminal panels, oldest first, which an agent's next launch may reuse.</summary>
+	internal List<TerminalContent> Terminals { get; } = [];
+
 	/// <summary>Gets the feature's stable module identifier.</summary>
 	public string Id => "terminal";
 
@@ -50,17 +53,17 @@ public sealed class TerminalModule : ILoknModule, ITerminalLauncher
 			.Setting( Shell )
 			.Setting( FontSize )
 			.Setting( Scrollback )
-			.Panel( "shell", "Terminal", context => new TerminalContent( context ), "\uE756", onHost: true )
+			.Panel( "shell", "Terminal", context => new TerminalContent( context, this ), "\uE756", onHost: true )
 			// Notifications from a terminal panel show its icon; without the Notifications module this is unused.
 			.Contribute( NotificationKind.Point, new NotificationKind( "terminal", "\uE756" ) )
 			.Contribute( TaskStarter.Point, new TaskStarter( "Terminal", "\uE756", 10, app => app.Panels.Open( "terminal.shell" ) ) )
 			.Tool( "open",
-				"Opens a terminal panel in Loom beside your conversation, where the user sees it and can type, optionally running a command that keeps running there: a dev server, a watcher, an interactive program, or a shell for the user. Use it instead of starting a console window (start, Start-Process, cmd /c start, wt, a new PowerShell window). For a command whose output you need, use your own shell tool; you cannot read this panel's output.",
+				"Opens a terminal panel in Loom beside your conversation, where the user sees it and can type, optionally running a command that keeps running there: a dev server, a watcher, an interactive program, or a shell for the user. A terminal you opened before that has nothing running, its command done and nothing typed in it, is reused instead of opening another. Use it instead of starting a console window (start, Start-Process, cmd /c start, wt, a new PowerShell window). For a command whose output you need, use your own shell tool; you cannot read this panel's output.",
 				"""
 				{
 					"type": "object",
 					"properties": {
-						"command": { "type": "string", "description": "Commands to run in the new terminal, which stays open after them. Omit for a plain shell." },
+						"command": { "type": "string", "description": "Commands to run in the terminal, which stays open after them. Omit for a plain shell." },
 						"shell": { "type": "string", "enum": ["powershell", "bash", "cmd"], "description": "The language of the command; defaults to powershell. Without a command the panel runs the user's Terminal shell setting." },
 						"cwd": { "type": "string", "description": "An absolute folder on this PC to start in; defaults to the conversation's project folder." }
 					},
@@ -100,9 +103,10 @@ public sealed class TerminalModule : ILoknModule, ITerminalLauncher
 			app.ReportError( "Terminal", new InvalidOperationException( $"No installed shell runs {language} code." ) );
 	}
 
-	/// <summary>Opens a terminal on this PC for an agent, beside its conversation when a panel of this window shows it, running its command if it gave one.</summary>
+	/// <summary>Runs an agent's launch on this PC: in a terminal its conversation opened before that is free, else in a new one beside its conversation
+	/// when a panel of this window shows it.</summary>
 	/// <remarks>The daemon has no window to show panels in, so a chat it runs gets an error rather than a terminal nobody sees.</remarks>
-	private static AgentToolResult OpenForAgent( AgentToolContext context, JsonElement arguments )
+	private AgentToolResult OpenForAgent( AgentToolContext context, JsonElement arguments )
 	{
 		var app = context.App;
 		if ( app.IsHost )
@@ -118,15 +122,27 @@ public sealed class TerminalModule : ILoknModule, ITerminalLauncher
 		else
 			return AgentToolResult.Error( $"No installed shell runs {shell} commands." );
 
-		var launch = new TerminalLaunch( profile, ReadString( arguments, "cwd" ) );
 		var panels = app.Panels;
-		var isBeside = context.Caller is { } caller && panels.Panels.Any( panel => panel.Id == panels.ResolvePanelId( caller ) );
-		var opened = isBeside
-			? panels.OpenBeside( "terminal.shell", context.Caller!.Value, launch, LoknHost.LocalId )
-			: panels.Open( "terminal.shell", null, launch, LoknHost.LocalId );
+		Guid? owner = context.Caller is { } caller && panels.ResolvePanelId( caller ) is var callerId && panels.Panels.Any( panel => panel.Id == callerId ) ? callerId : null;
+		var launch = new TerminalLaunch( profile, ReadString( arguments, "cwd" ), owner, command is not null );
 		var what = command is null ? $"a {profile.Name} shell" : $"\"{profile.Name}\"";
-		return new( $"Opened terminal panel {opened.ToString( "N" )[..8]} running {what}{( isBeside ? " beside your conversation" : "" )}. The user sees it; its output does not come back to you." );
+		if ( owner is { } chat && FindFree( panels, chat ) is { } free )
+		{
+			free.Relaunch( launch );
+			return new( $"Reused terminal panel {free.PanelId.ToString( "N" )[..8]}, which had nothing running, for {what}. The user sees it; its output does not come back to you." );
+		}
+
+		var opened = owner is { } beside
+			? panels.OpenBeside( "terminal.shell", beside, launch, LoknHost.LocalId )
+			: panels.Open( "terminal.shell", null, launch, LoknHost.LocalId );
+		return new( $"Opened terminal panel {opened.ToString( "N" )[..8]} running {what}{( owner is null ? "" : " beside your conversation" )}. The user sees it; its output does not come back to you." );
 	}
+
+	/// <summary>Finds the newest free terminal a conversation opened that is on screen, or waits to appear beside it.</summary>
+	/// <remarks>A terminal hidden otherwise, such as by a workspace switch, is left alone: the new launch would run where nobody sees it.</remarks>
+	private TerminalContent? FindFree( PanelWorkspace panels, Guid chat ) =>
+		Terminals.LastOrDefault( terminal => terminal.IsFree && terminal.Owner is { } owner && panels.ResolvePanelId( owner ) == chat
+			&& (panels.IsShown( terminal.PanelId ) || panels.GetWaitingBeside( terminal.PanelId ) == chat) );
 
 	/// <summary>Reads a non-blank string argument, or null.</summary>
 	private static string? ReadString( JsonElement arguments, string name ) =>

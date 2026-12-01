@@ -630,7 +630,7 @@ internal sealed partial class TerminalEmulator
 		}
 	}
 
-	/// <summary>Executes an operating system command: title, working directory, color queries and clipboard writes.</summary>
+	/// <summary>Executes an operating system command: title, working directory, prompt marks, color queries and clipboard writes.</summary>
 	private void DispatchOsc()
 	{
 		var command = _osc.ToString();
@@ -659,6 +659,9 @@ internal sealed partial class TerminalEmulator
 			case 9 when argument.StartsWith( "9;", StringComparison.Ordinal ):
 				// ConEmu's current directory report, which PowerShell prompts commonly emit.
 				WorkingDirectory = argument[2..].Trim( '"' );
+				break;
+			case 133 when argument.StartsWith( 'A' ):
+				Prompted?.Invoke();
 				break;
 			case 10 when argument == "?":
 				Reply( $"\x1b]10;{FormatColor( DefaultForeground )}\x1b\\" );

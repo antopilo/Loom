@@ -17,8 +17,11 @@ internal sealed partial class TerminalContent : PanelContent
 	/// <summary>Stores the panel's guarded dispatch and lifetime.</summary>
 	private readonly PanelContext _context;
 
-	/// <summary>Stores the shell this panel runs.</summary>
-	private readonly ShellProfile _profile;
+	/// <summary>Stores the module, whose list of open terminals this one is in while open.</summary>
+	private readonly TerminalModule _module;
+
+	/// <summary>Stores the shell this panel runs; an agent's later launch can replace it.</summary>
+	private ShellProfile _profile;
 
 	/// <summary>Stores the variables the shell gets on top of the host's, which programs choose 24-bit color and terminal-specific behavior from.</summary>
 	private static readonly Dictionary<string, string> ShellVariables = new()
@@ -29,7 +32,7 @@ internal sealed partial class TerminalContent : PanelContent
 
 	/// <summary>Stores the folders the shell may start in, best first: the restored one, then the working folder such as the open project's, when it is on
 	/// the panel's host.</summary>
-	private readonly string[] _directories;
+	private string[] _directories;
 
 	/// <summary>Stores the directory the shell starts in: the first of <see cref="_directories"/> that exists, else This PC's user folder, or null for a
 	/// paired host's own default.</summary>
@@ -56,12 +59,37 @@ internal sealed partial class TerminalContent : PanelContent
 	/// <summary>Tracks whether the shell ended and Enter restarts it.</summary>
 	private bool _hasExited;
 
+	/// <summary>Counts shell runs, so output and the exit of a shell an agent's launch replaced are dropped.</summary>
+	/// <remarks>Read and changed under the <see cref="_pending"/> lock, since output arrives on the reader thread.</remarks>
+	private int _run;
+
+	/// <summary>Tracks whether a run starts idle: a plain shell an agent opened, not a command or a shell the user opened.</summary>
+	private bool _startsIdle;
+
+	/// <summary>Tracks whether the shell waits at its prompt with nothing typed since: from the start of an idle run, or once the shell marked a
+	/// prompt (OSC 133;A); typing makes it busy.</summary>
+	private bool _isIdle;
+
+	/// <summary>Gets the panel's identifier.</summary>
+	internal Guid PanelId => _context.Id;
+
+	/// <summary>Gets the conversation panel whose agent opened this terminal, or null for one the user opened.</summary>
+	internal Guid? Owner
+	{
+		get;
+	}
+
+	/// <summary>Reports whether the terminal is free for its agent's next launch: its program ended, or its shell waits at its prompt with nothing
+	/// typed.</summary>
+	internal bool IsFree => _hasExited || _isIdle;
+
 	/// <summary>Creates the panel for an explicit shell, a restored one, or the configured default, in the folder an agent asked for, else its restored
 	/// folder, else the working folder such as the open project's, else the user's home: This PC's user folder, or the paired host's own.</summary>
 	/// <remarks>A paired host gets nothing of This PC's own: no shell path detected here (<see cref="ShellProfile.ForHost"/>) and no folder of this disk.</remarks>
-	internal TerminalContent( PanelContext context )
+	internal TerminalContent( PanelContext context, TerminalModule module )
 	{
 		_context = context;
+		_module = module;
 		var restored = ReadRestored( context.RestoredState );
 		var launch = context.Input as TerminalLaunch;
 		_profile = launch?.Profile
@@ -72,29 +100,68 @@ internal sealed partial class TerminalContent : PanelContent
 			_profile = _profile.ForHost();
 		_directories = [.. new[] { launch?.Directory, restored.Directory, context.WorkingFolder }.OfType<string>()];
 		_directory = _directories.FirstOrDefault() ?? Home;
+		Owner = launch?.Owner ?? restored.Owner;
+		_startsIdle = launch is { Owner: not null, HasCommand: false };
+		_isIdle = _startsIdle;
 		_terminal = new( InitialColumns, InitialRows, context.App.Settings.Get( TerminalModule.Scrollback ) );
 		_terminal.Replied += Write;
 		_terminal.Copied += text => context.App.Window?.Clipboard.WriteText( text );
+		_terminal.Prompted += () => _isIdle = true;
+		module.Terminals.Add( this );
 	}
 
-	/// <summary>Captures the shell and its last reported directory so a restart reopens it there.</summary>
-	public override JsonElement? CaptureState() => JsonSerializer.SerializeToElement( new SavedTerminal( _profile.Name, _profile.CommandLine, _terminal.WorkingDirectory ?? _directory ) );
+	/// <summary>Captures the shell, its last reported directory and the conversation that opened it, so a restart reopens it there.</summary>
+	public override JsonElement? CaptureState() =>
+		JsonSerializer.SerializeToElement( new SavedTerminal( _profile.Name, _profile.CommandLine, _terminal.WorkingDirectory ?? _directory, Owner ) );
 
 	/// <summary>Ends the shell when the panel closes.</summary>
 	public override void Closed()
 	{
+		_module.Terminals.Remove( this );
 		_session?.Dispose();
 		_session = null;
+	}
+
+	/// <summary>Replaces the shell with an agent's new launch: ends the old one, clears the screen and history, and starts the new one in its folder.</summary>
+	/// <remarks>A panel not measured yet starts the new shell when it is, as it would have started the old one.</remarks>
+	internal void Relaunch( TerminalLaunch launch )
+	{
+		lock ( _pending )
+		{
+			_run++;
+			_pending.Clear();
+		}
+
+		_session?.Dispose();
+		_session = null;
+		_profile = launch.Profile;
+		_directories = [.. new[] { launch.Directory, _context.WorkingFolder }.OfType<string>()];
+		_directory = _directories.FirstOrDefault() ?? Home;
+		_startsIdle = !launch.HasCommand;
+		_isIdle = _startsIdle;
+		_hasExited = false;
+		_terminal.Reset();
+		_scrollOffset = 0;
+		_hasSelection = false;
+		if ( _isStarted )
+			Start();
+
+		UpdateVersion();
 	}
 
 	/// <summary>Starts the shell at the measured grid size, in the first of its folders the workspace has.</summary>
 	private void Start()
 	{
 		_hasExited = false;
+		_isIdle = _startsIdle;
 		_grid.Focus();
 		var workspace = _context.Workspace;
+		var run = _run;
 		FindDirectoryAsync( workspace, _directories, _context.Lifetime ).WhenDone( _context.Post, found =>
 		{
+			if ( run != _run )
+				return;
+
 			_directory = found.IsCompletedSuccessfully && found.Result is { } directory ? directory : Home;
 			Open( workspace );
 		} );
@@ -111,13 +178,19 @@ internal sealed partial class TerminalContent : PanelContent
 	{
 		try
 		{
-			Action<int> exited = code => _context.Post( () => UpdateExited( code ) );
+			var run = _run;
+			Action<string> output = text => QueueOutput( run, text );
+			Action<int> exited = code => _context.Post( () =>
+			{
+				if ( run == _run )
+					UpdateExited( code );
+			} );
 			if ( workspace is LocalWorkspaceHost local )
-				_session = local.OpenPty( _profile.CommandLine, _directory, _terminal.Columns, _terminal.Rows, ShellVariables, QueueOutput, exited );
+				_session = local.OpenPty( _profile.CommandLine, _directory, _terminal.Columns, _terminal.Rows, ShellVariables, output, exited );
 			else
 			{
 				var (file, arguments) = _profile.Split();
-				_session = workspace.OpenPty( file, arguments, _directory, _terminal.Columns, _terminal.Rows, ShellVariables, QueueOutput, exited );
+				_session = workspace.OpenPty( file, arguments, _directory, _terminal.Columns, _terminal.Rows, ShellVariables, output, exited );
 			}
 		}
 		catch ( Exception error ) when ( error is Win32Exception or System.Runtime.InteropServices.COMException )
@@ -146,11 +219,14 @@ internal sealed partial class TerminalContent : PanelContent
 		return null;
 	}
 
-	/// <summary>Collects output on the reader thread and queues one UI-thread apply for a burst.</summary>
-	private void QueueOutput( string text )
+	/// <summary>Collects output of the current run on the reader thread and queues one UI-thread apply for a burst; a replaced shell's output is dropped.</summary>
+	private void QueueOutput( int run, string text )
 	{
 		lock ( _pending )
 		{
+			if ( run != _run )
+				return;
+
 			_pending.Append( text );
 			if ( _isFlushQueued )
 				return;
@@ -215,22 +291,22 @@ internal sealed partial class TerminalContent : PanelContent
 	/// <summary>Requests a grid rebuild.</summary>
 	private void UpdateVersion() => _version.Value++;
 
-	/// <summary>Reads the shell and directory saved by <see cref="CaptureState"/>.</summary>
-	private static (ShellProfile? Profile, string? Directory) ReadRestored( JsonElement? state )
+	/// <summary>Reads the shell, directory and opening conversation saved by <see cref="CaptureState"/>.</summary>
+	private static (ShellProfile? Profile, string? Directory, Guid? Owner) ReadRestored( JsonElement? state )
 	{
 		if ( state is not { ValueKind: JsonValueKind.Object } element )
-			return (null, null);
+			return (null, null, null);
 
 		try
 		{
 			var saved = element.Deserialize<SavedTerminal>();
 			return saved is { Command.Length: > 0 }
-				? (new ShellProfile( saved.Name, saved.Command ), saved.Directory)
-				: (null, saved?.Directory);
+				? (new ShellProfile( saved.Name, saved.Command ), saved.Directory, saved.Owner)
+				: (null, saved?.Directory, saved?.Owner);
 		}
 		catch ( JsonException )
 		{
-			return (null, null);
+			return (null, null, null);
 		}
 	}
 
@@ -238,5 +314,6 @@ internal sealed partial class TerminalContent : PanelContent
 	/// <param name="Name">The shell's display name.</param>
 	/// <param name="Command">The shell's command line.</param>
 	/// <param name="Directory">The directory to start in.</param>
-	private sealed record SavedTerminal( string Name, string Command, string? Directory );
+	/// <param name="Owner">The conversation panel whose agent opened the terminal, or null.</param>
+	private sealed record SavedTerminal( string Name, string Command, string? Directory, Guid? Owner = null );
 }

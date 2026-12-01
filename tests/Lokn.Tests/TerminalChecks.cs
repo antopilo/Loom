@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Goo;
 using Lokn.Core;
 using Lokn.Modules.Files;
@@ -21,9 +22,12 @@ internal static class TerminalChecks
 		CheckResize();
 		CheckEncoding();
 		CheckModule();
+		CheckPromptMarks();
+		CheckAgentReuse();
 		await CheckPseudoConsoleAsync();
+		await CheckSnippetPromptsAsync();
 		await CheckPairedHostPanelsAsync();
-		Console.WriteLine( "PASS terminal emulation, input encoding, registration, a real pseudoconsole shell round trip, and Terminal and Files panels on a paired host working through that host." );
+		Console.WriteLine( "PASS terminal emulation, input encoding, registration, a real pseudoconsole shell round trip, snippet prompt marks, reuse of an agent's free terminal, and Terminal and Files panels on a paired host working through that host." );
 	}
 
 	/// <summary>Verifies wrapping, pending wraps, cursor addressing, wide and combining characters, line drawing and split sequences.</summary>
@@ -176,6 +180,61 @@ internal static class TerminalChecks
 		{
 			var (program, parts) = new ShellProfile( "Test", line ).Split();
 			CoreChecks.Check( LocalWorkspaceHost.BuildCommandLine( program, parts ) == line, $"Joining a split command line gives it back: {line}" );
+		}
+	}
+
+	/// <summary>Verifies the emulator reports a shell's prompt mark, OSC 133;A, ended by BEL or ST, and nothing for other marks.</summary>
+	private static void CheckPromptMarks()
+	{
+		var terminal = new TerminalEmulator( 20, 4, 10 );
+		var prompts = 0;
+		terminal.Prompted += () => prompts++;
+		terminal.Feed( "\x1b]133;A\aa\x1b]133;A\x1b\\b\x1b]133;D;0\a\x1b]133;C\a" );
+		CoreChecks.Check( prompts == 2 && Text( terminal, 0 ).StartsWith( "ab", StringComparison.Ordinal ), "Prompt marks ended by BEL or ST are reported and print nothing; command marks are not prompts." );
+	}
+
+	/// <summary>Opens terminals through terminal_open from a chat panel: a free one, a plain shell or one whose program ended, is reused for the chat's next
+	/// launch, while one with a command not done yet, another chat's and one the user opened are not.</summary>
+	private static void CheckAgentReuse()
+	{
+		var app = new LoknApplication();
+		try
+		{
+			var module = new TerminalModule();
+			CoreChecks.Check( app.Load( module ) && app.Load( new FixtureModule( "fixture", builder => builder.Panel( "chat", "Chat", _ => new FixtureContent() ) ) ),
+				"Terminal and a chat fixture load for the reuse check." );
+			var chat = app.Panels.Open( "fixture.chat" );
+			var other = app.Panels.Open( "fixture.chat" );
+			var user = app.Panels.Open( "terminal.shell", input: new ShellProfile( "Test", "cmd.exe /d" ) );
+			string Open( Guid caller, string? command )
+			{
+				var arguments = JsonSerializer.SerializeToElement( command is null ? new Dictionary<string, string>() : new() { ["command"] = command, ["shell"] = "cmd" } );
+				var result = app.Tools.InvokeAsync( "terminal_open", arguments, caller, CancellationToken.None ).GetAwaiter().GetResult();
+				CoreChecks.Check( !result.IsError, $"terminal_open runs: {result.Text}" );
+				return result.Text;
+			}
+			int Count() => app.Panels.Panels.Count( panel => panel.TypeId == "terminal.shell" );
+
+			var first = Open( chat, null );
+			var shell = module.Terminals.Single( terminal => terminal.Owner == chat );
+			CoreChecks.Check( first.StartsWith( "Opened", StringComparison.Ordinal ) && Count() == 2 && shell.IsFree, "A plain shell opens beside the chat and is free." );
+			CoreChecks.Check( Open( chat, null ).StartsWith( "Reused", StringComparison.Ordinal ) && Count() == 2, "The chat's next launch reuses its free shell instead of opening another." );
+			CoreChecks.Check( Open( chat, "echo one" ).StartsWith( "Reused", StringComparison.Ordinal ) && Count() == 2 && !shell.IsFree,
+				"A command reuses the free shell, which is busy until its shell shows a prompt." );
+			CoreChecks.Check( Open( chat, "echo two" ).StartsWith( "Opened", StringComparison.Ordinal ) && Count() == 3, "A terminal whose command is not done is left running, and a new one opens." );
+			CoreChecks.Check( Open( other, null ).StartsWith( "Opened", StringComparison.Ordinal ) && Count() == 4, "Another chat never takes a chat's terminal." );
+			CoreChecks.Check( module.Terminals.Single( terminal => terminal.PanelId == user ) is { Owner: null, IsFree: false }, "A terminal the user opened is never free for an agent." );
+
+			typeof( TerminalContent ).GetField( "_hasExited", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance )!.SetValue( shell, true );
+			CoreChecks.Check( Open( chat, "echo three" ) is var reused && reused.Contains( shell.PanelId.ToString( "N" )[..8], StringComparison.Ordinal ) && reused.StartsWith( "Reused", StringComparison.Ordinal ) && Count() == 4,
+				"A terminal whose program ended is reused." );
+			app.Panels.Close( shell.PanelId );
+			CoreChecks.Check( !module.Terminals.Contains( shell ), "A closed terminal leaves the module's list." );
+			CoreChecks.Check( app.LastError is null, $"Reusing terminals runs without errors. {app.LastError}" );
+		}
+		finally
+		{
+			app.Shutdown();
 		}
 	}
 
@@ -461,6 +520,32 @@ internal static class TerminalChecks
 		finally
 		{
 			Directory.Delete( folder, recursive: true );
+		}
+	}
+
+	/// <summary>Runs Command Prompt and PowerShell snippets in real pseudoconsoles: each shell marks its prompt after the snippet's output, and the emulator
+	/// reports it.</summary>
+	private static async Task CheckSnippetPromptsAsync()
+	{
+		foreach ( var (language, code, result) in new[] { ("cmd", "echo lokn-%COMSPEC:~-7%-snippet", "lokn-cmd.exe-snippet"), ("powershell", "Write-Output ('lokn-' + 'ps-snippet')", "lokn-ps-snippet") } )
+		{
+			var profile = ShellSnippet.Build( code, language ) ?? throw new InvalidOperationException( $"No shell runs {language}." );
+			var output = new System.Text.StringBuilder();
+			using ( LocalWorkspaceHost.Shared.OpenPty( profile.CommandLine, Path.GetTempPath(), 120, 30, null, text =>
+			{
+				lock ( output )
+					output.Append( text );
+			}, _ => { } ) )
+			{
+				await WaitForAsync( () => ReadOutput( output ) is var text && text.IndexOf( result, StringComparison.Ordinal ) is >= 0 and var at && text.IndexOf( "]133;A", at, StringComparison.Ordinal ) >= 0,
+					$"The {language} snippet's shell marks its prompt after the snippet's output." );
+			}
+
+			var terminal = new TerminalEmulator( 120, 30, 1000 );
+			var prompts = 0;
+			terminal.Prompted += () => prompts++;
+			terminal.Feed( ReadOutput( output ) );
+			CoreChecks.Check( prompts > 0, $"The emulator reports the {language} snippet's prompt mark." );
 		}
 	}
 

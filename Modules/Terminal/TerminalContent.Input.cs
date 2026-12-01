@@ -309,9 +309,11 @@ internal sealed partial class TerminalContent
 		Send( TerminalInput.EncodePaste( result.Text, _terminal.IsBracketedPaste ) );
 	}
 
-	/// <summary>Sends input, returning the view to the bottom and clearing the selection as typing does.</summary>
+	/// <summary>Sends typed input, which makes the shell busy until its next prompt, returning the view to the bottom and clearing the selection as
+	/// typing does.</summary>
 	private void Send( string text )
 	{
+		_isIdle = false;
 		Write( text );
 		if ( _scrollOffset == 0 && !_hasSelection )
 			return;

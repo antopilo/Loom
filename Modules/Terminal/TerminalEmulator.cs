@@ -214,6 +214,9 @@ internal sealed partial class TerminalEmulator
 	/// <summary>Receives text a program asked to copy to the clipboard.</summary>
 	internal event Action<string>? Copied;
 
+	/// <summary>Receives the shell's report that it shows its prompt, OSC 133;A, so nothing runs in it.</summary>
+	internal event Action? Prompted;
+
 	/// <summary>Creates a blank terminal.</summary>
 	internal TerminalEmulator( int columns, int rows, int historyCapacity )
 	{

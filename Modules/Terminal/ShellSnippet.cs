@@ -9,6 +9,19 @@ internal static class ShellSnippet
 	/// <summary>Defines the longest terminal title taken from a snippet's first line.</summary>
 	private const int TitleLength = 40;
 
+	/// <summary>Defines the Bash lines that mark every prompt with OSC 133;A, kept by the login shell the snippet ends in.</summary>
+	private const string BashPromptMark = "export PROMPT_COMMAND=\"printf '\\033]133;A\\007'${PROMPT_COMMAND:+; $PROMPT_COMMAND}\"\n";
+
+	/// <summary>Defines the Command Prompt lines that mark every prompt with OSC 133;A, keeping the prompt it had.</summary>
+	private const string CommandPromptMark = "@if not defined PROMPT set \"PROMPT=$P$G\"\r\n@set \"PROMPT=$E]133;A$E\\%PROMPT%\"\r\n";
+
+	/// <summary>Defines the PowerShell lines that mark every prompt with OSC 133;A, around the prompt the profile set.</summary>
+	private const string PowerShellPromptMark = """
+		$global:__LoomPrompt = $function:prompt
+		function global:prompt { [Console]::Write( "$([char]27)]133;A$([char]7)" ); & $global:__LoomPrompt }
+
+		""";
+
 	/// <summary>Names the shell family a fenced-code language belongs to, or null for a language that is not a shell.</summary>
 	internal static ShellKind? FindKind( string language ) => language.Trim().ToLowerInvariant() switch
 	{
@@ -22,6 +35,7 @@ internal static class ShellSnippet
 	/// <remarks>
 	/// PowerShell takes the snippet encoded, so no quoting can break it. Bash and the Command Prompt run it from a file in
 	/// <c>%TEMP%\Lokn\snippets</c>. A Bash snippet runs in PowerShell when Git Bash is not installed, which suits simple commands.
+	/// Each shell marks its prompts (OSC 133;A), so the panel knows when the snippet finished and nothing runs.
 	/// </remarks>
 	internal static ShellProfile? Build( string code, string language )
 	{
@@ -32,20 +46,20 @@ internal static class ShellSnippet
 		var title = ComputeTitle( code );
 		if ( kind == ShellKind.Bash && ShellProfile.FindGitBash() is { } bash )
 		{
-			var path = WriteScript( code.Replace( "\r\n", "\n" ), ".sh", new UTF8Encoding( false ) ).Replace( '\\', '/' );
+			var path = WriteScript( BashPromptMark + code.Replace( "\r\n", "\n" ), ".sh", new UTF8Encoding( false ) ).Replace( '\\', '/' );
 			return new( title, $"{ShellProfile.Quote( bash )} -l -i -c \"source '{path}'; exec bash -l -i\"" );
 		}
 
 		if ( kind == ShellKind.CommandPrompt && ShellProfile.FindCommandPrompt() is { } cmd )
 		{
-			var path = WriteScript( "@chcp 65001 >nul\r\n" + code.Replace( "\r\n", "\n" ).Replace( "\n", "\r\n" ), ".cmd", new UTF8Encoding( false ) );
+			var path = WriteScript( "@chcp 65001 >nul\r\n" + CommandPromptMark + code.Replace( "\r\n", "\n" ).Replace( "\n", "\r\n" ), ".cmd", new UTF8Encoding( false ) );
 			return new( title, $"{ShellProfile.Quote( cmd )} /K \"{path}\"" );
 		}
 
 		if ( (ShellProfile.FindPowerShell() ?? ShellProfile.FindWindowsPowerShell()) is not { } powerShell )
 			return null;
 
-		var encoded = Convert.ToBase64String( Encoding.Unicode.GetBytes( code ) );
+		var encoded = Convert.ToBase64String( Encoding.Unicode.GetBytes( PowerShellPromptMark + code ) );
 		return new( title, $"{ShellProfile.Quote( powerShell )} -NoLogo -NoExit -EncodedCommand {encoded}" );
 	}
 
