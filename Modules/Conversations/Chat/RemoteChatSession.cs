@@ -473,6 +473,30 @@ public sealed class RemoteChatSession( LoknApplication app, ConversationStore st
 		}
 	}
 
+	/// <summary>Reads one of the host's agent's subagents' transcript in the host.</summary>
+	/// <exception cref="ObjectDisposedException">The proxy was disposed.</exception>
+	public Task<JsonElement> ReadSubagentAsync( string id, long fromByte, CancellationToken cancellationToken )
+	{
+		ObjectDisposedException.ThrowIf( _isDisposed, this );
+		return channel.CallAsync( ChatSessionCall.ReadSubagent, ChatSessionCall.BuildArgs( id, fromByte ), cancellationToken );
+	}
+
+	/// <summary>Sends one of the host's agent's running subagents a message as its user.</summary>
+	/// <exception cref="ObjectDisposedException">The proxy was disposed.</exception>
+	public Task SteerSubagentAsync( string id, string message )
+	{
+		ObjectDisposedException.ThrowIf( _isDisposed, this );
+		return channel.CallAsync( ChatSessionCall.SteerSubagent, ChatSessionCall.BuildArgs( id, message ), _lifetime.Token );
+	}
+
+	/// <summary>Stops one of the host's agent's running subagents.</summary>
+	/// <exception cref="ObjectDisposedException">The proxy was disposed.</exception>
+	public Task StopSubagentAsync( string id )
+	{
+		ObjectDisposedException.ThrowIf( _isDisposed, this );
+		return channel.CallAsync( ChatSessionCall.StopSubagent, ChatSessionCall.BuildArgs( id ), _lifetime.Token );
+	}
+
 	/// <summary>Stops waiting for the host's answers; the chat runs on in the host.</summary>
 	public void Dispose()
 	{

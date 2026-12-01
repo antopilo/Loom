@@ -21,6 +21,11 @@ internal sealed class ConversationPanel( PanelContext context, ConversationsModu
 	/// <summary>Owns the shown conversation's lifetime, or null while Home shows.</summary>
 	private CancellationTokenSource? _lifetime;
 
+	/// <summary>Holds the subagent conversation shown over the chat, its session and its lifetime, or null while the chat itself shows.</summary>
+	/// <remarks>The chat's own view stays open behind it, keeping its draft and scroll and its session attached, so the chat's Omp process the
+	/// subagent runs in keeps running.</remarks>
+	private (ChatContent View, SubagentSession Session, CancellationTokenSource Lifetime)? _subagent;
+
 	/// <summary>Retains Home, created the first time the panel is empty.</summary>
 	private HomeContent? _home;
 
@@ -48,6 +53,9 @@ internal sealed class ConversationPanel( PanelContext context, ConversationsModu
 	/// <summary>Gets the shown chat's view, or null while Home or another kind of conversation view shows.</summary>
 	internal ChatContent? View => Content as ChatContent;
 
+	/// <summary>Gets the subagent whose conversation shows over the chat, or null while the chat itself shows.</summary>
+	internal string? Subagent => _subagent?.Session.AgentId;
+
 	/// <summary>Gets whether Home shows.</summary>
 	internal bool IsEmpty => Content is null && Waiting is null;
 
@@ -63,7 +71,9 @@ internal sealed class ConversationPanel( PanelContext context, ConversationsModu
 		_ = _version.Value;
 		Blob view;
 		string key;
-		if ( Content is { } content )
+		if ( _subagent is { } subagent )
+			(view, key) = (subagent.View.Build(), $"subagent:{Chat}:{subagent.Session.AgentId}");
+		else if ( Content is { } content )
 			(view, key) = (content.Build(), $"conversation:{Chat}");
 		else if ( Waiting is { } waiting )
 			(view, key) = (BuildWaiting( waiting ), "waiting");
@@ -120,6 +130,49 @@ internal sealed class ConversationPanel( PanelContext context, ConversationsModu
 		_version.Value++;
 		if ( isContinued && View is { } shown )
 			view.Post( shown.UpdateContinue );
+	}
+
+	/// <summary>Shows a subagent of the shown chat's agent as a conversation of its own, over the chat, until <see cref="HideSubagent"/> or the panel
+	/// shows something else.</summary>
+	/// <param name="agentId">The subagent, as the chat's store lists it.</param>
+	/// <returns>Whether it shows: false while the panel shows no chat.</returns>
+	internal bool ShowSubagent( string agentId )
+	{
+		if ( View is not { } chat || Chat is not { } shown || _lifetime is not { } parent || module.Hosts.Find( shown ) is not { } hosted )
+			return false;
+		if ( Subagent == agentId )
+			return true;
+
+		ReleaseSubagent();
+		var lifetime = CancellationTokenSource.CreateLinkedTokenSource( parent.Token );
+		var view = new PanelContext( context.App, context.Id, lifetime.Token, ConversationsModule.BuildInput( shown, hosted.Conversation.Profile ), hostId: shown.HostId );
+		SubagentSession? session = null;
+		try
+		{
+			session = new SubagentSession( chat.Session, hosted.Host.Store, shown.ConversationId, agentId, view.Post, () => HideSubagent() );
+			_subagent = (new ChatContent( view, session.Store, session ), session, lifetime);
+		}
+		catch
+		{
+			session?.Dispose();
+			lifetime.Dispose();
+			throw;
+		}
+
+		module.MarkSubagentShown();
+		_version.Value++;
+		return true;
+	}
+
+	/// <summary>Shows the chat again in place of the subagent shown over it, if any.</summary>
+	internal void HideSubagent()
+	{
+		if ( _subagent is null )
+			return;
+
+		ReleaseSubagent();
+		module.MarkSubagentShown();
+		_version.Value++;
 	}
 
 	/// <summary>Waits for a paired host's chat whose host has not sent its chats yet, or is not paired yet; the Conversations module loads it once they arrive,
@@ -181,6 +234,7 @@ internal sealed class ConversationPanel( PanelContext context, ConversationsModu
 		if ( _lifetime is null )
 			return;
 
+		ReleaseSubagent();
 		var content = Content;
 		Content = null;
 		Chat = null;
@@ -198,6 +252,30 @@ internal sealed class ConversationPanel( PanelContext context, ConversationsModu
 		{
 			_lifetime.Dispose();
 			_lifetime = null;
+		}
+	}
+
+	/// <summary>Closes the subagent conversation shown over the chat, if any, and stops reading its transcript.</summary>
+	private void ReleaseSubagent()
+	{
+		if ( _subagent is not { } subagent )
+			return;
+
+		var (view, session, lifetime) = subagent;
+		_subagent = null;
+		try
+		{
+			lifetime.Cancel();
+			view.Closed();
+		}
+		catch ( Exception error ) when ( error is not OutOfMemoryException )
+		{
+			context.App.ReportError( "Conversation", error );
+		}
+		finally
+		{
+			session.Dispose();
+			lifetime.Dispose();
 		}
 	}
 }

@@ -119,6 +119,9 @@ public sealed partial class ChatContent
 	/// <summary>Builds a floating prompt box with a quiet folder, git, model and status line beneath it, and the pinned todo list above it when given.</summary>
 	private Blob BuildComposer( ConversationInfo conversation, Blob? todo )
 	{
+		if ( session is SubagentSession )
+			return BuildSubagentComposer( todo );
+
 		var scope = conversation.Profile == SettingsProfile.Work ? SettingsScope.Work : SettingsScope.Personal;
 		var model = session.ConnectedModel.Length > 0 ? session.ConnectedModel : context.App.Settings.Get( OmpModule.Model, scope );
 		var configure = BuildRailButton( model.Length > 0 ? backend.GetModelName( conversation.Profile, model ) : "Choose model", () => context.Run( () => UpdatePicking( true ) ) );
@@ -490,6 +493,7 @@ public sealed partial class ChatContent
 			// While the agent works, Enter queues the message for after the turn or steers it, as the switch beside Send says, and Ctrl+Enter does the other; a question that takes typed text takes it from here.
 			// Kept short: the prompt is one line beside its buttons, and a long hint was cut off in narrow chats.
 			Placeholder = ComposerAnswerKey() is not null ? "Type your answer…"
+				: session is SubagentSession subagent ? $"Message {subagent.AgentId}…"
 				: session.IsBusy && _isSteerMode ? "Steer… (Ctrl+Enter queues)"
 				: session.IsBusy ? "Queue a message… (Ctrl+Enter steers)" : "Message Omp…",
 			PlaceholderColor = Theme.Current.Muted,

@@ -206,7 +206,7 @@ internal sealed partial class HistoryContent
 				}
 				continue;
 			}
-			rows.Add( new( "chat:" + conversation.Id, SidebarRows.RowGap, () => BuildConversation( conversation, place, list, indent ) ) );
+			AddConversation( conversation, place, list, indent, rows );
 		}
 	}
 

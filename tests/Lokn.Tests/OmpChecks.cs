@@ -128,7 +128,7 @@ internal static class OmpChecks
 				}
 			}] }
 			""" );
-		var agent = OmpAgentHubContent.BuildSubagents( document.RootElement ).Single();
+		var agent = OmpSubagents.Read( document.RootElement ).Single();
 		CoreChecks.Check( agent is { Id: "ReviewOne", Agent: "reviewer", Status: "running", Task: "Review auth", Activity: "Inspecting tokens",
 			CurrentTool: "read Auth.cs", Model: "openai/gpt-5.6:high", Tokens: 1234, ContextTokens: 500, ContextWindow: 200000, Cost: 0.12,
 			DurationMilliseconds: 4500, SessionFile: "review.jsonl" }, "Agent Hub snapshots keep identity, activity, tool, model, usage, context, cost and transcript." );

@@ -18,7 +18,8 @@ public sealed partial class ChatContent
 			return null;
 		}
 
-		_workingSince ??= DateTime.UtcNow;
+		// A subagent's clock counts from when it started, not from when its view opened.
+		_workingSince ??= session is SubagentSession { Agent: { } agent } ? agent.Started.UtcDateTime : DateTime.UtcNow;
 		if ( session.Dialogs.Count > 0 || _leavingDialogs.Count > 0 )
 			return null;
 

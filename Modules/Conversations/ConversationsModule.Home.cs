@@ -117,13 +117,24 @@ public sealed partial class ConversationsModule
 			FollowSessionHost( context.App );
 	}
 
-	/// <summary>Opens a task in its own workspace: the layout the user left it in, or at first just its chat, full window; its host becomes the current one.</summary>
+	/// <summary>Opens a task in its own workspace: the layout the user left it in, or at first just its chat, full window; its host becomes the current one.
+	/// The chat itself shows, in place of a subagent of its agent shown over it.</summary>
 	/// <remarks>
 	/// Without the Workspaces module, the conversation opens as <see cref="OpenConversation"/> shows it. A task without a chat
 	/// starts as one empty pane, which offers to open a panel.
 	/// </remarks>
 	/// <returns>The panel showing the conversation, or an empty identifier for a task without a chat.</returns>
 	public Guid SelectConversation( LoknApplication app, ChatRef chat )
+	{
+		var panel = OpenTask( app, chat );
+		if ( _panels.TryGetValue( panel, out var shown ) )
+			shown.HideSubagent();
+		return panel;
+	}
+
+	/// <summary>Opens a task in its own workspace, as <see cref="SelectConversation"/> describes, leaving what its chat's panel shows as it is.</summary>
+	/// <returns>The panel showing the conversation, or an empty identifier for a task without a chat.</returns>
+	private Guid OpenTask( LoknApplication app, ChatRef chat )
 	{
 		var shown = GetChat( chat );
 		// An archived chat opened any way, such as from Search or a link, is back in its list.

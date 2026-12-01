@@ -131,8 +131,9 @@ public sealed partial class ChatContent : PanelContent
 		var conversation = store.Get( conversationId );
 		UpdateGitWatch( store.GetDirectory( conversationId ) );
 		var messages = store.PeekMessages( conversationId );
-		// While the messages file is read off the UI thread the chat is neither empty nor shown yet; its rows count as present once it loads.
-		var isLoading = store.IsLoadingMessages( conversationId );
+		// While the messages file is read off the UI thread the chat is neither empty nor shown yet; its rows count as present once it loads. A subagent's
+		// transcript is read the same way, through its chat's session.
+		var isLoading = store.IsLoadingMessages( conversationId ) || session is SubagentSession { IsLoaded: false };
 		var rows = ComputeRows( messages );
 		if ( !isLoading )
 			UpdateShown( messages, rows );
@@ -202,8 +203,11 @@ public sealed partial class ChatContent : PanelContent
 			area.Add( latest );
 		}
 		var children = new List<Blob>();
-		// An empty chat, new or just cleared, looks like Home, which has no title; a chat still loading keeps it, as its transcript will.
-		if ( rows.Count > 0 || isLoading )
+		// A subagent's conversation names its chat, which a click goes back to; an empty chat, new or just cleared, looks like Home, which has no title;
+		// a chat still loading keeps it, as its transcript will.
+		if ( session is SubagentSession subagent )
+			children.Add( BuildSubagentHeader( subagent ) );
+		else if ( rows.Count > 0 || isLoading )
 			children.Add( new Text
 			{
 				Key = "conversation-title",

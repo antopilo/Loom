@@ -449,7 +449,7 @@ public sealed class RemoteClient
 		var link = new ClientLink();
 		var closed = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
 		peer.Closed += _ => closed.TrySetResult();
-		foreach ( var type in (string[])["store", "working"] )
+		foreach ( var type in (string[])["store", "working", "agents"] )
 			peer.OnPush( type, frame => _post( () => ApplyListPush( link, frame ) ) );
 		foreach ( var type in (string[])["state", "msg", "msgs", "tool", "evt"] )
 			peer.OnPush( type, frame => _post( () => ApplyChatPush( frame ) ) );
@@ -525,8 +525,13 @@ public sealed class RemoteClient
 		_projects.Load( WireJson.Read<ProjectInfo[]>( sync, "projects" ) ?? [] );
 		_store.Load( conversations );
 		var working = (Frame.ReadStrings( sync, "working" ) ?? []).ToHashSet( StringComparer.Ordinal );
+		var agents = WireJson.Read<Dictionary<string, ChatSubagent[]>>( sync, "agents" ) ?? [];
 		foreach ( var conversation in conversations )
-			_store.SetWorking( conversation.Id, working.Contains( conversation.Id.ToString( "N" ) ) );
+		{
+			var id = conversation.Id.ToString( "N" );
+			_store.SetWorking( conversation.Id, working.Contains( id ) );
+			_store.SetAgents( conversation.Id, agents.GetValueOrDefault( id ) ?? [] );
+		}
 		link.Revision = Frame.ReadLong( sync, "rev" ) ?? -1;
 		link.IsSynced = true;
 		foreach ( var push in link.Held )
@@ -1085,8 +1090,8 @@ public sealed class RemoteClient
 		}
 	}
 
-	/// <summary>Applies a <c>store</c> or <c>working</c> push of a connection: held until its snapshot is loaded, then applied unless the snapshot's
-	/// revision already covers it.</summary>
+	/// <summary>Applies a <c>store</c>, <c>working</c> or <c>agents</c> push of a connection: held until its snapshot is loaded, then applied unless the
+	/// snapshot's revision already covers it.</summary>
 	private void ApplyListPush( ClientLink link, JsonObject frame )
 	{
 		if ( IsStopped )
@@ -1099,8 +1104,11 @@ public sealed class RemoteClient
 		if ( Frame.ReadLong( frame, "rev" ) is { } revision && revision <= link.Revision )
 			return;
 
-		if ( Frame.ReadType( frame ) == "working" )
+		var type = Frame.ReadType( frame );
+		if ( type == "working" )
 			ApplyWorkingPush( frame );
+		else if ( type == "agents" )
+			ApplyAgentsPush( frame );
 		else
 			ApplyStorePush( frame );
 	}
@@ -1127,6 +1135,13 @@ public sealed class RemoteClient
 	{
 		if ( Frame.ReadChannel( frame ) is { } id && Frame.ReadBool( frame, "busy" ) is { } isBusy )
 			_store.SetWorking( id, isBusy );
+	}
+
+	/// <summary>Applies an <c>agents</c> push to the mirror's subagents of a chat.</summary>
+	private void ApplyAgentsPush( JsonObject frame )
+	{
+		if ( Frame.ReadChannel( frame ) is { } id )
+			_store.SetAgents( id, WireJson.Read<ChatSubagent[]>( frame, "agents" ) ?? [] );
 	}
 
 	/// <summary>Applies a chat push to its proxy, or holds it while the chat's attach awaits its answer; a push for a chat no panel shows any more, sent

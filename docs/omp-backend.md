@@ -83,6 +83,25 @@ the parent turn. Omp RPC does not expose revival of parked or aborted agents, so
 Lokn states that limit instead of simulating revival with a new model turn. Omp's
 terminal Agent Hub or `agent://` messaging can revive them.
 
+## Subagents in the sidebar
+
+Each chat follows its own subagents: once its Omp connects, `ChatSession` sends
+`set_subagent_subscription: progress` and reads `get_subagents`, then takes the
+`subagent_lifecycle` and `subagent_progress` frames. The conversation store lists, per chat,
+the subagents at work and those of the chat's latest turn, until its next turn starts
+(`ConversationStore.GetAgents`); the sidebar draws them under the chat, and a chat run by
+the daemon sends them to Loom in `agents` pushes. The Agent Hub raises the level to `events`
+while it shows a chat and sets it back to `progress` when it closes or moves on. An Omp
+without the subagent bus lists none.
+
+Choosing a subagent shows it as a conversation of its own (`SubagentSession` in a
+`ChatContent`): its transcript is read with `get_subagent_messages` from where the last read
+ended (`fromByte`, `nextByte`), each time the store lists it changed, so its thinking, tool
+calls and replies show as a chat's do. Its prompt sends `steer_subagent`, and the submit
+button with an empty prompt sends `cancel_subagent`, which stops it alone. A subagent that
+ended takes no more messages. The chat's own view stays open behind it, so the chat's Omp
+process keeps running while the subagent shows.
+
 Focused configuration checks use:
 
 ```powershell

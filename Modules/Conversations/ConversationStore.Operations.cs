@@ -37,6 +37,9 @@ public sealed partial class ConversationStore
 	/// <summary>Raised on the UI thread after <see cref="SetWorking"/> changed whether a conversation's agent works, with the conversation and its new state.</summary>
 	public event Action<Guid, bool>? WorkingChanged;
 
+	/// <summary>Raised on the UI thread after <see cref="SetAgents"/> changed a conversation's subagents, with the conversation and its new list.</summary>
+	public event Action<Guid, IReadOnlyList<ChatSubagent>>? AgentsChanged;
+
 	/// <summary>Raised on the UI thread after a conversation was deleted, by a mutator, an applied operation or a <see cref="Load"/> without it, with its identifier.</summary>
 	public event Action<Guid>? Deleted;
 
@@ -76,6 +79,8 @@ public sealed partial class ConversationStore
 		HostHome = null;
 		foreach ( var id in _working.ToArray() )
 			SetWorking( id, false );
+		foreach ( var id in _agents.Keys.ToArray() )
+			SetAgents( id, [] );
 		Reload();
 	}
 

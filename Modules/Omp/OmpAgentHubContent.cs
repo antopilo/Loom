@@ -8,22 +8,6 @@ namespace Lokn.Modules.Omp;
 /// <param name="Session">The session whose subagents are observed and controlled.</param>
 public sealed record OmpAgentHubInput( OmpSession Session );
 
-/// <summary>Describes one Omp subagent snapshot for the native Agent Hub.</summary>
-internal sealed record OmpSubagentInfo(
-	string Id,
-	string Agent,
-	string Status,
-	string Task,
-	string Activity,
-	string CurrentTool,
-	string Model,
-	long Tokens,
-	long ContextTokens,
-	long ContextWindow,
-	double Cost,
-	long DurationMilliseconds,
-	string SessionFile );
-
 /// <summary>Shows a live Omp subagent roster, transcript and RPC controls.</summary>
 internal sealed class OmpAgentHubContent : PanelContent
 {
@@ -141,13 +125,13 @@ internal sealed class OmpAgentHubContent : PanelContent
 		};
 	}
 
-	/// <summary>Stops observing the chat session when the panel closes.</summary>
+	/// <summary>Stops observing the chat session when the panel closes, leaving it the lifecycle and progress frames its chat follows its subagents with.</summary>
 	public override void Closed()
 	{
 		if ( _session is { } session )
 		{
 			session.FrameReceived -= FrameReceived;
-			_ = IgnoreFailureAsync( session.RequestAsync( "set_subagent_subscription", new { level = "off" } ) );
+			_ = IgnoreFailureAsync( session.RequestAsync( "set_subagent_subscription", new { level = "progress" } ) );
 		}
 	}
 
@@ -160,7 +144,10 @@ internal sealed class OmpAgentHubContent : PanelContent
 		if ( ReferenceEquals( _session, session ) )
 			return;
 		if ( _session is { } previous )
+		{
 			previous.FrameReceived -= FrameReceived;
+			_ = IgnoreFailureAsync( previous.RequestAsync( "set_subagent_subscription", new { level = "progress" } ) );
+		}
 		_session = session;
 		_session.FrameReceived += FrameReceived;
 		_agents.Clear();
@@ -395,7 +382,7 @@ internal sealed class OmpAgentHubContent : PanelContent
 		try
 		{
 			var result = await session.RequestAsync( "get_subagents", cancellationToken: _context.Lifetime ).ConfigureAwait( false );
-			var agents = BuildSubagents( result );
+			var agents = OmpSubagents.Read( result );
 			_context.Post( () =>
 			{
 				if ( !ReferenceEquals( _session, session ) )
@@ -439,9 +426,8 @@ internal sealed class OmpAgentHubContent : PanelContent
 	private void ApplySubagentFrame( JsonElement frame )
 	{
 		var type = ReadText( frame, "type" );
-		if ( type == "subagent_progress" && frame.TryGetProperty( "payload", out var payload ) && payload.TryGetProperty( "progress", out var progress ) )
+		if ( type == "subagent_progress" && OmpSubagents.ReadFrame( frame ) is { } agent )
 		{
-			var agent = BuildSubagent( progress, payload );
 			_agents[agent.Id] = agent;
 			if ( _selected.Length == 0 )
 				_selected = agent.Id;
@@ -559,38 +545,6 @@ internal sealed class OmpAgentHubContent : PanelContent
 		}
 	}
 
-	/// <summary>Parses an Omp <c>get_subagents</c> response.</summary>
-	internal static IReadOnlyList<OmpSubagentInfo> BuildSubagents( JsonElement result )
-	{
-		if ( result.ValueKind != JsonValueKind.Object || !result.TryGetProperty( "subagents", out var items ) || items.ValueKind != JsonValueKind.Array )
-			return [];
-		return [.. items.EnumerateArray().Select( item => BuildSubagent( item.TryGetProperty( "progress", out var progress ) ? progress : item, item ) )];
-	}
-
-	/// <summary>Builds one normalized subagent from a snapshot or progress payload.</summary>
-	private static OmpSubagentInfo BuildSubagent( JsonElement progress, JsonElement fallback )
-	{
-		var id = ReadText( progress, "id", ReadText( fallback, "id" ) );
-		var activity = ReadText( progress, "stage", ReadText( progress, "lastIntent", ReadText( fallback, "description" ) ) );
-		var tool = ReadText( progress, "currentTool" );
-		if ( tool.Length > 0 && ReadText( progress, "currentToolArgs" ) is { Length: > 0 } arguments )
-			tool += " " + arguments;
-		return new(
-			id,
-			ReadText( progress, "agent", ReadText( fallback, "agent" ) ),
-			ReadText( progress, "status", ReadText( fallback, "status" ) ),
-			ReadText( progress, "task", ReadText( fallback, "task", ReadText( fallback, "assignment" ) ) ),
-			activity,
-			tool,
-			ReadText( progress, "resolvedModel", ReadText( progress, "modelRole" ) ),
-			ReadInteger( progress, "tokens" ),
-			ReadInteger( progress, "contextTokens" ),
-			ReadInteger( progress, "contextWindow" ),
-			ReadDouble( progress, "cost" ),
-			ReadInteger( progress, "durationMs" ),
-			ReadText( fallback, "sessionFile" ) );
-	}
-
 	/// <summary>Parses plain user and assistant text from a subagent message response, keyed by each message's position in the append-only transcript.</summary>
 	private static IReadOnlyList<AgentMessageRow> BuildMessages( JsonElement result )
 	{
@@ -683,14 +637,6 @@ internal sealed class OmpAgentHubContent : PanelContent
 	/// <summary>Reads a string property or a fallback.</summary>
 	private static string ReadText( JsonElement value, string property, string fallback = "" ) =>
 		value.ValueKind == JsonValueKind.Object && value.TryGetProperty( property, out var item ) && item.ValueKind == JsonValueKind.String ? item.GetString() ?? fallback : fallback;
-
-	/// <summary>Reads an integer-compatible number property.</summary>
-	private static long ReadInteger( JsonElement value, string property ) =>
-		value.ValueKind == JsonValueKind.Object && value.TryGetProperty( property, out var item ) && item.ValueKind == JsonValueKind.Number && item.TryGetInt64( out var number ) ? number : 0;
-
-	/// <summary>Reads a floating-point number property.</summary>
-	private static double ReadDouble( JsonElement value, string property ) =>
-		value.ValueKind == JsonValueKind.Object && value.TryGetProperty( property, out var item ) && item.ValueKind == JsonValueKind.Number ? item.GetDouble() : 0;
 
 	/// <summary>Ends a failed operation and exposes its diagnostic.</summary>
 	private void FinishError( string message )

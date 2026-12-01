@@ -169,6 +169,10 @@ internal static class RemoteGatewayChecks
 				"The client's mirror receives the turn's messages through message pushes and shows the chat idle." );
 			CoreChecks.Check( PumpUntil( () => working.Any( item => item.Id == chat.Id && item.IsBusy ) && working.LastOrDefault( item => item.Id == chat.Id ) is { IsBusy: false } ),
 				"Every connection gets working pushes as the chat starts and stops working." );
+			CoreChecks.Check( PumpUntil( () => clientStore.GetAgents( chat.Id ) is [{ Id: "fixture-agent", Agent: "reviewer", IsActive: true }] ),
+				"The subagents the host's chat runs reach the client's mirror through agents pushes." );
+			var transcript = PumpFor( session.ReadSubagentAsync( "fixture-agent", 0, CancellationToken.None ) );
+			CoreChecks.Check( transcript.GetProperty( "messages" ).GetArrayLength() == 2, "The client reads a subagent's transcript through the host's session." );
 
 			// A dropped connection reconnects, re-syncs and re-attaches the open chat.
 			remote.Reconnect();

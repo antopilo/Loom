@@ -73,11 +73,21 @@ public static class ChatSessionCall
 	/// <summary>Names <see cref="IChatSession.CheckNewTaskAsync"/>: text; answers whether the prompt looks like a new task.</summary>
 	public const string CheckNewTask = nameof( IChatSession.CheckNewTaskAsync );
 
+	/// <summary>Names <see cref="IChatSession.ReadSubagentAsync"/>: subagent identifier, byte offset; answers Omp's transcript read.</summary>
+	public const string ReadSubagent = nameof( IChatSession.ReadSubagentAsync );
+
+	/// <summary>Names <see cref="IChatSession.SteerSubagentAsync"/>: subagent identifier, message.</summary>
+	public const string SteerSubagent = nameof( IChatSession.SteerSubagentAsync );
+
+	/// <summary>Names <see cref="IChatSession.StopSubagentAsync"/>: subagent identifier.</summary>
+	public const string StopSubagent = nameof( IChatSession.StopSubagentAsync );
+
 	/// <summary>Lists every method a <c>call</c> may name.</summary>
 	public static IReadOnlySet<string> Methods { get; } = new HashSet<string>( StringComparer.Ordinal )
 	{
 		Attach, Detach, UpdateStatus, UpdateConnect, Send, Continue, Clear, Interject, UpdateCardPrompt, Stop, UpdateEffort, UpdateModel,
-		DismissDialog, AnswerDialog, UpdateSelection, ReleaseSelections, UpdatePromote, UpdateUnqueue, UpdateDirectory, CheckNewTask,
+		DismissDialog, AnswerDialog, UpdateSelection, ReleaseSelections, UpdatePromote, UpdateUnqueue, UpdateDirectory, CheckNewTask, ReadSubagent,
+		SteerSubagent, StopSubagent,
 	};
 
 	/// <summary>Gets the JSON null a method without a result answers.</summary>
@@ -154,6 +164,14 @@ public static class ChatSessionCall
 				return Answer( session.UpdateDirectory( Read<string>( method, args, 0 ) ) );
 			case CheckNewTask:
 				return Answer( await session.CheckNewTaskAsync( Read<string>( method, args, 0 ), cancellationToken ).ConfigureAwait( false ) );
+			case ReadSubagent:
+				return await session.ReadSubagentAsync( Read<string>( method, args, 0 ), Read<long>( method, args, 1 ), cancellationToken ).ConfigureAwait( false );
+			case SteerSubagent:
+				await session.SteerSubagentAsync( Read<string>( method, args, 0 ), Read<string>( method, args, 1 ) ).ConfigureAwait( false );
+				return None;
+			case StopSubagent:
+				await session.StopSubagentAsync( Read<string>( method, args, 0 ) ).ConfigureAwait( false );
+				return None;
 			default:
 				throw new ArgumentException( $"The chat session has no method {method} to call." );
 		}

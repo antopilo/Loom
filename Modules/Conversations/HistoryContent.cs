@@ -291,7 +291,7 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 			// The index stays the chat's place in the whole list, so dragging still orders it among every chat outside projects.
 			var place = index;
 			if ( isExpanded || index < ScratchLimit || conversation.IsPinned || host.Ref( conversation.Id ) == selected )
-				rows.Add( new( "chat:" + conversation.Id, SidebarRows.RowGap, () => BuildConversation( conversation, place ) ) );
+				AddConversation( conversation, place, "", 0, rows );
 			else
 				hidden++;
 		}

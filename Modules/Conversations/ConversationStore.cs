@@ -39,6 +39,12 @@ public sealed partial class ConversationStore
 	/// <summary>Tracks changes to the working conversations apart from history, so a turn starting or ending rebuilds only their readers.</summary>
 	private readonly State<int> _workingVersion = new( 0 );
 
+	/// <summary>Stores, by conversation, the subagents its agent runs or ran in its current turn, listed under it in the sidebar.</summary>
+	private readonly Dictionary<Guid, IReadOnlyList<ChatSubagent>> _agents = [];
+
+	/// <summary>Tracks changes to the conversations' subagents apart from history, so a subagent's progress rebuilds only their readers.</summary>
+	private readonly State<int> _agentsVersion = new( 0 );
+
 	/// <summary>Reports a failed local history read or write; a write failure is reported on the thread that wrote.</summary>
 	public event Action<string>? Failed;
 
@@ -645,6 +651,33 @@ public sealed partial class ConversationStore
 
 		_workingVersion.Value++;
 		WorkingChanged?.Invoke( conversationId, isWorking );
+	}
+
+	/// <summary>Gets the subagents a conversation's agent runs or ran in its current turn, in the order they started; reading it rebuilds the reader only
+	/// when a conversation's subagents change.</summary>
+	public IReadOnlyList<ChatSubagent> GetAgents( Guid conversationId )
+	{
+		_ = _agentsVersion.Value;
+		return _agents.GetValueOrDefault( conversationId ) ?? [];
+	}
+
+	/// <summary>Gets the conversations that list subagents now.</summary>
+	public IEnumerable<Guid> AgentConversations => _agents.Keys;
+
+	/// <summary>Records the subagents a conversation's agent runs or ran in its current turn; not saved, as <see cref="SetWorking"/>. Host-only, except
+	/// in a mirror, which takes the host's list.</summary>
+	public void SetAgents( Guid conversationId, IReadOnlyList<ChatSubagent> agents )
+	{
+		var known = _agents.GetValueOrDefault( conversationId ) ?? [];
+		if ( known.SequenceEqual( agents ) )
+			return;
+
+		if ( agents.Count == 0 )
+			_agents.Remove( conversationId );
+		else
+			_agents[conversationId] = agents;
+		_agentsVersion.Value++;
+		AgentsChanged?.Invoke( conversationId, agents );
 	}
 
 	/// <summary>Clones rich JSON so message storage owns it independently of a backend event document, without what Loom never shows.</summary>

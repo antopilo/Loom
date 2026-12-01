@@ -17,7 +17,8 @@ internal static class ChatRemoteChecks
 		CheckStoreOps();
 		CheckProxyTurn();
 		CheckProxyResync();
-		Console.WriteLine( "PASS store operations between a host and its mirror, mirror creation identifiers, a proxy chat session over a real Omp turn, and a proxy's sequence numbers, attach answers after a reconnect or host restart, sent prompts and disposal." );
+		CheckSubagentView();
+		Console.WriteLine( "PASS store operations between a host and its mirror, mirror creation identifiers, a proxy chat session over a real Omp turn, a proxy's sequence numbers, attach answers after a reconnect or host restart, sent prompts and disposal, and a subagent's own conversation read, steered and stopped through its chat's session." );
 	}
 
 	/// <summary>Checks that mirror stores show their own changes at once and send them to the host, whose operations coming back change nothing again, and agree on created identifiers.</summary>
@@ -353,6 +354,75 @@ internal static class ChatRemoteChecks
 		app.Shutdown();
 	}
 
+	/// <summary>Checks a subagent's own conversation over its chat's session: it reads the transcript from where the last read ended, and again from the
+	/// start after a reset, each time the chat's store lists the subagent changed; steers and stops it while it works; and once it left the list, reads
+	/// as ended and refuses messages.</summary>
+	private static void CheckSubagentView()
+	{
+		var app = new LoknApplication();
+		var queued = new List<Action>();
+		app.BindDispatcher( action =>
+		{
+			lock ( queued )
+				queued.Add( action );
+			return true;
+		} );
+		bool PumpUntil( Func<bool> condition )
+		{
+			var clock = System.Diagnostics.Stopwatch.StartNew();
+			while ( !condition() && clock.Elapsed.TotalSeconds < 10 )
+			{
+				Action[] actions;
+				lock ( queued )
+				{
+					actions = [.. queued];
+					queued.Clear();
+				}
+				foreach ( var action in actions )
+					action();
+				Thread.Sleep( 5 );
+			}
+			return condition();
+		}
+
+		var omp = new OmpModule();
+		CoreChecks.Check( app.Load( omp ), "Omp loads for the subagent view check." );
+		var store = new ConversationStore( new ProjectStore() );
+		var chat = store.CreateConversation( SettingsProfile.Personal );
+		var channel = new TranscriptChannel();
+		channel.Pages.Enqueue( """{"messages":[{"role":"user","content":"Find the cull."},{"role":"assistant","content":[{"type":"thinking","thinking":"Search first."},{"type":"toolCall","id":"t1","name":"grep","arguments":{"pattern":"Cull"}}]}],"nextByte":120}""" );
+		var parent = new RemoteChatSession( app, store, chat.Id, omp.Service, channel, app.Post );
+		var agent = new ChatSubagent( "ScoutOne", "scout", "running", "Find the cull", "", "anthropic/haiku", DateTimeOffset.UtcNow.AddSeconds( -30 ), null );
+		store.SetAgents( chat.Id, [agent] );
+		using var view = new SubagentSession( parent, store, chat.Id, "ScoutOne", app.Post, () => { } );
+		CoreChecks.Check( PumpUntil( () => view.IsLoaded ) && view.Store.GetMessages( view.ConversationId ) is [{ Role: "user" }, { Role: "assistant" }]
+			&& view.IsBusy && view.ConnectedModel == "anthropic/haiku" && view.Store.Get( view.ConversationId ).Title == "ScoutOne" && channel.Reads.SequenceEqual( [0L] ),
+			"A subagent's conversation reads its transcript through its chat's session, named after it, working while it works." );
+
+		channel.Pages.Enqueue( """{"messages":[{"role":"toolResult","toolCallId":"t1","toolName":"grep","content":[{"type":"text","text":"ClutterCulling.cs"}]}],"nextByte":200}""" );
+		store.SetAgents( chat.Id, [agent with { Activity = "Reading ClutterCulling.cs" }] );
+		CoreChecks.Check( PumpUntil( () => view.Store.GetMessages( view.ConversationId ).Count == 3 ) && channel.Reads.SequenceEqual( [0L, 120L] ),
+			"A change of the subagent reads what its transcript gained, from where the last read ended." );
+		channel.Pages.Enqueue( """{"messages":[{"role":"user","content":"Find the cull."}],"nextByte":40,"reset":true}""" );
+		store.SetAgents( chat.Id, [agent with { Activity = "Starting over" }] );
+		CoreChecks.Check( PumpUntil( () => view.Store.GetMessages( view.ConversationId ).Count == 1 ), "A read Omp restarted from the file's start replaces the transcript." );
+
+		CoreChecks.Check( view.Interject( "Look in the shaders too", [], steer: false ) && PumpUntil( () => channel.Calls.Contains( ChatSessionCall.SteerSubagent ) ),
+			"A message to a working subagent steers it, whether the view queues or steers it." );
+		view.Stop();
+		CoreChecks.Check( PumpUntil( () => channel.Calls.Contains( ChatSessionCall.StopSubagent ) ) && !channel.Calls.Contains( ChatSessionCall.Stop ),
+			"Stop stops the subagent, not its chat's turn." );
+
+		var refused = 0;
+		view.PromptRefused += () => refused++;
+		store.SetAgents( chat.Id, [] );
+		view.Send( "Anything else?", [] );
+		CoreChecks.Check( !view.IsBusy && view.Agent is { Status: "ended", Ended: not null } && !view.Interject( "More", [], steer: true ) && refused == 1,
+			"A subagent that left its chat's list reads as ended and takes no more messages." );
+		parent.Dispose();
+		app.Shutdown();
+	}
+
 	/// <summary>Round-trips a value through the protocol's JSON, as it crosses between processes.</summary>
 	private static T Wire<T>( T value ) =>
 		JsonSerializer.Deserialize<T>( JsonSerializer.Serialize( value, StoreOp.JsonOptions ), StoreOp.JsonOptions )!;
@@ -408,6 +478,35 @@ internal static class ChatRemoteChecks
 			lock ( Methods )
 				Methods.Add( method );
 			return Fail ? Task.FromException<JsonElement>( new IOException( "Not connected to the host." ) ) : Task.FromResult( JsonSerializer.SerializeToElement<object?>( null ) );
+		}
+	}
+
+	/// <summary>Answers a subagent's transcript reads with the pages queued, in order, and records every call and each read's byte offset.</summary>
+	private sealed class TranscriptChannel : IChatChannel
+	{
+		/// <summary>Gets the pages the next reads answer, as JSON, oldest first; a read with none left finds nothing new.</summary>
+		internal Queue<string> Pages { get; } = [];
+
+		/// <summary>Gets the methods called, in order.</summary>
+		internal List<string> Calls { get; } = [];
+
+		/// <summary>Gets the byte offset each read started from, in order.</summary>
+		internal List<long> Reads { get; } = [];
+
+		/// <summary>Records the call and answers a read with the next page, any other call with JSON null.</summary>
+		public Task<JsonElement> CallAsync( string method, JsonElement[] args, CancellationToken cancellationToken )
+		{
+			lock ( Calls )
+			{
+				Calls.Add( method );
+				if ( method != ChatSessionCall.ReadSubagent )
+					return Task.FromResult( JsonSerializer.SerializeToElement<object?>( null ) );
+
+				var from = args[1].GetInt64();
+				Reads.Add( from );
+				var page = Pages.TryDequeue( out var next ) ? next : $$"""{"messages":[],"nextByte":{{from}}}""";
+				return Task.FromResult( JsonDocument.Parse( page ).RootElement.Clone() );
+			}
 		}
 	}
 }

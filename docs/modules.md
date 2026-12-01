@@ -252,6 +252,10 @@ the folder's tools (**Files**, **Git**, **Terminal**: the `TaskStarter`s of thos
 when it is on GitHub, then the state column. A tool's icon opens the task of that name in its folder, or creates it there with its
 starter, so a project's tools stay out of its chat list; worktree labels carry their own tools. The state column shows the
 chat's thread (`StitchMark`) while its agent works, a dot while it waits, a pin when pinned, and the row's **…** under the pointer.
+Under a chat whose agent runs subagents, each has a row one step further in (`HistoryContent.Agents.cs`): a pulsing dot while it runs, a ring
+while it waits to start or once it completed, a square when it failed or was stopped, its name and how long it has run. Those of the chat's
+latest turn stay until its next turn starts. Choosing one shows its conversation over the chat in the chat's panel (`ConversationPanel.ShowSubagent`), as a chat
+of its own: the chat's title above it goes back, and choosing the chat's row does too.
 Archived chats and **Tidy chats** are in a heading's **…** menu. The chats outside projects sit under **Scratch**: the 5 latest, pinned ones and the open one,
 then **View all (N)**, which shows every one until **Show less**. Projects draws the task list; while Projects is not loaded, Workspaces draws it
 without the projects. Rows show their actions on hover (a project's **+** and **…**, a task's pin

@@ -50,6 +50,22 @@ public sealed record ConversationMessage(
 	DateTimeOffset CreatedAt,
 	JsonElement? RichContent = null );
 
+/// <summary>Describes a subagent a conversation's agent started, as the sidebar lists it under the conversation and its view shows it.</summary>
+/// <param name="Id">The subagent's identifier in the conversation's Omp session, which also names it.</param>
+/// <param name="Agent">The kind of agent, such as <c>scout</c> or <c>task</c>.</param>
+/// <param name="Status">Omp's status: <c>pending</c>, <c>running</c>, <c>completed</c>, <c>failed</c> or <c>aborted</c>.</param>
+/// <param name="Task">The work the conversation's agent gave it.</param>
+/// <param name="Activity">What it does now, or empty.</param>
+/// <param name="Model">The model it runs on, or empty.</param>
+/// <param name="Started">When it started, as the host saw it.</param>
+/// <param name="Ended">When it ended, or null while it works.</param>
+public sealed record ChatSubagent( string Id, string Agent, string Status, string Task, string Activity, string Model, DateTimeOffset Started, DateTimeOffset? Ended )
+{
+	/// <summary>Gets whether it still works: pending or running.</summary>
+	[JsonIgnore]
+	public bool IsActive => Status is "pending" or "running";
+}
+
 /// <summary>Identifies the account-pinned conversation restored or opened in a chat panel, and the host it lives on.</summary>
 /// <param name="ConversationId">The conversation shown.</param>
 /// <param name="Profile">The account profile the conversation is pinned to.</param>

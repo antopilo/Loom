@@ -10,8 +10,8 @@ using Lokn.Modules.Projects;
 namespace Lokn.Modules.Remote;
 
 /// <summary>Serves the host's chats and stores to every connection: <c>sync</c>, <c>attach</c>, <c>attach.page</c>, <c>detach</c>, <c>call</c>,
-/// <c>store</c>, <c>upload</c> and <c>tidy</c> requests, and the <c>store</c>, <c>state</c>, <c>msg</c>, <c>msgs</c>, <c>tool</c>, <c>evt</c> and <c>working</c>
-/// pushes (docs/remote.md, Chat and store frames).</summary>
+/// <c>store</c>, <c>upload</c> and <c>tidy</c> requests, and the <c>store</c>, <c>state</c>, <c>msg</c>, <c>msgs</c>, <c>tool</c>, <c>evt</c>, <c>working</c>
+/// and <c>agents</c> pushes (docs/remote.md, Chat and store frames).</summary>
 /// <remarks>
 /// Create, register and dispose it on the host's UI thread; its handlers run there too. Each chat has one sequence number for the life of the
 /// host process, shared by every connection: it rises with each push of the chat and with each message change, even while no connection is
@@ -99,6 +99,7 @@ public sealed partial class ChatService : IHostService, IDisposable
 		_store.MessageApplied += BroadcastMessage;
 		_store.MessagesReplaced += BroadcastMessages;
 		_store.WorkingChanged += BroadcastWorking;
+		_store.AgentsChanged += BroadcastAgents;
 		_store.Deleted += ForgetChat;
 	}
 
@@ -130,6 +131,7 @@ public sealed partial class ChatService : IHostService, IDisposable
 		_store.MessageApplied -= BroadcastMessage;
 		_store.MessagesReplaced -= BroadcastMessages;
 		_store.WorkingChanged -= BroadcastWorking;
+		_store.AgentsChanged -= BroadcastAgents;
 		_store.Deleted -= ForgetChat;
 		foreach ( var link in _links.ToArray() )
 			RemoveLink( link );
@@ -158,8 +160,8 @@ public sealed partial class ChatService : IHostService, IDisposable
 		}
 	}
 
-	/// <summary>Answers <c>sync</c>: every project and conversation (without messages), the host's name, home folder, role and build, the working chats,
-	/// the boot id, the list revision and the addresses devices dial now.</summary>
+	/// <summary>Answers <c>sync</c>: every project and conversation (without messages), the host's name, home folder, role and build, the working chats and
+	/// the subagents their agents list, the boot id, the list revision and the addresses devices dial now.</summary>
 	private JsonObject? BuildSync()
 	{
 		var profiles = Enum.GetValues<SettingsProfile>();
@@ -176,6 +178,7 @@ public sealed partial class ChatService : IHostService, IDisposable
 			["role"] = RemoteModule.HostRole,
 			["version"] = RemoteProtocol.AppVersion,
 			["working"] = Frame.BuildStrings( conversations.Where( conversation => _store.IsWorking( conversation.Id ) ).Select( conversation => conversation.Id.ToString( "N" ) ) ),
+			["agents"] = WireJson.BuildNode( _store.AgentConversations.ToDictionary( id => id.ToString( "N" ), _store.GetAgents ) ),
 			["boot"] = Boot,
 			["rev"] = _revision,
 		};
@@ -472,6 +475,19 @@ public sealed partial class ChatService : IHostService, IDisposable
 		{
 			var push = Frame.Create( "working" ).WithChannel( id );
 			push["busy"] = isBusy;
+			push["rev"] = _revision;
+			link.Send( push );
+		}
+	}
+
+	/// <summary>Sends the subagents a chat's agent lists to every connection.</summary>
+	private void BroadcastAgents( Guid id, IReadOnlyList<ChatSubagent> agents )
+	{
+		_revision++;
+		foreach ( var link in _links )
+		{
+			var push = Frame.Create( "agents" ).WithChannel( id );
+			push["agents"] = WireJson.BuildNode( agents );
 			push["rev"] = _revision;
 			link.Send( push );
 		}

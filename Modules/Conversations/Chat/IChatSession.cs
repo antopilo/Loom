@@ -226,4 +226,17 @@ public interface IChatSession : IDisposable
 	/// <summary>Asks the small model whether a prompt starts a new task; a failure, a timeout or an unclear answer counts as the same task.</summary>
 	/// <returns>Whether the prompt looks like a new task; may complete off the UI thread.</returns>
 	Task<bool> CheckNewTaskAsync( string text, CancellationToken cancellationToken );
+
+	/// <summary>Reads one of the agent's subagents' transcript from a byte offset of its session file, as Omp's <c>get_subagent_messages</c> answers:
+	/// <c>messages</c>, <c>nextByte</c> for the next read, and <c>reset</c> when it read from the start again.</summary>
+	/// <exception cref="InvalidOperationException">The chat's Omp process is not running.</exception>
+	Task<JsonElement> ReadSubagentAsync( string id, long fromByte, CancellationToken cancellationToken );
+
+	/// <summary>Sends a running subagent a message as its user.</summary>
+	/// <exception cref="InvalidOperationException">The chat's Omp process is not running.</exception>
+	Task SteerSubagentAsync( string id, string message );
+
+	/// <summary>Stops one running subagent; the chat's turn goes on.</summary>
+	/// <exception cref="InvalidOperationException">The chat's Omp process is not running.</exception>
+	Task StopSubagentAsync( string id );
 }

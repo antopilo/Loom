@@ -106,11 +106,12 @@ internal static class ChatChecks
 		CheckFolder( app, module );
 		CheckCompactionTitle( panel, store, chat.Id );
 		CheckForm( panel );
+		CheckSubagents( app, module );
 		panel.Closed();
 		app.Shutdown();
 		CheckReloadContinue();
 		CheckHeadlessTurn();
-		Console.WriteLine( "PASS rich Markdown, code/diffs, checklists/tables, streaming identity, rich payload persistence, pinned chat profiles, chat attention, chat folders, continuing after a reload, and a turn with no panel open." );
+		Console.WriteLine( "PASS rich Markdown, code/diffs, checklists/tables, streaming identity, rich payload persistence, pinned chat profiles, chat attention, chat folders, subagents listed under their chat, continuing after a reload, and a turn with no panel open." );
 	}
 
 	/// <summary>Checks the Markdown agents write beyond the basics: math, colors, other emphasis marks, escapes, entities, inline HTML, autolinks,
@@ -916,6 +917,35 @@ internal static class ChatChecks
 		foreach ( var file in Directory.EnumerateFiles( root, "*", SearchOption.AllDirectories ) )
 			File.SetAttributes( file, FileAttributes.Normal );
 		Directory.Delete( root, recursive: true );
+	}
+
+	/// <summary>Checks the subagents a chat lists in its store, from Omp's lifecycle and progress frames: one at work, one that ended, which stays listed
+	/// after the turn ends so it can be read, those of an earlier turn gone once a new turn starts but one still at work, and none once the process stops.</summary>
+	private static void CheckSubagents( LoknApplication app, OmpModule module )
+	{
+		var store = new ConversationStore();
+		var chat = store.CreateConversation( SettingsProfile.Personal );
+		var panel = BuildChat( new PanelContext( app, Guid.NewGuid(), CancellationToken.None, input: null ), store, chat.Id, module.Service );
+		var session = panel.Session;
+		session.UpdateFrame( Parse( """{"type":"agent_start"}""" ) );
+		session.UpdateFrame( Parse( """{"type":"subagent_lifecycle","payload":{"id":"ScoutOne","agent":"scout","status":"started","index":0,"description":"Find the cull"}}""" ) );
+		session.UpdateFrame( Parse( """{"type":"subagent_progress","payload":{"index":0,"agent":"scout","task":"Find where clutter culls","progress":{"id":"ScoutOne","status":"running","stage":"Reading ClutterCulling.cs","resolvedModel":"anthropic/haiku","durationMs":4000}}}""" ) );
+		CoreChecks.Check( store.GetAgents( chat.Id ) is [{ Id: "ScoutOne", Agent: "scout", Status: "running", Task: "Find where clutter culls", Activity: "Reading ClutterCulling.cs",
+			Model: "anthropic/haiku", Ended: null, IsActive: true }], "A subagent the chat's agent started is listed with what it does, keeping what an earlier report gave." );
+
+		session.UpdateFrame( Parse( """{"type":"subagent_lifecycle","payload":{"id":"ScoutOne","agent":"scout","status":"completed","index":0}}""" ) );
+		CoreChecks.Check( store.GetAgents( chat.Id ) is [{ Status: "completed", Ended: not null, IsActive: false, Task: "Find where clutter culls" }],
+			"A subagent that ended stays listed, as ended, while the chat's turn runs." );
+		session.UpdateFrame( Parse( """{"type":"subagent_lifecycle","payload":{"id":"Background","agent":"task","status":"started","index":1,"detached":true}}""" ) );
+		session.UpdateFrame( Parse( """{"type":"session_settled"}""" ) );
+		CoreChecks.Check( store.GetAgents( chat.Id ).Select( agent => agent.Id ).SequenceEqual( ["ScoutOne", "Background"] ),
+			"Once the turn ends, its subagents stay listed, ended or still at work, so they can be read." );
+
+		session.UpdateFrame( Parse( """{"type":"agent_start"}""" ) );
+		CoreChecks.Check( store.GetAgents( chat.Id ).Select( agent => agent.Id ).SequenceEqual( ["Background"] ), "A new turn lists no subagent of an earlier one but those still at work." );
+		session.UpdateFrame( Parse( """{"type":"notice","source":"omp-transport","level":"error","message":"Backend exited"}""" ) );
+		CoreChecks.Check( store.GetAgents( chat.Id ).Count == 0, "A chat whose process stopped lists no subagents." );
+		panel.Closed();
 	}
 
 	/// <summary>Clones one fixture frame independently of its JSON parser lifetime.</summary>

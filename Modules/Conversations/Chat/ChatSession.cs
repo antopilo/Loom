@@ -292,6 +292,8 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 		_isDisposed = true;
 		_lifetime.Cancel();
 		store.SetWorking( conversationId, false );
+		ClearSubagents();
+		PublishSubagents();
 		store.Save();
 		UpdateStopSession();
 		UpdateConnectionEnd();
@@ -308,7 +310,8 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 			action();
 	} );
 
-	/// <summary>Records a state change: stops a process no panel shows once it is idle, tells the sidebar whether the agent works and the feed whether it waits on a question, then tells the views.</summary>
+	/// <summary>Records a state change: stops a process no panel shows once it is idle, tells the sidebar whether the agent works and which subagents it
+	/// runs, and the feed whether it waits on a question, then tells the views.</summary>
 	private void MarkChanged()
 	{
 		if ( _isStopPending && !_isBusy && PanelId is null )
@@ -317,6 +320,7 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 			UpdateDisconnect();
 		}
 		store.SetWorking( conversationId, _isBusy && !_isDisposed );
+		PublishSubagents();
 		UpdateDialogSignature();
 		Changed?.Invoke();
 	}
@@ -363,6 +367,7 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 		_efforts = [];
 		_effort = "";
 		_tools.Clear();
+		ClearSubagents();
 		_dialogs.Clear();
 		ClearQueue();
 		_answers.Clear();
@@ -462,6 +467,7 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 
 				_session = connected;
 				UpdateToolBridge( connected );
+				_ = UpdateSubagentSubscriptionAsync( connected );
 				_connectedModel = model;
 				UpdateContextUsage( state );
 				UpdateEffortState( state );
@@ -584,6 +590,7 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 		_dialogs.Clear();
 		_answers.Clear();
 		ClearQueue();
+		ClearSubagents();
 	}
 
 	/// <summary>Sends a prompt and its attachments to the conversation's captured account, connecting first when needed.</summary>
@@ -908,6 +915,8 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 			UpdateGoalState( frame );
 		else if ( type == "command_output" )
 			UpdateCommandOutput( frame );
+		else if ( type is "subagent_lifecycle" or "subagent_progress" )
+			UpdateSubagentFrame( frame );
 		else if ( type == "agent_start" )
 		{
 			_sentCommand = null;
@@ -915,6 +924,9 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 			_isBusy = true;
 			_isSettling = false;
 			_status = "Working…";
+			// Subagents that ended in an earlier turn leave the list; those still at work stay.
+			_turnSubagents.Clear();
+			_isSubagentsDirty = true;
 		}
 		else if ( type == "session_settled" || type == "agent_end" && ReadText( frame, "isTerminal", "true" ) is not ("False" or "false") )
 		{
@@ -977,6 +989,7 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 				_isBusy = false;
 				_dialogs.Clear();
 				ClearQueue();
+				ClearSubagents();
 			}
 		}
 		else if ( type == "prompt_result" && (ReadText( frame, "status" ) is "error" or "aborted" || ReadText( frame, "sessionSettled" ) is "True" or "true") )

@@ -53,6 +53,9 @@ public sealed partial class ConversationsModule(
 	/// <summary>Holds the chats no panel showed when their agent finished or asked something, each with the notification posted for it, until the user opens the chat or the agent works on alone.</summary>
 	private readonly State<IReadOnlyDictionary<ChatRef, Guid>> _background = new( new Dictionary<ChatRef, Guid>() );
 
+	/// <summary>Counts changes of the subagents shown over chats, so the sidebar's highlight follows them.</summary>
+	private readonly State<int> _subagentsShown = new( 0 );
+
 	/// <summary>Creates the module over the per-user history file with Omp chat panels that show their folder's git state; used when the application loads the module by itself.</summary>
 	public ConversationsModule() : this( new ConversationStore( ConversationStore.DefaultPath ), BuildChat )
 	{
@@ -132,6 +135,27 @@ public sealed partial class ConversationsModule(
 		foreach ( var closed in _panels.Keys.Where( id => app.Panels.Panels.All( panel => panel.Id != id ) ).ToArray() )
 			_panels.Remove( closed );
 		return [.. _panels.Select( item => (item.Key, item.Value) )];
+	}
+
+	/// <summary>Gets the subagent whose conversation shows over a chat in a panel, or null; reading it rebuilds the reader when one shows or hides.</summary>
+	internal string? FindShownSubagent( ChatRef chat )
+	{
+		_ = _subagentsShown.Value;
+		return _panels.Values.FirstOrDefault( panel => panel.Chat == chat && panel.Subagent is not null )?.Subagent;
+	}
+
+	/// <summary>Records that a panel showed or hid a subagent over its chat.</summary>
+	internal void MarkSubagentShown() => _subagentsShown.Value++;
+
+	/// <summary>Opens a chat's task as <see cref="SelectConversation"/> does, then shows one of its agent's subagents over the chat, as a conversation of its own.</summary>
+	/// <param name="app">The application.</param>
+	/// <param name="chat">The chat whose agent started the subagent.</param>
+	/// <param name="agentId">The subagent, as the chat's store lists it.</param>
+	internal void SelectSubagent( LoknApplication app, ChatRef chat, string agentId )
+	{
+		var panel = OpenTask( app, chat );
+		if ( _panels.TryGetValue( panel, out var shown ) )
+			shown.ShowSubagent( agentId );
 	}
 
 	/// <summary>Attaches the Projects module's projects, reads local history, attaches its errors, creates This PC's chats and follows profile switches,
