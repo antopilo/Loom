@@ -43,7 +43,10 @@ public sealed partial class ChatContent
 				UpdatePicking( false );
 				OmpModule.OpenRouting( context.App, profile );
 			} ),
-			() => context.Run( () => UpdatePicking( false ) ) ) );
+			() => context.Run( () => UpdatePicking( false ) ),
+			session.ReadModelsAsync,
+			session.Effort,
+			session.Efforts.Length > 1 ? () => context.Run( session.UpdateEffort ) : null ) );
 		// The picker covers the chat from its parent's edges, so a layer over the same box carries it; mounted only while open, it enters once per opening.
 		var layer = new Container
 		{

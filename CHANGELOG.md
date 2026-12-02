@@ -3,6 +3,13 @@
 Each release's section becomes its release notes: `scripts/installer.ps1` passes the section whose heading is the
 version being packed. Write for users: what changed for them, not how.
 
+## 0.4.41
+
+- **A new model picker.** A rail of providers filters the list, each model shows its intelligence score and the roles it holds,
+  and a search starting with `@` lists models by role. Beside the list, the **Frontier** plots every model's intelligence against
+  its price and names the smartest, fastest and cheapest; it moves smoothly as you search, and a click on a dot picks that model.
+  The bar at the bottom changes the chat's effort.
+
 ## 0.4.40
 
 - **Module updates load again while Loom runs.** An update to the browser no longer fails to load when a module that needs it, such

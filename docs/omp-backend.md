@@ -42,13 +42,26 @@ profile of the active Lokn profile and of the other one while its setting is bla
 Otherwise **Sign in** opens the Sign in page and completes when a sign-in succeeds there
 or the page closes; Get started then checks every item again.
 
-The model picker lists recent models, then every available one with its context
-window and input · output price per million tokens; type to filter, Up/Down to move,
-Enter to choose, Escape to close. In a chat, the model name under the prompt opens
-the same picker. **Use for this chat** sends Omp `set_model` for that chat's session,
-which Omp keeps with the session; **Make default** saves the model for new chats of
-that chat's profile. Recent models are remembered per profile until Lokn closes.
-Credentials stay with Omp rather than in Lokn's settings file.
+The model picker lists recent models, then every available one; type to filter, Up/Down
+to move, Enter or a click to choose, Escape to close. A rail on its left filters the list
+to one provider. In a chat, the model name under the prompt opens the same picker, and
+choosing sends Omp `set_model` for that chat's session, which Omp keeps with the session;
+**Make default** saves the model for new chats of that chat's profile. Recent models are
+remembered per profile until Lokn closes. Credentials stay with Omp rather than in Lokn's
+settings file.
+
+Opened from a chat, the picker also reads the chat's Omp session (`IChatSession.ReadModelsAsync`,
+connecting it first when needed): `get_available_models` for each model's intelligence score
+(`int`) and speed (`tps`), `get_model_picker` for Omp's own order, its Recent block and the
+roles each model holds, and `get_model_picker` with `@` for the roles only that list names,
+such as `default`. Rows then show the score and the role tags, a search starting with `@`
+lists models by role, and the effort bar steps the chat's effort. Beside the list, the
+**Frontier** plots score against the price of a million tokens blended three input to one
+output, on a log scale; the models no cheaper one beats are joined by a line, and the
+smartest, fastest and cheapest are named. It plots the models the list shows, so a search or
+a provider moves its dots and rescales its axes (`OmpFrontierPlot`); a ring marks the
+highlighted row's model, hovering a dot highlights its row, and clicking one chooses it.
+Opened from setup, without a session, the picker lists models only.
 
 ## Model routing
 

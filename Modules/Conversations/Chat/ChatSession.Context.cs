@@ -223,6 +223,10 @@ public sealed partial class ChatSession
 			_effort = level.GetString() ?? "";
 	}
 
+	/// <summary>Reads the session's model scores, roles and picker order, connecting first when needed.</summary>
+	public async Task<JsonElement> ReadModelsAsync( CancellationToken cancellationToken ) =>
+		await OmpModelCatalog.ReadAsync( await EnsureConnection().ConfigureAwait( false ), cancellationToken ).ConfigureAwait( false );
+
 	/// <summary>Switches this chat's session to a model, connecting first when needed.</summary>
 	public void UpdateModel( OmpModelInfo model )
 	{

@@ -358,6 +358,9 @@ internal sealed class SubagentSession : IChatSession
 	/// <summary>Stops one of the chat's subagents through the chat's session.</summary>
 	public Task StopSubagentAsync( string id ) => _parent.StopSubagentAsync( id );
 
+	/// <summary>Reads the chat's model scores, roles and picker order through the chat's session.</summary>
+	public Task<JsonElement> ReadModelsAsync( CancellationToken cancellationToken ) => _parent.ReadModelsAsync( cancellationToken );
+
 	/// <summary>Stops following the subagent and reading its transcript.</summary>
 	public void Dispose()
 	{

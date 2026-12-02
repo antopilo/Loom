@@ -82,12 +82,15 @@ public static class ChatSessionCall
 	/// <summary>Names <see cref="IChatSession.StopSubagentAsync"/>: subagent identifier.</summary>
 	public const string StopSubagent = nameof( IChatSession.StopSubagentAsync );
 
+	/// <summary>Names <see cref="IChatSession.ReadModelsAsync"/>: no arguments; answers Omp's model scores, roles and picker order.</summary>
+	public const string ReadModels = nameof( IChatSession.ReadModelsAsync );
+
 	/// <summary>Lists every method a <c>call</c> may name.</summary>
 	public static IReadOnlySet<string> Methods { get; } = new HashSet<string>( StringComparer.Ordinal )
 	{
 		Attach, Detach, UpdateStatus, UpdateConnect, Send, Continue, Clear, Interject, UpdateCardPrompt, Stop, UpdateEffort, UpdateModel,
 		DismissDialog, AnswerDialog, UpdateSelection, ReleaseSelections, UpdatePromote, UpdateUnqueue, UpdateDirectory, CheckNewTask, ReadSubagent,
-		SteerSubagent, StopSubagent,
+		SteerSubagent, StopSubagent, ReadModels,
 	};
 
 	/// <summary>Gets the JSON null a method without a result answers.</summary>
@@ -166,6 +169,8 @@ public static class ChatSessionCall
 				return Answer( await session.CheckNewTaskAsync( Read<string>( method, args, 0 ), cancellationToken ).ConfigureAwait( false ) );
 			case ReadSubagent:
 				return await session.ReadSubagentAsync( Read<string>( method, args, 0 ), Read<long>( method, args, 1 ), cancellationToken ).ConfigureAwait( false );
+			case ReadModels:
+				return await session.ReadModelsAsync( cancellationToken ).ConfigureAwait( false );
 			case SteerSubagent:
 				await session.SteerSubagentAsync( Read<string>( method, args, 0 ), Read<string>( method, args, 1 ) ).ConfigureAwait( false );
 				return None;

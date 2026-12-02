@@ -239,4 +239,9 @@ public interface IChatSession : IDisposable
 	/// <summary>Stops one running subagent; the chat's turn goes on.</summary>
 	/// <exception cref="InvalidOperationException">The chat's Omp process is not running.</exception>
 	Task StopSubagentAsync( string id );
+
+	/// <summary>Reads what the chat's Omp session knows of its models, connecting first when needed: each model's intelligence score, speed and
+	/// roles, and Omp's picker order (<see cref="Lokn.Modules.Omp.OmpModelCatalog.ReadAsync"/>).</summary>
+	/// <returns>The answer as <see cref="Lokn.Modules.Omp.OmpModelCatalog.Read"/> takes it; may complete off the UI thread.</returns>
+	Task<JsonElement> ReadModelsAsync( CancellationToken cancellationToken );
 }

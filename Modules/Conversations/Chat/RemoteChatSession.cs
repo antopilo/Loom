@@ -497,6 +497,14 @@ public sealed class RemoteChatSession( LoknApplication app, ConversationStore st
 		return channel.CallAsync( ChatSessionCall.StopSubagent, ChatSessionCall.BuildArgs( id ), _lifetime.Token );
 	}
 
+	/// <summary>Reads the host's chat session's model scores, roles and picker order in the host.</summary>
+	/// <exception cref="ObjectDisposedException">The proxy was disposed.</exception>
+	public Task<JsonElement> ReadModelsAsync( CancellationToken cancellationToken )
+	{
+		ObjectDisposedException.ThrowIf( _isDisposed, this );
+		return channel.CallAsync( ChatSessionCall.ReadModels, [], cancellationToken );
+	}
+
 	/// <summary>Stops waiting for the host's answers; the chat runs on in the host.</summary>
 	public void Dispose()
 	{

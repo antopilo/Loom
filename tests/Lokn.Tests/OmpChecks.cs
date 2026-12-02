@@ -86,6 +86,31 @@ internal static class OmpChecks
 		CoreChecks.Check( OmpModelPicker.FormatPrice( models[1] ) == "free" && OmpModelPicker.FormatPrice( models[2] ) == "" && models[2] is { ContextWindow: 0, IsReasoning: false },
 			"A model without prices or limits shows nothing for them rather than failing." );
 
+		// A live session's answer: scores from get_available_models, roles and order from get_model_picker; a dated twin keeps its own entry.
+		var catalog = OmpModelCatalog.Read( System.Text.Json.JsonDocument.Parse( """
+			{ "models": { "models": [
+				{ "provider": "anthropic", "id": "fable", "int": 64.8, "tps": 109.3 },
+				{ "provider": "anthropic", "id": "haiku", "int": 36.5 },
+				{ "provider": "anthropic", "id": "old", "int": null, "tps": null }
+			] },
+			  "picker": { "recent": 1, "total": 2, "rows": [
+				{ "provider": "anthropic", "id": "haiku", "roles": [{ "role": "smol", "label": "smol", "auto": true }, { "role": "commit", "label": "commit" }], "overContext": true },
+				{ "provider": "anthropic", "id": "fable", "current": true }
+			] },
+			  "roles": { "rows": [{ "provider": "anthropic", "id": "fable", "role": "default", "current": true }, { "provider": "anthropic", "id": "haiku", "role": "smol" }] } }
+			""" ).RootElement );
+		CoreChecks.Check( catalog.Order.SequenceEqual( ["anthropic/haiku", "anthropic/fable"] ) && catalog.Recent == 1
+			&& catalog.Stats["anthropic/fable"] is { Intelligence: 64.8, Speed: 109.3, Roles: [{ Role: "default", IsAuto: false }], IsOverContext: false }
+			&& catalog.Stats["anthropic/haiku"] is { Intelligence: 36.5, Speed: null, IsOverContext: true, Roles: [{ Role: "smol", IsAuto: true }, { Role: "commit", IsAuto: false }] }
+			&& catalog.Stats["anthropic/old"] is { Intelligence: null, Speed: null },
+			"The picker reads Omp's order and recent block, each model's score, speed and roles, a role only the @ list names, and unranked models' entries." );
+		CoreChecks.Check( OmpModelCatalog.Read( default ) == OmpPickerCatalog.Empty && OmpModelCatalog.Read( System.Text.Json.JsonDocument.Parse( "{}" ).RootElement ).Order.Count == 0,
+			"An answer that is missing or empty reads as no stats rather than failing." );
+		CoreChecks.Check( OmpModelPicker.ComputeInitials( "opencode-go" ) == "OG" && OmpModelPicker.ComputeInitials( "anthropic" ) == "An"
+			&& OmpModelPicker.ComputeBlendedPrice( models[0] ) == 20 && OmpModelPicker.ComputeBlendedPrice( models[2] ) is null
+			&& OmpModelPicker.ComputeFamily( models[0] with { Id = "gpt-6.1" } ) == "GPT" && OmpModelPicker.ComputeFamily( models[0] ) == "Other",
+			"Provider badges use Omp's initials, the frontier blends prices three input to one output, and families come from model names." );
+
 		var app = new LoknApplication();
 		var module = new OmpModule();
 		app.Load( module );
