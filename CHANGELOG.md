@@ -3,6 +3,12 @@
 Each release's section becomes its release notes: `scripts/installer.ps1` passes the section whose heading is the
 version being packed. Write for users: what changed for them, not how.
 
+## 0.4.40
+
+- **Module updates load again while Loom runs.** An update to the browser no longer fails to load when a module that needs it, such
+  as Design, is open; shared pages get their fixes without a restart.
+- **Goo 0.32.13.** Loom runs on the newest release of its UI engine.
+
 ## 0.4.39
 
 - **See your agents' helpers.** When an agent starts subagents, each one shows under its task in the sidebar, with a dot for how it

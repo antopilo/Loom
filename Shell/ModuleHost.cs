@@ -601,16 +601,24 @@ internal sealed class ModuleHost
 		Refused?.Invoke( image.Name, image.Version, problem );
 	}
 
-	/// <summary>Expands changed assemblies with every loaded assembly that references one of them, directly or through another.</summary>
+	/// <summary>Expands changed assemblies with every loaded assembly that references one of them, or whose modules declare one of their modules as a
+	/// dependency, directly or through another.</summary>
 	private List<AssemblyImage> BuildAffected( IReadOnlyList<AssemblyImage> changes )
 	{
 		var affected = changes.ToDictionary( image => image.Name, StringComparer.OrdinalIgnoreCase );
 		var isGrowing = true;
 		while ( isGrowing )
 		{
-			// A dependent compiled against a replaced assembly must rebind to the new copy.
+			// A dependent compiled against a replaced assembly must rebind to the new copy; one that names a replaced module, such as Design naming
+			// browser without referencing its assembly, must restart with it, or the application refuses the reload.
+			var ids = affected.Keys
+				.Where( _assemblies.ContainsKey )
+				.SelectMany( name => _assemblies[name].Modules )
+				.Select( module => module.Id )
+				.ToHashSet( StringComparer.Ordinal );
 			var dependents = _assemblies.Values
-				.Where( item => !affected.ContainsKey( item.Image.Name ) && item.References.Any( affected.ContainsKey ) )
+				.Where( item => !affected.ContainsKey( item.Image.Name )
+					&& (item.References.Any( affected.ContainsKey ) || item.Modules.Any( module => module.Dependencies.Any( ids.Contains ) )) )
 				.ToArray();
 			foreach ( var dependent in dependents )
 				affected.Add( dependent.Image.Name, dependent.Image );
