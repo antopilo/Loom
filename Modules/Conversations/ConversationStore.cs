@@ -312,11 +312,11 @@ public sealed partial class ConversationStore
 	}
 
 	/// <summary>Reads the emoji a model's title answer starts with, such as <c>🪟</c> in <c>🪟 Panel layout fix</c>, past Markdown marks, quotes and
-	/// spaces; null when its first line starts with a letter, a digit or nothing, or with an emoji Goo cannot draw (<see cref="EmojiGuard"/>).</summary>
+	/// spaces; null when its first line starts with a letter, a digit or nothing.</summary>
 	public static string? ComputeGeneratedEmoji( string text )
 	{
 		var line = text.Split( '\n' ).Select( part => part.Trim() ).FirstOrDefault( part => part.Length > 0 ) ?? "";
-		return ReadLeadingEmoji( line ) is { } emoji && EmojiGuard.Guard( emoji ) == emoji ? emoji : null;
+		return ReadLeadingEmoji( line );
 	}
 
 	/// <summary>Reads the emoji a text starts with, with its modifiers and joined parts, past marks, quotes and spaces; null when a letter, a digit or nothing

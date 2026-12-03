@@ -63,8 +63,8 @@ internal static class ConversationChecks
 			&& store.Get( loose.Id ) is { Title: "Login fix", IsTitleGenerated: true, IsTitleChosen: false }, "Automatic titles replace each other and record a model summary." );
 		Check( ConversationStore.ComputeGeneratedEmoji( "🔐 Login fix" ) == "🔐" && ConversationStore.ComputeGeneratedEmoji( "**🧪 Test runner**" ) == "🧪"
 			&& ConversationStore.ComputeGeneratedEmoji( "Plain title" ) is null && ConversationStore.ComputeGeneratedEmoji( "2 bugs 🐛" ) is null
-			&& ConversationStore.ComputeGeneratedEmoji( "🐎 Horse race" ) is null && ConversationStore.ComputeGeneratedEmoji( "👩🏽‍💻 Pair session" ) is null,
-			"A title answer's emoji is the emoji it starts with, past Markdown; none when a word comes first, or when Loom cannot draw it." );
+			&& ConversationStore.ComputeGeneratedEmoji( "🐎 Horse race" ) == "🐎" && ConversationStore.ComputeGeneratedEmoji( "👩🏽‍💻 Pair session" ) == "👩🏽‍💻",
+			"A title answer's emoji is the emoji it starts with, past Markdown, a joined or skin-toned one whole; none when a word comes first." );
 		Check( store.SetAutomaticTitle( loose.Id, "🔐 Login fixes", isGenerated: true ) && store.Get( loose.Id ) is { Title: "Login fixes", Emoji: "🔐" }
 			&& store.SetAutomaticTitle( loose.Id, "Login fix", isGenerated: true ) && store.Get( loose.Id ) is { Title: "Login fix", Emoji: "🔐" },
 			"A generated title's emoji is kept apart from the title, and a later title without one keeps it." );

@@ -457,7 +457,7 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		Children =
 		[
 			conversation.Emoji is { } emoji
-				? new Text { Content = EmojiGuard.Guard( emoji ), FontFamily = ViewStyle.FontFamily, FontSize = Theme.Current.FontSize, TextMaxLines = 1 }
+				? new Text { Content = emoji, FontFamily = ViewStyle.FontFamily, FontSize = Theme.Current.FontSize, TextMaxLines = 1 }
 				: SidebarRows.BuildIcon( conversation.HasChat ? "\uE8BD" : "\uE9D5" ),
 		],
 	};

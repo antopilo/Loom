@@ -54,6 +54,13 @@ public sealed partial class StreamContent
 	internal static StreamContent? Find( string hostId, long hwnd ) =>
 		_open.FirstOrDefault( content => content._context.HostId == hostId && content._streaming?.Hwnd == hwnd && !content._context.Lifetime.IsCancellationRequested );
 
+	/// <summary>Finds the open panel an agent's next window of a host goes to: the one that streams it, else the latest one opened for an agent on that
+	/// host. A stream the user chose a window in keeps it; on the UI thread.</summary>
+	/// <param name="hostId">The host's identifier.</param>
+	/// <param name="hwnd">The window's handle.</param>
+	internal static StreamContent? FindReusable( string hostId, long hwnd ) => Find( hostId, hwnd )
+		?? _open.LastOrDefault( content => content._context.HostId == hostId && !content._isChosen && !content._context.Lifetime.IsCancellationRequested );
+
 	/// <summary>Streams a window unless it already streams, without taking the focus, as for an agent that works with it.</summary>
 	/// <param name="hwnd">The window's handle.</param>
 	/// <param name="title">The window's title.</param>

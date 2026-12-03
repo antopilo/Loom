@@ -20,6 +20,7 @@ param()
 $effects = @(
 	@{ Source = 'Modules\Conversations\Chat\Shaders\shimmer.slang'; SourceIndependent = 'false' }
 	@{ Source = 'Modules\Conversations\Chat\Shaders\glow.slang'; SourceIndependent = 'true' }
+	@{ Source = 'Modules\Conversations\Chat\Shaders\topfade.slang'; SourceIndependent = 'false' }
 	@{ Source = 'Modules\Workspaces\Shaders\fade.slang'; SourceIndependent = 'false' }
 )
 

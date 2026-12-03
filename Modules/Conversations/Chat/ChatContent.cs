@@ -156,6 +156,9 @@ public sealed partial class ChatContent : PanelContent
 				Padding = new Edges( ContentPadding, ContentPadding, ReadFloatingHeight(), ContentPadding ),
 				OverflowX = Overflow.Hidden,
 				ScrollbarY = ViewStyle.GetScrollbar(),
+				// Rows scrolling out at the top fade out themselves, so the panel's own color, opacity and backdrop show through as they are; a painted
+				// band in the panel color stood out on light and translucent themes.
+				ShaderEffect = BuildTopFade(),
 			};
 		var stack = new List<Blob>();
 		// A question that was answered stays first while its exit plays; the next pending one shows after it.
@@ -181,21 +184,6 @@ public sealed partial class ChatContent : PanelContent
 		if ( BuildTodoPin( todo, isBeside: true ) is { } margin )
 			area.Add( margin );
 		area.Add( BuildFloating( stack ) );
-		if ( rows.Count > 0 )
-		{
-			// Rows scrolling out at the top fade into the panel, as the transcript does above the prompt.
-			area.Add( new Container
-			{
-				Key = "conversation-top-fade",
-				Position = PositionType.Absolute,
-				Top = 0,
-				Left = ViewStyle.TrackWidth,
-				Right = ViewStyle.TrackWidth,
-				Height = FloatingFade,
-				HitTestSelf = false,
-				BackgroundGradient = new LinearGradient( Theme.Current.Panel, Theme.Current.Panel.WithAlpha( 0 ) ),
-			} );
-		}
 		if ( !_transcript.IsFollowing )
 		{
 			var latest = BuildLatest( _transcript.ScrollToEnd );

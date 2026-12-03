@@ -263,7 +263,7 @@ internal static class ProjectIcons
 		[
 			new Text
 			{
-				Content = EmojiGuard.Guard( emoji ),
+				Content = emoji,
 				FontFamily = ViewStyle.FontFamily,
 				FontSize = size * EmojiScale,
 				TextWrap = TextWrap.NoWrap,

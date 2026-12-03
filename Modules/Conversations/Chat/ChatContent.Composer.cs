@@ -48,6 +48,18 @@ public sealed partial class ChatContent
 	/// <summary>Defines the height of the fade above the floating prompt, where the transcript dims over a few lines before it blurs.</summary>
 	private static int FloatingFade => Theme.Current.Spacing * 5;
 
+	/// <summary>Holds the transcript's top fade, shared by every chat; its length follows the window's pixel scale.</summary>
+	private static ShaderEffect? _topFade;
+
+	/// <summary>Builds the effect that fades the transcript's rows out over <see cref="FloatingFade"/> at its top edge.</summary>
+	private ShaderEffect BuildTopFade()
+	{
+		_topFade ??= new ShaderEffect( ChatEffects.TopFade, false, 0, 0 );
+		// The shader measures in pixels, so the length scales with the display.
+		_topFade.SetParameter( 0, new System.Numerics.Vector4( (float)(FloatingFade * (context.App.Window?.PixelScale ?? 1)), 0, 0, 0 ) );
+		return _topFade;
+	}
+
 	/// <summary>Retains the floating prompt, whose height the transcript pads its end by.</summary>
 	private readonly ElementHandle _floating = new();
 

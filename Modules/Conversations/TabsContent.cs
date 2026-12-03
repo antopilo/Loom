@@ -77,7 +77,7 @@ internal sealed class TabsContent( PanelContext context, ConversationsModule mod
 	{
 		var isWorking = host.Store.IsWorking( conversation.Id );
 		var lastOpened = opened.GetValueOrDefault( ConversationsModule.ConversationSession( host.Ref( conversation.Id ) ), DateTimeOffset.MinValue );
-		var title = conversation.Emoji is { } emoji ? $"{EmojiGuard.Guard( emoji )} {conversation.Title}" : conversation.Title;
+		var title = conversation.Emoji is { } emoji ? $"{emoji} {conversation.Title}" : conversation.Title;
 		return new RecentTab( conversation.Id, title, conversation.IsPinned, lastOpened > conversation.UpdatedAt ? lastOpened : conversation.UpdatedAt )
 		{
 			Marks = isWorking ? [Cell.Mount<Color, HistoryContent.ActivityOrb>( "activity", Theme.Current.Accent )]

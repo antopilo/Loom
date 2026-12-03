@@ -17,6 +17,12 @@ internal static class ChatEffects
 	/// <summary>Holds the glow program, read on first use.</summary>
 	private static readonly Lazy<ShaderEffectProgram> _glow = new( () => Load( "glow" ) );
 
+	/// <summary>Gets the fade that melts the transcript's rows away at its top edge.</summary>
+	internal static ShaderEffectProgram TopFade => _topFade.Value;
+
+	/// <summary>Holds the top fade program, read on first use.</summary>
+	private static readonly Lazy<ShaderEffectProgram> _topFade = new( () => Load( "topfade" ) );
+
 	/// <summary>Reads one embedded program by name.</summary>
 	private static ShaderEffectProgram Load( string name )
 	{

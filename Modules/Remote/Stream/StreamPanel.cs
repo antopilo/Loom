@@ -29,8 +29,8 @@ public static class StreamPanel
 			? new StreamContent( context, found, initial: ReadInput( context ) )
 			: new UnavailableContent( context.Host.IsLocal && !OperatingSystem.IsWindows() ), "\uE7F4", onHost: true );
 
-	/// <summary>Shows a host's window streamed for an agent that works with it: brings the stream panel of that window on that host forward, or opens one
-	/// beside the agent's panel that streams it at once. The active pane, and so the chat composer's focus, stays where it was.</summary>
+	/// <summary>Shows a host's window streamed for an agent that works with it: in the stream panel already open for an agent on that host, switching it to
+	/// the window, or else in one opened beside the agent's panel. The active pane, and so the chat composer's focus, stays where it was.</summary>
 	/// <param name="app">The application, on the UI thread.</param>
 	/// <param name="hostId">The host whose window it is.</param>
 	/// <param name="beside">The panel to open beside, such as the agent's chat; null opens in the active pane.</param>
@@ -42,7 +42,7 @@ public static class StreamPanel
 		var panels = app.Panels;
 		var active = panels.ActivePaneId;
 		Guid id;
-		if ( StreamContent.Find( hostId, hwnd ) is { } open )
+		if ( StreamContent.FindReusable( hostId, hwnd ) is { } open )
 		{
 			id = open.PanelId;
 			open.Watch( hwnd, title );
