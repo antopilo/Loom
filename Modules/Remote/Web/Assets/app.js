@@ -525,6 +525,10 @@ const state = {
 	agents: new Map(),
 	searching: false,
 	scratchOpen: false,
+	// Project icons read from the host's disk, by folder: a data address, null for none, or a promise while it is looked for.
+	icons: new Map(),
+	// Files a chat shows, such as attached images, read from the host's disk, by path: a data address, null when unreadable, or a promise.
+	files: new Map(),
 	browserTabs: new Map(),
 	profile: null,
 	chat: null,
@@ -664,6 +668,8 @@ function dropHost() {
 	state.agents = new Map();
 	state.browserTabs = new Map();
 	state.chat = null;
+	state.icons = new Map();
+	state.files = new Map();
 	state.chats.clear();
 	state.pushOn = false;
 	state.retryDelay = 1000;
@@ -898,8 +904,14 @@ function applyStoreOp(op) {
 				update({ hasChat: true });
 				break;
 			case 'RenameConversation':
-			case 'SetAutomaticTitle':
 				update({ title: args.title });
+				break;
+			case 'SetAutomaticTitle':
+				// The host cleans a model's title and reads its emoji from it, so the page takes both from the host.
+				requestSync();
+				break;
+			case 'SetArchived':
+				update({ isArchived: Boolean(args.isArchived) });
 				break;
 			case 'UpdateConversation':
 				update(toGuidN(info?.projectId) === toGuidN(args.projectId)
@@ -938,7 +950,7 @@ function applyStoreOp(op) {
 
 // A new chat's seq of -1 makes its first attach always carry the messages.
 function createChat(id) {
-	return { id, seq: -1, attempt: 0, messages: [], tools: new Map(), intents: {}, session: null, attached: false, buffer: null, missing: false, composer: '', lastSent: '', inputs: new Map(), picks: new Map(), open: new Set(), openRevision: 0 };
+	return { id, seq: -1, attempt: 0, messages: [], tools: new Map(), intents: {}, session: null, attached: false, buffer: null, missing: false, composer: '', attachments: [], lastSent: '', inputs: new Map(), picks: new Map(), open: new Set(), openRevision: 0 };
 }
 
 function openChat(id) {
@@ -1616,7 +1628,8 @@ function watchBackGesture() {
 	chatPage.addEventListener('touchcancel', end);
 }
 
-// Follows the visible part of the screen, so the composer sits on the keyboard and the safe area under it is dropped while it shows.
+// Follows the visible part of the screen while the keyboard shows, so the prompt sits on it; otherwise the page fills the screen, since a home screen
+// app's visual viewport can leave out the status bar and so leave a gap at the bottom.
 function watchViewport() {
 	const viewport = window.visualViewport;
 	if (!viewport) {
@@ -1624,9 +1637,15 @@ function watchViewport() {
 	}
 	const update = () => {
 		const root = document.documentElement;
-		root.style.setProperty('--app-height', viewport.height + 'px');
-		root.style.setProperty('--app-top', viewport.offsetTop + 'px');
-		root.classList.toggle('keyboard', window.innerHeight - viewport.height > 120);
+		const keyboard = window.innerHeight - viewport.height > 120;
+		root.classList.toggle('keyboard', keyboard);
+		if (keyboard) {
+			root.style.setProperty('--app-top', viewport.offsetTop + 'px');
+			root.style.setProperty('--app-bottom', Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) + 'px');
+		} else {
+			root.style.removeProperty('--app-top');
+			root.style.removeProperty('--app-bottom');
+		}
 	};
 	viewport.addEventListener('resize', update);
 	viewport.addEventListener('scroll', update);
@@ -1791,8 +1810,75 @@ function renderListSoon() {
 	});
 }
 
-// A project's icon: the emoji the user picked for it; image icons live on the host's disk, which the page cannot read.
+// A project's emoji icon, the one the user picked for it.
 const isEmojiIcon = icon => typeof icon === 'string' && icon.length > 0 && icon.length <= 16 && !/[\\/.:]/.test(icon);
+
+// Where Loom looks for a project's image icon on the host (ProjectIcons.ListCandidates): the project's own .lokn/icon, an s&box checkout's
+// program icon, then conventional images.
+const iconExtensions = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
+const iconStems = ['icon', 'logo', 'favicon', 'assets/icon', 'assets/logo', 'public/icon', 'public/logo', 'public/favicon', 'docs/icon', 'docs/logo'];
+
+function listIconCandidates(directory) {
+	const separator = directory.includes('\\') ? '\\' : '/';
+	const join = relative => directory.replace(/[\\/]+$/, '') + separator + relative.replaceAll('/', separator);
+	const images = stems => stems.flatMap(stem => iconExtensions.map(extension => join(stem + extension)));
+	return [...images(['.lokn/icon']), join('addons/tools/assets/window/icon.png'), join('game/addons/tools/assets/window/icon.png'), ...images(iconStems)];
+}
+
+const imageTypes = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+const imageType = path => imageTypes[/\.[a-z0-9]+$/i.exec(path)?.[0].toLowerCase() ?? ''] ?? null;
+
+// Reads an image from the host's disk as a data address, once per path; null when it cannot be read. Reading needs control.
+function readHostImage(path) {
+	if (!state.files.has(path)) {
+		const rpc = state.rpc;
+		const type = imageType(path);
+		if (!rpc || !canControl() || !type) {
+			return null;
+		}
+		state.files.set(path, rpc.request('fs.read', { path }).then(answer => {
+			const data = typeof answer.data === 'string' ? `data:${type};base64,${answer.data}` : null;
+			state.files.set(path, data);
+			// The chat shows the file's chip until then; its rows build again with the image.
+			if (data && state.chat) {
+				state.chat.openRevision++;
+				renderTranscriptSoon();
+			}
+			return data;
+		}, () => {
+			state.files.set(path, null);
+			return null;
+		}));
+	}
+	const known = state.files.get(path);
+	return typeof known === 'string' ? known : null;
+}
+
+// A project's image icon from the host's disk, looked for once; the sidebar draws again when it is found.
+function readProjectIcon(project) {
+	const directory = String(project.directory ?? '');
+	if (!directory || !state.rpc || !canControl()) {
+		return null;
+	}
+	if (!state.icons.has(directory)) {
+		const rpc = state.rpc;
+		state.icons.set(directory, (async () => {
+			for (const path of listIconCandidates(directory)) {
+				const found = await rpc.request('fs.stat', { path }).catch(() => null);
+				if (found?.exists && !found.dir) {
+					state.icons.set(directory, path);
+					readHostImage(path);
+					await state.files.get(path);
+					renderListSoon();
+					return;
+				}
+			}
+			state.icons.set(directory, null);
+		})());
+	}
+	const path = state.icons.get(directory);
+	return typeof path === 'string' ? readHostImage(path) : null;
+}
 
 const SCRATCH_LIMIT = 5;
 
@@ -1864,6 +1950,13 @@ function renderList() {
 	}
 	rows.push(renderBrowserTabs());
 	fill(view.sidebar, rows);
+	// Chats seen once enter with motion when they first show later, such as one just started; the first list after connecting enters at rest.
+	if (state.connected) {
+		view.seenChats ??= new Set();
+		for (const id of state.conversations.keys()) {
+			view.seenChats.add(id);
+		}
+	}
 }
 
 function setSearching(searching) {
@@ -1888,9 +1981,11 @@ function buildProjectCard(project, chats, control, profile) {
 	}
 	const split = [...groups.keys()].some(key => key !== '');
 	const ordered = [...groups.values()].sort((left, right) => (left.worktree ? 0 : 1) - (right.worktree ? 0 : 1));
+	const image = readProjectIcon(project);
 	return element('section', { class: 'card project' },
 		element('div', { class: 'project-heading' },
-			isEmojiIcon(project.icon) ? element('span', { class: 'project-icon' }, project.icon) : null,
+			image ? element('img', { class: 'project-image', src: image, alt: '' })
+				: isEmojiIcon(project.icon) ? element('span', { class: 'project-icon' }, project.icon) : null,
 			element('span', { class: 'project-name' }, project.name),
 			control ? element('button', { type: 'button', class: 'row-button', 'aria-label': `New chat in ${project.name}`, html: icons.plus, onclick: () => startChat(id, profile) }) : null),
 		ordered.map(group => [
@@ -1913,7 +2008,7 @@ function buildChatRow(info, depth, control, showProject = false) {
 			: info.isPinned ? element('span', { class: 'glyph pin', html: icons.pin })
 				: null;
 	const row = element('button', {
-		class: 'chat-row depth-' + depth + (state.chat?.id === id ? ' selected' : ''), type: 'button',
+		class: 'chat-row depth-' + depth + (state.chat?.id === id ? ' selected' : '') + (view.seenChats && !view.seenChats.has(id) ? ' enter' : ''), type: 'button',
 		'aria-label': (info.title || 'New chat') + (working ? ', working' : waiting ? ', waiting for you' : info.isPinned ? ', pinned' : ''),
 		onclick: () => {
 			if (!swipe.consume(row)) {
@@ -2063,6 +2158,7 @@ function renderChat() {
 	if (view.chatId !== chat.id) {
 		view.chatId = chat.id;
 		view.rows = new Map();
+		view.seenRows = null;
 		view.dialogKey = '';
 		view.composerMode = '';
 		view.stuck = true;
@@ -2190,6 +2286,7 @@ function renderTranscript() {
 		let entry = view.rows.get(message.id);
 		if (!entry || entry.message !== message || entry.signature !== signature) {
 			entry = { message, signature, rows: buildMessageRows(chat, message, facts) };
+			entry.rows.forEach((row, index) => row.dataset.key = message.id + ':' + index);
 		}
 		kept.set(message.id, entry);
 		rows.push(...entry.rows);
@@ -2211,8 +2308,25 @@ function renderTranscript() {
 	}
 	reconcile(column, rows);
 	joinSteps(rows);
+	animateRows(chat, rows);
 	if (stick) {
 		scrollToEnd();
+	}
+}
+
+// Rows new since the chat's history loaded fade and rise in once, as Loom's do; the history itself, and rows built again, show at rest.
+function animateRows(chat, rows) {
+	const keys = rows.map(row => row.dataset.key).filter(Boolean);
+	if (view.seenRows && canAnimate()) {
+		for (const row of rows) {
+			if (row.dataset.key && !view.seenRows.has(row.dataset.key)) {
+				row.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
+			}
+		}
+	}
+	if (chat.attached) {
+		view.seenRows ??= new Set();
+		keys.forEach(key => view.seenRows.add(key));
 	}
 }
 
@@ -2253,10 +2367,8 @@ function computeSignature(chat, message, facts, busy) {
 function buildMessageRows(chat, message, facts) {
 	const rich = message.richContent && typeof message.richContent === 'object' ? message.richContent : null;
 	switch (message.role) {
-		case 'user': {
-			const text = rich && 'content' in rich ? readContentText(rich.content) : message.text;
-			return [element('div', { class: 'row user' }, element('div', { class: 'bubble' }, text || message.text || ''))];
-		}
+		case 'user':
+			return [buildPrompt(rich && 'content' in rich ? rich.content : message.text || '')];
 		case 'assistant':
 			return buildAssistantRows(chat, message, rich, facts);
 		case 'toolResult':
@@ -2303,7 +2415,7 @@ function buildAssistantRows(chat, message, rich, facts) {
 					rows.push(buildStepRow(buildReads(chat, message, reads, facts)));
 					continue;
 				}
-				rows.push(buildStepRow(buildTool(chat, block, facts.results.get(block.id), message)));
+				rows.push(buildStepRow(appendToolImages(buildTool(chat, block, facts.results.get(block.id), message), chat, block.id, facts.results.get(block.id))));
 				continue;
 			}
 			if (block?.type === 'toolCall') {
@@ -2318,7 +2430,7 @@ function buildAssistantRows(chat, message, rich, facts) {
 			if (block?.type === 'text') {
 				prose.append(markdownBlock(block.text));
 			} else if (block?.type === 'image') {
-				prose.append(element('div', { class: 'role' }, '[image]'));
+				prose.append(buildImageBlock(block));
 			}
 		}
 	}
@@ -2334,14 +2446,78 @@ function buildStepRow(step, kind = '') {
 	return row;
 }
 
-// Opens or closes a part of the transcript the reader tapped; what is open lives on the chat, since rows are built again as they change.
+// Matches a quoted @"path" mention as Loom writes an attachment into a prompt, with the image number before it (ChatContent.ComposePrompt).
+const mentionPattern = /(?:#(\d+) )?@"([^"]+)"/g;
+
+// The user's prompt as a bubble: its text without the attachment mentions, then the attached files, images as thumbnails and others as chips.
+function buildPrompt(content) {
+	const text = Array.isArray(content) ? content.filter(block => block?.type === 'text').map(block => block.text ?? '').join('\n') : readContentText(content);
+	const mentions = [...text.matchAll(mentionPattern)].map(match => ({ number: Number(match[1] ?? 0), path: match[2] }))
+		.filter((mention, index, all) => all.findIndex(other => other.path.toLowerCase() === mention.path.toLowerCase()) === index);
+	const prose = mentions.length > 0 ? text.replace(mentionPattern, '').trim() : text;
+	const images = Array.isArray(content) ? content.filter(block => block?.type === 'image') : [];
+	return element('div', { class: 'row user' }, element('div', { class: 'bubble' },
+		prose ? element('div', { class: 'bubble-text' }, prose) : null,
+		mentions.length > 0 || images.length > 0 ? element('div', { class: 'sent-files' },
+			mentions.map(mention => buildSentFile(mention.path, mention.number)), images.map(buildImageBlock)) : null));
+}
+
+// An attached file: an image's thumbnail once read from the host, with the number the prompt names it by, else a chip with its name.
+function buildSentFile(path, number) {
+	const image = readHostImage(path);
+	if (image) {
+		return element('button', { type: 'button', class: 'sent-image', 'aria-label': baseName(path), onclick: () => showImage(image) },
+			element('img', { src: image, alt: baseName(path) }), number > 0 ? element('span', { class: 'image-number' }, '#' + number) : null);
+	}
+	return element('span', { class: 'file-chip' }, element('span', { class: 'glyph', html: icons.file }), element('span', { class: 'file-name' }, baseName(path)));
+}
+
+// An image a message carries, such as a screenshot a tool returned; a tap shows it full size.
+function buildImageBlock(block) {
+	const type = typeof block?.mimeType === 'string' && /^image\/[a-z0-9.+-]+$/i.test(block.mimeType) ? block.mimeType : null;
+	if (!type || typeof block.data !== 'string' || !/^[A-Za-z0-9+/=\s]+$/.test(block.data)) {
+		return element('span', { class: 'file-chip' }, element('span', { class: 'glyph', html: icons.file }), element('span', { class: 'file-name' }, 'Image'));
+	}
+	const source = `data:${type};base64,${block.data.replace(/\s+/g, '')}`;
+	return element('button', { type: 'button', class: 'sent-image', 'aria-label': 'Image', onclick: () => showImage(source) }, element('img', { src: source, alt: '' }));
+}
+
+// The images a tool returned stay in view under its line, as Loom shows a screenshot.
+function appendToolImages(node, chat, callId, result) {
+	const content = readToolResult(chat, callId, result)?.content;
+	const images = Array.isArray(content) ? content.filter(block => block?.type === 'image') : [];
+	if (images.length > 0) {
+		node.append(element('div', { class: 'tool-images' }, images.map(buildImageBlock)));
+	}
+	return node;
+}
+
+// Shows an image over the page, full size; a tap anywhere closes it.
+function showImage(source) {
+	const overlay = element('div', { class: 'lightbox', role: 'dialog', 'aria-label': 'Image', onclick: () => overlay.remove() }, element('img', { src: source, alt: '' }));
+	document.body.append(overlay);
+	if (canAnimate()) {
+		overlay.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+	}
+}
+
+// Opens or closes a part of the transcript the reader tapped; what is open lives on the chat, since rows are built again as they change. What opens
+// rises into place, as in Loom.
 function flipOpen(chat, key) {
-	if (!chat.open.delete(key)) {
+	const opening = !chat.open.delete(key);
+	if (opening) {
 		chat.open.add(key);
 	}
 	chat.openRevision++;
 	view.stuck = false;
+	const tapped = view.tappedRow;
 	renderTranscript();
+	const row = tapped ? [...$('transcript-column').children].find(node => node.dataset.key === tapped) : null;
+	if (opening && row && canAnimate()) {
+		for (const body of row.querySelectorAll('.tool-body, .diff-card, .todo-card, .code-preview, .bash-output, .changes-file')) {
+			body.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
+		}
+	}
 }
 
 const THINKING_PREVIEW = 320;
@@ -3445,7 +3621,8 @@ const typesWithEnter = () => !window.matchMedia('(pointer: coarse)').matches;
 
 const composerMode = () => state.scopes.length > 0 && !canControl() ? 'view' : 'edit';
 
-// The prompt as Loom draws it: a rounded frame holding the queued messages and the prompt, with the send mode and the round submit button.
+// The prompt as Loom draws it: a rounded frame holding the queued messages, the attached files and the prompt, with the attach button, the send mode
+// and the round submit button.
 function buildComposer(chat) {
 	view.composerMode = composerMode();
 	const slot = $('composer');
@@ -3472,6 +3649,20 @@ function buildComposer(chat) {
 			submitComposer(chat, event.ctrlKey || event.metaKey);
 		}
 	});
+	// Pasted images and files attach, as in Loom.
+	input.addEventListener('paste', event => {
+		const files = [...(event.clipboardData?.files ?? [])];
+		if (files.length > 0) {
+			event.preventDefault();
+			addAttachments(chat, files);
+		}
+	});
+	const picker = element('input', { type: 'file', multiple: true, hidden: true, 'aria-hidden': 'true' });
+	picker.addEventListener('change', () => {
+		addAttachments(chat, [...picker.files]);
+		picker.value = '';
+	});
+	const attach = element('button', { type: 'button', class: 'attach', 'aria-label': 'Attach files', html: icons.plus, onclick: () => picker.click() });
 	const mode = element('button', {
 		type: 'button', class: 'send-mode', title: 'Steer the running turn, or queue after it',
 		onclick: () => {
@@ -3482,19 +3673,22 @@ function buildComposer(chat) {
 	const submit = element('button', {
 		type: 'button', class: 'submit',
 		onclick: () => {
-			if (chat.session?.isBusy && !input.value.trim()) {
+			if (chat.session?.isBusy && !input.value.trim() && chat.attachments.length === 0) {
 				callChat(chat, 'Stop').catch(reportFailure);
 			} else {
 				submitComposer(chat);
 			}
 		},
 	}, element('span', { class: 'submit-arrow', html: icons.arrow }), element('span', { class: 'submit-stop' }), element('span', { class: 'submit-arc' }));
-	slot.replaceChildren(element('div', { class: 'prompt-row' }, input, mode, submit));
-	view.parts = { input, mode, submit, resize };
+	const files = element('div', { class: 'attachments' });
+	slot.replaceChildren(files, element('div', { class: 'prompt-row' }, attach, input, mode, submit), picker);
+	view.parts = { input, mode, submit, files, resize };
 	requestAnimationFrame(resize);
+	renderAttachments(chat);
 }
 
-// While the agent works the submit button stops it, unless a message is typed, which queues after the turn or steers it as the mode says.
+// While the agent works the submit button stops it, unless a message is typed or a file attached, which queues after the turn or steers it as the
+// mode says.
 function renderComposer() {
 	const parts = view.parts;
 	if (!parts || !isShowing(state.chat)) {
@@ -3502,7 +3696,7 @@ function renderComposer() {
 	}
 	const session = state.chat.session ?? {};
 	const busy = Boolean(session.isBusy);
-	const typed = parts.input.value.trim().length > 0;
+	const typed = parts.input.value.trim().length > 0 || state.chat.attachments.length > 0;
 	parts.input.placeholder = (session.dialogs ?? []).length > 0 ? 'Type your answer…'
 		: busy ? (state.steer ? 'Steer… (Ctrl+Enter queues)' : 'Queue a message… (Ctrl+Enter steers)') : 'Message Omp…';
 	parts.mode.hidden = !busy;
@@ -3513,6 +3707,81 @@ function renderComposer() {
 	parts.submit.classList.toggle('stops', stops);
 	parts.submit.disabled = !state.connected || (!busy && !typed);
 	parts.submit.setAttribute('aria-label', stops ? 'Stop' : busy ? (state.steer ? 'Steer' : 'Queue') : 'Send');
+}
+
+// The files waiting to go with the next message: images as thumbnails, other files as chips, each uploading to the host at once.
+function renderAttachments(chat) {
+	const parts = view.parts;
+	if (!parts || !isShowing(chat)) {
+		return;
+	}
+	fill(parts.files, chat.attachments.map(item => element('div', { class: 'attachment' + (item.path ? '' : item.error ? ' failed' : ' uploading'), title: item.error || item.name },
+		item.preview ? element('img', { src: item.preview, alt: item.name })
+			: element('span', { class: 'file-chip' }, element('span', { class: 'glyph', html: icons.file }), element('span', { class: 'file-name' }, item.name)),
+		!item.path && !item.error ? element('span', { class: 'attachment-progress' }, element('span', { class: 'spinner small' })) : null,
+		element('button', { type: 'button', class: 'attachment-remove', 'aria-label': `Remove ${item.name}`, onclick: () => {
+			chat.attachments = chat.attachments.filter(other => other !== item);
+			renderAttachments(chat);
+			renderComposer();
+		} }, '×'))));
+	parts.files.hidden = chat.attachments.length === 0;
+}
+
+// Attaches files: each uploads to the host right away, an image shows its thumbnail meanwhile, and the message waits for them.
+function addAttachments(chat, files) {
+	for (const file of files) {
+		const item = { file, name: file.name || 'file', preview: null, path: null, error: '' };
+		chat.attachments.push(item);
+		if (imageType(item.name) || /^image\//.test(file.type)) {
+			const reader = new FileReader();
+			reader.addEventListener('load', () => {
+				item.preview = typeof reader.result === 'string' && reader.result.startsWith('data:image/') ? reader.result : null;
+				renderAttachments(chat);
+			});
+			reader.readAsDataURL(file);
+		}
+		item.upload = uploadFile(file).then(path => {
+			item.path = path;
+			// The sent prompt shows the image from what the page already holds, rather than reading it back from the host.
+			if (item.preview) {
+				state.files.set(path, item.preview);
+			}
+		}, error => {
+			item.error = error.message;
+		}).finally(() => renderAttachments(chat));
+	}
+	renderAttachments(chat);
+	renderComposer();
+}
+
+const UPLOAD_CHUNK = 256 * 1024;
+
+function encodeBase64(bytes) {
+	let binary = '';
+	for (let index = 0; index < bytes.length; index += 0x8000) {
+		binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+	}
+	return btoa(binary);
+}
+
+// Uploads one file to the host in chunks under a name of its own and answers its path there, which the prompt mentions.
+async function uploadFile(file) {
+	const rpc = state.rpc;
+	if (!rpc) {
+		throw new RemoteError('closed', 'Not connected to the host.');
+	}
+	const name = newGuid() + '-' + (file.name || 'file');
+	for (let offset = 0; ; offset += UPLOAD_CHUNK) {
+		const bytes = new Uint8Array(await file.slice(offset, offset + UPLOAD_CHUNK).arrayBuffer());
+		const final = offset + bytes.length >= file.size;
+		const answer = await rpc.request('upload', { name, offset, data: encodeBase64(bytes), final });
+		if (final) {
+			if (typeof answer.path !== 'string') {
+				throw new RemoteError('failed', 'The host did not say where it put the file.');
+			}
+			return answer.path;
+		}
+	}
 }
 
 function restoreComposer(chat, text) {
@@ -3531,24 +3800,35 @@ function restoreComposer(chat, text) {
 async function submitComposer(chat, otherMode = false) {
 	const parts = view.parts;
 	const text = parts?.input.value ?? '';
-	if (!text.trim() || !state.rpc) {
+	const attached = [...chat.attachments];
+	if ((!text.trim() && attached.length === 0) || !state.rpc) {
 		return;
 	}
+	// The message goes once its files are on the host.
+	await Promise.all(attached.map(item => item.upload));
+	const failed = attached.find(item => item.error);
+	if (failed) {
+		showBanner(`${failed.name} did not upload: ${failed.error}`, true);
+		return;
+	}
+	const paths = attached.map(item => item.path);
 	const clear = () => {
 		chat.composer = '';
+		chat.attachments = chat.attachments.filter(item => !attached.includes(item));
 		parts.input.value = '';
 		parts.resize();
+		renderAttachments(chat);
 		renderComposer();
 	};
 	const busy = Boolean(chat.session?.isBusy);
 	view.stuck = true;
 	try {
-		if (text.trim() === '/clear' && !busy) {
+		if (text.trim() === '/clear' && !busy && paths.length === 0) {
 			clear();
 			await callChat(chat, 'Clear');
 		} else if (busy) {
 			// While the agent works, the message queues for after the turn or steers it, as the send mode says.
-			if (await callChat(chat, 'Interject', [text, [], state.steer !== otherMode]) !== false) {
+			if (await callChat(chat, 'Interject', [text, paths, state.steer !== otherMode]) !== false) {
 				clear();
 			} else {
 				// The host's agent is still connecting; the message stays in the composer.
@@ -3557,7 +3837,7 @@ async function submitComposer(chat, otherMode = false) {
 		} else {
 			chat.lastSent = text;
 			clear();
-			await callChat(chat, 'Send', [text, []]);
+			await callChat(chat, 'Send', [text, paths]);
 		}
 	} catch (error) {
 		restoreComposer(chat, text);
@@ -3573,6 +3853,21 @@ function watchScrolling() {
 		view.stuck = isNearBottom(transcript);
 		$('jump').classList.toggle('on', transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight > 600);
 	}, { passive: true });
+	// The row the reader tapped, so what opens in it rises into place.
+	transcript.addEventListener('click', event => view.tappedRow = event.target.closest?.('.row')?.dataset.key ?? null, true);
+	// Files dropped on the prompt attach, as in Loom.
+	const dock = $('dock');
+	dock.addEventListener('dragover', event => {
+		if (state.chat && view.parts && event.dataTransfer?.types.includes('Files')) {
+			event.preventDefault();
+		}
+	});
+	dock.addEventListener('drop', event => {
+		if (state.chat && view.parts && event.dataTransfer?.files.length) {
+			event.preventDefault();
+			addAttachments(state.chat, [...event.dataTransfer.files]);
+		}
+	});
 	// A keyboard, a question or a longer composer shrinks the transcript; the newest message stays in view when it was.
 	new ResizeObserver(() => {
 		if (view.stuck) {

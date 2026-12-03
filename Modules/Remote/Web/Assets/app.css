@@ -143,12 +143,13 @@ svg {
 
 /* ---------- Pages ---------- */
 
+/* The page fills the screen; while the keyboard shows, the script sets the part of the screen it leaves visible. */
 #app {
 	position: fixed;
 	left: 0;
 	right: 0;
 	top: var(--app-top, 0px);
-	height: var(--app-height, 100dvh);
+	bottom: var(--app-bottom, 0px);
 	overflow: hidden;
 }
 
@@ -761,12 +762,14 @@ input[type="password"]:focus {
 
 .chat-header {
 	position: relative;
+	z-index: 1;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
 	min-height: calc(var(--safe-top) + 40px);
 	padding: var(--safe-top) calc(var(--safe-right) + 88px) 0 calc(var(--safe-left) + 88px);
+	background: var(--canvas);
 }
 
 .back {
@@ -819,9 +822,9 @@ input[type="password"]:focus {
 	-webkit-overflow-scrolling: touch;
 	-webkit-user-select: text;
 	user-select: text;
-	/* The transcript fades out under the top edge, as Loom's does. */
-	-webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px);
-	mask-image: linear-gradient(to bottom, transparent, #000 24px);
+	/* The transcript fades out under the top bar, as Loom's does, starting below the bar's edge. */
+	-webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px);
+	mask-image: linear-gradient(to bottom, transparent, #000 14px);
 }
 
 .column {
@@ -854,12 +857,119 @@ input[type="password"]:focus {
 }
 
 .bubble {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
 	max-width: 85%;
 	padding: 10px 14px;
 	border-radius: 16px 16px 4px 16px;
 	background: var(--raised);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+
+/* Attached files: images as thumbnails with the number the prompt names them by, other files as chips. */
+.sent-files,
+.tool-images {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.tool-images {
+	margin-top: 8px;
+}
+
+.sent-image {
+	position: relative;
+	display: block;
+	max-width: 100%;
+	border-radius: var(--radius);
+	overflow: hidden;
+}
+
+.sent-image img {
+	display: block;
+	max-width: min(100%, 240px);
+	max-height: 180px;
+	object-fit: contain;
+}
+
+.image-number {
+	position: absolute;
+	left: 3px;
+	top: 3px;
+	padding: 0 4px;
+	border-radius: var(--radius);
+	background: color-mix(in srgb, var(--panel) 85%, transparent);
+	color: var(--magenta);
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.file-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	max-width: 220px;
+	height: 26px;
+	padding: 0 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--panel);
+	font-size: var(--small);
+	white-space: nowrap;
+}
+
+.file-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.lightbox {
+	position: fixed;
+	inset: 0;
+	z-index: 50;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: calc(var(--safe-top) + 12px) 12px calc(var(--safe-bottom) + 12px);
+	background: rgba(0, 0, 0, 0.85);
+}
+
+.lightbox img {
+	max-width: 100%;
+	max-height: 100%;
+	object-fit: contain;
+	border-radius: var(--radius);
+}
+
+.project-image {
+	width: 18px;
+	height: 18px;
+	flex-shrink: 0;
+	border-radius: 4px;
+	object-fit: cover;
+}
+
+/* A chat that just showed in the sidebar fades and rises in, as in Loom. */
+.chat-row.enter {
+	animation: rise-in 0.22s ease-out;
+}
+
+@keyframes rise-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.chat-row.enter,
+	.attachment {
+		animation: none;
+	}
 }
 
 .row.prose {
@@ -1635,7 +1745,8 @@ pre code {
 .dock {
 	position: relative;
 	flex-shrink: 0;
-	padding: 0 calc(var(--safe-right) + 10px) calc(var(--safe-bottom) + 6px) calc(var(--safe-left) + 10px);
+	/* The prompt sits close to the home indicator, as in a phone's own apps, rather than a full safe area above it. */
+	padding: 0 calc(var(--safe-right) + 10px) max(6px, calc(var(--safe-bottom) - 14px)) calc(var(--safe-left) + 10px);
 	background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--panel) 50%, transparent) 40px);
 }
 
@@ -1759,6 +1870,85 @@ pre code {
 	display: flex;
 	align-items: flex-end;
 	gap: 8px;
+}
+
+/* The attach button, as Loom's: a round "+" left of the prompt. */
+.attach {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	border-radius: 50%;
+	color: var(--muted);
+	transition: background-color 0.14s ease-out, color 0.14s ease-out;
+}
+
+.attach:active {
+	background: var(--hover);
+	color: var(--text);
+}
+
+.attach svg {
+	width: 16px;
+	height: 16px;
+}
+
+.attachments {
+	display: flex;
+	gap: 6px;
+	padding: 6px 6px 0;
+	overflow-x: auto;
+}
+
+.attachment {
+	position: relative;
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	animation: rise-in 0.22s ease-out;
+}
+
+.attachment img {
+	display: block;
+	height: 56px;
+	max-width: 120px;
+	object-fit: cover;
+	border-radius: var(--radius);
+}
+
+.attachment.uploading img,
+.attachment.uploading .file-chip {
+	opacity: 0.55;
+}
+
+.attachment.failed .file-chip,
+.attachment.failed img {
+	outline: 1px solid var(--error);
+}
+
+.attachment-progress {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	pointer-events: none;
+}
+
+.attachment-remove {
+	position: absolute;
+	right: -6px;
+	top: -6px;
+	width: 20px;
+	height: 20px;
+	border: 1px solid var(--border);
+	border-radius: 50%;
+	background: var(--panel);
+	color: var(--muted);
+	font-size: 13px;
+	line-height: 1;
 }
 
 .prompt-row textarea {
@@ -1885,7 +2075,7 @@ pre code {
 /* ---------- Questions ---------- */
 
 .dialog-slot {
-	max-height: calc(var(--app-height, 100dvh) * 0.55);
+	max-height: 55dvh;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 }

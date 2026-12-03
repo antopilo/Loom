@@ -765,11 +765,17 @@ secure context.
   result's. A to-do update is a line with the plan's progress. Other tools open their arguments and output on a tap. After a turn
   that changed files, a card lists them with their counts. While the agent works, the last row is Loom's working line: the sewing
   mark, what it does now and for how long. Long code and diffs show 8 lines and "N more lines · Show all". Rows of a message that
-  did not change are kept, and streaming lays the transcript out at most once a frame.
+  did not change are kept, and streaming lays the transcript out at most once a frame. Rows new since the chat's history loaded fade
+  and rise in (220 ms, 6 px, as `ChatMotion`), and what a tap opens rises the same way. A prompt's `@"path"` mentions show as
+  thumbnails (`fs.read`, with control) or file chips; image blocks in messages and tool results show inline and open full size.
+- **Project icons.** An emoji icon shows as is; for an image icon the page asks `fs.stat` for the same candidates as
+  `ProjectIcons.ListCandidates` and reads the first one found with `fs.read`. Without control the card shows no icon.
 - **Prompt.** A rounded frame with the context meter on its top edge (the share used and the window's size), the queued messages,
   and the prompt with Loom's placeholders, the **Queue**/**Steer** mode while the agent works and the round submit button: an arrow,
   or while the agent works and nothing is typed a stop square under a spinning arc. Under it, the agent's status and the model. The
   prompt calls `Send`, or `Interject` while the agent works, queueing or steering as the mode says (Ctrl+Enter the other).
+  The **+** button, a paste or a drop attaches files: each uploads at once through `upload` in 256 KiB chunks, named
+  `<guid>-<name>` as `RemoteClient` does, and the message goes with their host paths once all are up.
   The first pending dialog shows above it as a card. Pending dialogs answer through `AnswerDialog` with the same
   `extension_ui_response` objects as the desktop (`DismissDialog` for `open_url`;
   questionnaire picks through `UpdateSelection`). A form (`method: "form"`) shows its HTML rebuilt through an allow list of elements

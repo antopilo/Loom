@@ -9,6 +9,10 @@ version being packed. Write for users: what changed for them, not how.
   icons, chats with their emoji grouped by worktree, Scratch, and each chat's helpers with how long they ran. Chats read as they do
   on the PC too: steps along a line, file chips, diffs, command boxes with how long they took, the change card after a turn, and
   Loom's prompt with its context meter. On a tablet or a computer the sidebar and the chat sit side by side.
+- **Send pictures and files from your phone.** Tap **+** in the prompt, paste or drop files: they upload to your PC and go with
+  the message. Sent pictures, and pictures a tool made, show in the chat; tap one to see it full size.
+- **The phone page moves like Loom.** New messages and chats fade in, opened steps slide into place, and project cards show their
+  image icons. The prompt sits right on the bottom of an iPhone, and the chat no longer fades into the top bar.
 
 ## 0.4.41
 
