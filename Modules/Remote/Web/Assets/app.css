@@ -62,6 +62,7 @@ body {
 	height: 100%;
 	overflow: hidden;
 	overscroll-behavior: none;
+	background: var(--canvas);
 }
 
 body {
@@ -151,6 +152,15 @@ svg {
 	top: var(--app-top, 0px);
 	bottom: var(--app-bottom, 0px);
 	overflow: hidden;
+}
+
+/* A Home Screen app on an iPhone lays fixed elements out in a viewport that leaves out the status bar, so bottom: 0 stops short of the
+   screen's bottom edge; the largest viewport is the whole screen there, since there is no toolbar. */
+@media (display-mode: standalone) {
+	:root:not(.keyboard) #app {
+		bottom: auto;
+		height: 100lvh;
+	}
 }
 
 .page {
