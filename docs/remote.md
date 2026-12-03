@@ -33,7 +33,8 @@ rewrites it to `local` once at start, before the role is latched, and imports `r
 start. Layouts saved in the `remote` role are not migrated: their sessions and panels name the host's chats
 without a host, so they read as This PC's and show Home.
 
-`Loom.exe --host [--bare <folder>]` runs with no window. It loads only the modules
+`Loom.exe --host [--bare <folder>]` runs with no window. It loads the theme (`ThemeModule`, so the web client gets the colors the
+desktop paints with) and only the modules
 `markdown`, `omp`, `projects`, `workspaces`, `git`, `conversations`, `browser`, `design` and `remote`, and of those
 only the ones Settings › Modules turns on: it reads the desktop's module states, `%LOCALAPPDATA%\Lokn\modules.json`
 (bare: `modules.json` in its folder, where modules are off unless turned on; a bare folder without the file, such as a
@@ -381,7 +382,7 @@ Client → host requests (`control` scope needed where marked ●):
 
 | Frame | Answer | Meaning |
 |---|---|---|
-| `sync {}` | `{ projects: [ProjectInfo], conversations: [ConversationInfo], hostName, home, role, version, working: [ch], agents: {ch: [ChatSubagent]}, boot, rev, addrs? }` | Full store snapshot (no messages) of every profile, the chats whose agent works and the subagents each chat's agent lists (`agents`, by chat, only chats that list some), the host's home folder (`home`, where a chat outside projects works until a folder is chosen; a paired PC's mirror uses it, never its own), the host's build (`version`), `boot`, a random id of the host process, `rev`, and the addresses devices dial now (`addrs`, as in pairing links), which a paired PC saves with the reported `hostName` in its entry of `remote-hosts.json`, so it follows the host's address changes without pairing again and names the host while it is offline. Host then pushes `store`, `working` and `agents` to every connection. A client holds the `store`, `working` and `agents` pushes that arrive before it applied the snapshot, then applies those with a higher `rev`. |
+| `sync {}` | `{ projects: [ProjectInfo], conversations: [ConversationInfo], hostName, home, role, version, working: [ch], agents: {ch: [ChatSubagent]}, waiting: [ch], theme: {token: "#rrggbb"}, boot, rev, addrs? }` | Full store snapshot (no messages) of every profile, the chats whose agent works and the subagents each chat's agent lists (`agents`, by chat, only chats that list some), the chats whose session waits for the user's answer (`waiting`), the host's theme colors (`theme`: `canvas`, `panel`, `raised`, `hover`, `text`, `muted`, `border`, `divider`, `accent`, `attention`, `success`, `error` and the terminal hues `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, from `Theme.Current` at the time of the sync), the host's home folder (`home`, where a chat outside projects works until a folder is chosen; a paired PC's mirror uses it, never its own), the host's build (`version`), `boot`, a random id of the host process, `rev`, and the addresses devices dial now (`addrs`, as in pairing links), which a paired PC saves with the reported `hostName` in its entry of `remote-hosts.json`, so it follows the host's address changes without pairing again and names the host while it is offline. Host then pushes `store`, `working`, `agents` and `waiting` to every connection. A client holds the `store`, `working` and `agents` pushes that arrive before it applied the snapshot, then applies those with a higher `rev`. |
 | `attach { ch, since, panel? }` | `{ seq, messages: [ConversationMessage]?, pages?, state: ChatSessionState, tools: {callId: frame}, intents: {callId: text} }` | Starts pushes for the chat and attaches a panel id to the host's session, so it keeps running: `panel` (the client's panel showing the chat, `N` format), or else one of the connection's own. The last attached panel is the caller of the agent's tool calls (Host tools). `messages` is omitted when `since` is above 0 and equals the current `seq`. A client sends `since: -1` on its first attach and after `boot` changed. A transcript over 4 MiB is cut into pages of whole messages, taken at the attach: `messages` is the first and `pages` their count. |
 | `attach.page { ch, page }` | `{ messages }` | Page `page` (1 to `pages` - 1) of the transcript the connection's last `attach` of the chat took; the client asks for them in order before it applies the answer, holding the chat's pushes meanwhile. Another `attach` or a `detach` drops the pages. |
 | `detach { ch }` | `{}` | Stops pushes; detaches the client's panel. A closed connection detaches from every chat. |
@@ -390,8 +391,9 @@ Client → host requests (`control` scope needed where marked ●):
 | ● `upload { name, offset, data, final }` | `{ path? }` | Chunked attachment upload, at most 256 KiB per base64 chunk, `offset` = bytes already sent (0 starts the file); written to `attachments\remote\<deviceId>\<name>` in the host's data folder; `final` answers that path. The name keeps its last segment with valid characters only, and a Windows device name (`NUL`, `COM1`, …) gets a `_` in front. Uploads stay, since chats refer to them; a device may keep at most 1 GiB, after which uploads fail with `failed`. |
 | ● `tidy { project, chats: [ch] }` | `{}` | Names the listed chats of a host project afresh, as Tidy chats on a client asks: the host reads their prompts from its own history files, asks its own Omp, and gives each chat it still has in the project, with a chat the user did not name, its new title (`SetAutomaticTitle`), which reaches every client as `store` pushes; it answers once the titles are applied, or with the failure, which the client shows as its Tidy chats error. A host too old to know the request answers `bad-request` (`Unknown request`), which the client shows as "Update Loom on <host> to tidy its chats". |
 
-Host → client pushes: `store { op, rev }`, `working { ch, busy, rev }` and `agents { ch, agents: [ChatSubagent], rev }` (the subagents the
-chat's agent runs, and those of its latest turn until its next turn starts; empty once none) to every connection,
+Host → client pushes: `store { op, rev }`, `working { ch, busy, rev }`, `agents { ch, agents: [ChatSubagent], rev }` (the subagents the
+chat's agent runs, and those of its latest turn until its next turn starts; empty once none) and `waiting { chats: [ch] }` (the whole set of chats
+waiting for the user's answer, sent when it changes; it carries no `rev` and replaces the set whenever it arrives) to every connection,
 and to the connections attached to the chat `state { ch, seq, s: ChatSessionState }`,
 `msg { ch, seq, m: ConversationMessage, persist }`, `msgs { ch, seq, m: [ConversationMessage] }`
 (replace all), `tool { ch, seq, id, f }` (`f: null` removes the tool) and
@@ -737,13 +739,35 @@ secure context.
   pushes; showing the page attaches it again. Overlapping attaches of one chat count only the
   newest; `pages` of a large transcript are fetched with `attach.page` before the answer applies,
   and a stale attach stops asking for them.
-- **Chats.** The list groups chats by project (then the chats outside projects) for one account
-  profile at a time, pinned first, and shows a working dot from `sync.working` and `working`
-  pushes. Opening a chat sends `attach` and buffers its pushes until the answer, then applies
-  those with a newer `seq`; leaving it sends `detach`. Tool results show inside their call's
-  collapsed line. A new chat is the store operation `CreateConversation` with a GUID the page
-  picks. The composer calls `Send`, or `Interject` with the Steer switch while the agent is
-  busy, and `Stop`. Pending dialogs answer through `AnswerDialog` with the same
+- **Layout.** The page is laid out as a phone's own app. The chat list and a chat are two pages of a navigation stack: opening a
+  chat slides it in over the list, which moves a third aside and dims, and Back slides it out. A home screen app on an iPhone
+  (`navigator.standalone`) also follows a finger from the screen's left edge back to the list; in a browser tab the browser's own
+  back gesture does it, and the page shows the result without animating twice. Bars are translucent over the content; the list's
+  large title gives way to a small one in the bar once it scrolls under it, and a tap on a bar's title scrolls to the top. The page
+  follows `visualViewport`, so the composer sits on the keyboard, and keeps the newest message in view while the keyboard, a
+  question or the composer changes the space. Errors show as a capsule under the bar that fades after 5 s; the connection's own
+  note stays until it changes. Colors come from `sync.theme`, kept in the host's IndexedDB record so the page opens in them before
+  it connects; a light canvas turns the status bar and keyboard light. Motion follows `prefers-reduced-motion`.
+- **Chats.** Under the large title a line counts the chats that need the user (`sync.waiting` and `waiting` pushes) and the
+  running ones, then the host's name. A search field filters chats by title and project name. The list shows one account
+  profile at a time (a segmented control when there are several): first **Needs you**, the waiting chats of every profile,
+  then the chats by project, then the chats outside projects, pinned first, as inset lists with a status dot (green and
+  pulsing while the agent works, accent while it waits) and the age. With `control`, a row slides left under a finger to show
+  **Pin** or **Unpin** (`SetPinned`). Opening a chat sends `attach` and buffers its pushes until the answer, then applies
+  those with a newer `seq`; leaving it sends `detach`. A new chat is the store operation `CreateConversation` with a GUID the page
+  picks.
+- **Transcript.** User messages are bubbles; tools are drawn as the desktop draws them after Tern: a monospace line with the
+  verb in bold, what it worked on (a path shows its folder muted and its file name bold, relative to the project) and a mark
+  at its end (spinner, ✓, ✗). Reads in a row are one "Read N files" line over a chip per file; a chip shows that read's output.
+  An edit or a written file shows its diff at once (`details.diff` or `details.perFileResults`, Omp's numbered rows) with its
+  `+`/`−` counts on the line; tapping the line folds it. A shell command is a terminal card with the agent's intent, the
+  command, the last 6 lines of output and its exit code; a tap shows all of it. Other tools open their arguments and output on
+  a tap. Long code and diffs show 12 lines and a **Show more** button. What the reader opened lives on the chat, so it stays
+  open as lines are built again. A button brings back the newest message once the reader scrolled far up.
+- **Dock.** Along the composer's top edge a line shows the share of the context used. Above it: the agent's status while it
+  works, the queued messages, and the first pending dialog as a card that rises in, with large buttons. The composer calls
+  `Send`, or `Interject` with the Steer switch while the agent is busy; while the agent works an empty composer shows **Stop**
+  where **Send** was. Pending dialogs answer through `AnswerDialog` with the same
   `extension_ui_response` objects as the desktop (`DismissDialog` for `open_url`;
   questionnaire picks through `UpdateSelection`). A form (`method: "form"`) shows its HTML rebuilt through an allow list of elements
   and attributes, keeps its picks and typed text on the page, and checks fields with Omp's rules before it sends `data`. An `Interject`

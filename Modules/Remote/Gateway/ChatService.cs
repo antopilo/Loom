@@ -10,8 +10,8 @@ using Lokn.Modules.Projects;
 namespace Lokn.Modules.Remote;
 
 /// <summary>Serves the host's chats and stores to every connection: <c>sync</c>, <c>attach</c>, <c>attach.page</c>, <c>detach</c>, <c>call</c>,
-/// <c>store</c>, <c>upload</c> and <c>tidy</c> requests, and the <c>store</c>, <c>state</c>, <c>msg</c>, <c>msgs</c>, <c>tool</c>, <c>evt</c>, <c>working</c>
-/// and <c>agents</c> pushes (docs/remote.md, Chat and store frames).</summary>
+/// <c>store</c>, <c>upload</c> and <c>tidy</c> requests, and the <c>store</c>, <c>state</c>, <c>msg</c>, <c>msgs</c>, <c>tool</c>, <c>evt</c>, <c>working</c>,
+/// <c>agents</c> and <c>waiting</c> pushes (docs/remote.md, Chat and store frames).</summary>
 /// <remarks>
 /// Create, register and dispose it on the host's UI thread; its handlers run there too. Each chat has one sequence number for the life of the
 /// host process, shared by every connection: it rises with each push of the chat and with each message change, even while no connection is
@@ -73,6 +73,9 @@ public sealed partial class ChatService : IHostService, IDisposable
 	/// <summary>Counts the <c>store</c> and <c>working</c> pushes, so a client tells which of them a <c>sync</c> snapshot already holds.</summary>
 	private long _revision;
 
+	/// <summary>Holds the chats waiting for the user's answer as last pushed, sorted, so an unchanged set is not pushed again.</summary>
+	private string[] _waiting = [];
+
 	/// <summary>Creates the service over the host's stores and sessions and follows their changes; call on the UI thread.</summary>
 	/// <param name="store">The host's conversation store.</param>
 	/// <param name="sessions">The host's chat sessions.</param>
@@ -101,6 +104,8 @@ public sealed partial class ChatService : IHostService, IDisposable
 		_store.WorkingChanged += BroadcastWorking;
 		_store.AgentsChanged += BroadcastAgents;
 		_store.Deleted += ForgetChat;
+		_sessions.WaitingChanged += BroadcastWaiting;
+		_waiting = ComputeWaiting();
 	}
 
 	/// <summary>Gets a random id of this host process, which the <c>sync</c> answer carries so a client knows sequence numbers restarted.</summary>
@@ -133,6 +138,7 @@ public sealed partial class ChatService : IHostService, IDisposable
 		_store.WorkingChanged -= BroadcastWorking;
 		_store.AgentsChanged -= BroadcastAgents;
 		_store.Deleted -= ForgetChat;
+		_sessions.WaitingChanged -= BroadcastWaiting;
 		foreach ( var link in _links.ToArray() )
 			RemoveLink( link );
 		foreach ( var (session, watch) in _watched )
@@ -161,7 +167,8 @@ public sealed partial class ChatService : IHostService, IDisposable
 	}
 
 	/// <summary>Answers <c>sync</c>: every project and conversation (without messages), the host's name, home folder, role and build, the working chats and
-	/// the subagents their agents list, the boot id, the list revision and the addresses devices dial now.</summary>
+	/// the subagents their agents list, the chats waiting for the user's answer, the host's theme colors, the boot id, the list revision and the addresses
+	/// devices dial now.</summary>
 	private JsonObject? BuildSync()
 	{
 		var profiles = Enum.GetValues<SettingsProfile>();
@@ -179,6 +186,8 @@ public sealed partial class ChatService : IHostService, IDisposable
 			["version"] = RemoteProtocol.AppVersion,
 			["working"] = Frame.BuildStrings( conversations.Where( conversation => _store.IsWorking( conversation.Id ) ).Select( conversation => conversation.Id.ToString( "N" ) ) ),
 			["agents"] = WireJson.BuildNode( _store.AgentConversations.ToDictionary( id => id.ToString( "N" ), _store.GetAgents ) ),
+			["waiting"] = Frame.BuildStrings( ComputeWaiting() ),
+			["theme"] = BuildTheme( Theme.Current ),
 			["boot"] = Boot,
 			["rev"] = _revision,
 		};
@@ -491,6 +500,55 @@ public sealed partial class ChatService : IHostService, IDisposable
 			push["rev"] = _revision;
 			link.Send( push );
 		}
+	}
+
+	/// <summary>Lists the chats whose session waits for the user's answer, as sorted <c>N</c> format ids.</summary>
+	private string[] ComputeWaiting() =>
+		[.. _sessions.Waiting.Select( session => session.ConversationId.ToString( "N" ) ).Distinct( StringComparer.Ordinal ).Order( StringComparer.Ordinal )];
+
+	/// <summary>Sends the chats waiting for the user's answer to every connection when the set changed.</summary>
+	private void BroadcastWaiting()
+	{
+		var waiting = ComputeWaiting();
+		if ( waiting.SequenceEqual( _waiting, StringComparer.Ordinal ) )
+			return;
+
+		_waiting = waiting;
+		foreach ( var link in _links )
+		{
+			var push = Frame.Create( "waiting" );
+			push["chats"] = Frame.BuildStrings( waiting );
+			link.Send( push );
+		}
+	}
+
+	/// <summary>Builds the theme colors a web client paints with: the host's surfaces, text, status colors and the terminal's hues, as <c>#rrggbb</c>.</summary>
+	internal static JsonObject BuildTheme( Theme theme )
+	{
+		static string Format( Goo.Color color ) =>
+			$"#{(int)Math.Round( color.R * 255 ):x2}{(int)Math.Round( color.G * 255 ):x2}{(int)Math.Round( color.B * 255 ):x2}";
+
+		return new JsonObject
+		{
+			["canvas"] = Format( theme.Canvas ),
+			["panel"] = Format( theme.Panel ),
+			["raised"] = Format( theme.Raised ),
+			["hover"] = Format( theme.Hover ),
+			["text"] = Format( theme.Text ),
+			["muted"] = Format( theme.Muted ),
+			["border"] = Format( theme.Border ),
+			["divider"] = Format( theme.Divider ),
+			["accent"] = Format( theme.Accent ),
+			["attention"] = Format( theme.Attention ),
+			["success"] = Format( theme.Success ),
+			["error"] = Format( theme.Error ),
+			["red"] = Format( theme.AnsiRed ),
+			["green"] = Format( theme.AnsiGreen ),
+			["yellow"] = Format( theme.AnsiYellow ),
+			["blue"] = Format( theme.AnsiBlue ),
+			["magenta"] = Format( theme.AnsiMagenta ),
+			["cyan"] = Format( theme.AnsiCyan ),
+		};
 	}
 
 	/// <summary>Asks Loom to show a window of this PC streamed beside a chat, for an agent that works with it: pushes <c>window.show</c> to every

@@ -9,6 +9,10 @@ version being packed. Write for users: what changed for them, not how.
   and a search starting with `@` lists models by role. Beside the list, the **Frontier** plots every model's intelligence against
   its price and names the smartest, fastest and cheapest; it moves smoothly as you search, and a click on a dot picks that model.
   The bar at the bottom changes the chat's effort.
+- **Loom on your phone feels like a phone app.** The web page slides between your chats and a chat, swipes back from the
+  edge when added to the Home Screen, and keeps the composer on the keyboard. The list shows which chats need you and which
+  run, with search and swipe to pin. Tool steps look as in Loom on the PC: file chips, diffs, terminal cards. Questions show
+  as a card with big buttons, and the page uses your Loom theme's colors.
 
 ## 0.4.40
 

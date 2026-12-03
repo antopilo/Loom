@@ -858,8 +858,8 @@ internal static class RemoteGatewayChecks
 
 			var ready = ReadLog( bare ).Split( '\n' ).FirstOrDefault( line => line.Contains( "READY modules: ", StringComparison.Ordinal ) ) ?? "";
 			string[] started = [.. (ready.Split( "READY modules: " ).ElementAtOrDefault( 1 )?.Trim().Split( ", " ) ?? []).Order( StringComparer.Ordinal )];
-			CoreChecks.Check( started is ["conversations", "git", "markdown", "omp", "projects", "remote", "workspaces"],
-				"The bare daemon starts the modules its modules.json turns on, with Remote and every module it needs, and not Browser. " + ready );
+			CoreChecks.Check( started is ["conversations", "git", "markdown", "omp", "projects", "remote", "theme", "workspaces"],
+				"The bare daemon starts the theme, the modules its modules.json turns on, with Remote and every module it needs, and not Browser. " + ready );
 			File.WriteAllText( Path.Combine( bare, "modules.json" ), """{ "On": [ "browser" ], "Off": [ "git" ] }""" );
 			CoreChecks.Check( await WaitUntilAsync( () => ReadLog( bare ).Contains( "DISABLED git", StringComparison.Ordinal ) && ReadLog( bare ).Contains( "ENABLED browser", StringComparison.Ordinal ) ),
 				"The daemon follows modules.json live: Git stops and Browser starts. " + ReadLog( bare ) );

@@ -334,6 +334,8 @@ internal sealed class HostRunner
 		app.Tools.BindDispatcher( operation => InvokeAsync( operation ) );
 		// The settings file is shared with Loom on this PC; its changes, such as the model or the network mode, reach the daemon's modules.
 		_settingsWatch = app.Settings.Watch( Post );
+		// The theme follows the window's pick and theme.json, so the web client the daemon serves paints with the user's colors.
+		app.Load( new ThemeModule() );
 		// The daemon runs the allowed modules the window's Settings › Modules turns on, from the same module states file (bare: its folder), and
 		// follows that file live; its Remote module, with the modules it needs, always runs. It reloads rebuilt and updated modules as the window
 		// does, but only once no chat's agent works; the window applies staged updates, which the daemon then picks up the same way.
