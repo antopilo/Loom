@@ -114,7 +114,8 @@ internal static class RemoteWebChecks
 		var header = JsonNode.Parse( Base64Url.DecodeFromChars( parts[0] ) )!.AsObject();
 		var claims = JsonNode.Parse( Base64Url.DecodeFromChars( parts[1] ) )!.AsObject();
 		CoreChecks.Check( (string?)header["alg"] == "ES256" && (string?)header["typ"] == "JWT", "A VAPID token is an ES256 JWT." );
-		CoreChecks.Check( (string?)claims["aud"] == audience && (long?)claims["exp"] == expires.ToUnixTimeSeconds() && (string?)claims["sub"] == "mailto:loom@localhost",
+		CoreChecks.Check( (string?)claims["aud"] == audience && (long?)claims["exp"] == expires.ToUnixTimeSeconds() && (string?)claims["sub"] == PushService.Subject
+			&& !PushService.Subject.Contains( "localhost", StringComparison.Ordinal ),
 			"A VAPID token names the audience, the expiry and the contact." );
 
 		using var verifier = ImportVerifier( Base64Url.EncodeToString( WebPushCrypto.ExportPoint( key.ExportParameters( false ) ) ) );

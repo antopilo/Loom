@@ -624,7 +624,7 @@ async function connect() {
 		if (state.chat && !document.hidden) {
 			attachChat(state.chat);
 		}
-		refreshPush();
+		refreshPush(rpc).catch(() => {});
 	} catch (error) {
 		socket?.close();
 		if (epoch !== state.epoch) {
@@ -1159,20 +1159,19 @@ async function startChat(projectId, profile) {
 
 const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
-async function subscribePush() {
-	const rpc = state.rpc;
-	if (!rpc) {
-		throw new RemoteError('closed', 'Not connected to the host.');
-	}
-	const registration = await navigator.serviceWorker.ready;
-	const { key } = await rpc.request('push.key');
-	const serverKey = decodeBase64Url(key);
-	let subscription = await registration.pushManager.getSubscription();
-	if (subscription && !sameBytes(subscription.options?.applicationServerKey, serverKey)) {
-		await subscription.unsubscribe();
-		subscription = null;
-	}
-	subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
+// Safari on an iPhone or iPad sends notifications only to a page added to the Home Screen; in a tab the bell says how.
+const needsHomeScreen = () => !canPush() && navigator.standalone === false;
+
+// What a subscription needs, read on connect: Safari subscribes only when the tap calls it at once, with no wait before it.
+const push = { registration: null, key: null };
+
+async function preparePush(rpc) {
+	push.registration = await navigator.serviceWorker.ready;
+	push.key = decodeBase64Url((await rpc.request('push.key')).key);
+}
+
+// Sends the browser's subscription to the host, which keeps it for this device.
+async function sendSubscription(rpc, subscription) {
 	const json = subscription.toJSON();
 	await rpc.request('push.subscribe', { endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth });
 	if (state.rpc !== rpc) {
@@ -1182,24 +1181,44 @@ async function subscribePush() {
 	renderHeader();
 }
 
-async function enablePush() {
-	try {
-		if (await Notification.requestPermission() !== 'granted') {
-			showBanner('Notifications are blocked for this page in the browser settings.', true);
-			return;
-		}
-		await subscribePush();
-		showBanner(null);
-	} catch (error) {
-		reportFailure(error);
+// Turns notifications on from the bell: the subscription starts in the tap itself, which asks for the permission too.
+function enablePush() {
+	if (needsHomeScreen()) {
+		showBanner('To get notifications, tap Share › Add to Home Screen, then open Loom from its icon.', true);
+		return;
 	}
+	const rpc = state.rpc;
+	if (!rpc || !push.registration || !push.key) {
+		showBanner('Notifications are not ready yet. Try again in a moment.', true);
+		return;
+	}
+	if (Notification.permission === 'denied') {
+		showBanner('Notifications are blocked for Loom. Turn them on in Settings › Notifications › Loom.', true);
+		return;
+	}
+	push.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: push.key })
+		.then(subscription => sendSubscription(rpc, subscription))
+		.then(() => showBanner(null), error => reportFailure(error.name === 'NotAllowedError'
+			? new RemoteError('denied', 'Notifications were not allowed. Turn them on in Settings › Notifications › Loom.')
+			: error));
 }
 
-// Sends the subscription again on each connect, so the host has it even after it lost it.
-function refreshPush() {
-	if (canPush() && Notification.permission === 'granted') {
-		subscribePush().catch(() => {});
+// Sends the subscription again on each connect, so the host has it even after it lost it; one made for another host key is made again.
+async function refreshPush(rpc) {
+	if (!canPush()) {
+		return;
 	}
+	await preparePush(rpc);
+	if (Notification.permission !== 'granted') {
+		return;
+	}
+	let subscription = await push.registration.pushManager.getSubscription();
+	if (subscription && !sameBytes(subscription.options?.applicationServerKey, push.key)) {
+		await subscription.unsubscribe();
+		subscription = null;
+	}
+	subscription ??= await push.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: push.key });
+	await sendSubscription(rpc, subscription);
 }
 
 // ---------- Markdown ----------
@@ -1714,7 +1733,7 @@ function renderHeader() {
 	const profiles = listProfiles();
 	$('profile').hidden = !listing || profiles.length < 2;
 	$('profile').textContent = currentProfile();
-	$('notify').hidden = !(listing && state.connected && canPush());
+	$('notify').hidden = !(listing && state.connected && (canPush() || needsHomeScreen()));
 	$('notify').classList.toggle('on', state.pushOn);
 	$('notify').setAttribute('aria-label', state.pushOn ? 'Notifications are on' : 'Turn on notifications');
 	const chat = state.chat;

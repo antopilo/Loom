@@ -13,6 +13,8 @@ version being packed. Write for users: what changed for them, not how.
   the message. Sent pictures, and pictures a tool made, show in the chat; tap one to see it full size.
 - **The phone page moves like Loom.** New messages and chats fade in, opened steps slide into place, and project cards show their
   image icons. The prompt sits right on the bottom of an iPhone, and the chat no longer fades into the top bar.
+- **Notifications reach iPhones.** Turning them on from the bell works on an iPhone, and Apple's push service accepts Loom's
+  notifications. In Safari, the bell says to add Loom to the Home Screen first, since iPhones notify only from there.
 
 ## 0.4.41
 

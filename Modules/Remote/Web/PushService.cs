@@ -21,8 +21,8 @@ public sealed record PushSubscription( string Endpoint, string P256dh, string Au
 /// <remarks>Safe from any thread; it touches no application state. A revoked device's subscriptions are dropped.</remarks>
 public sealed class PushService : IHostService, IDisposable
 {
-	/// <summary>The contact the VAPID token names.</summary>
-	public const string Subject = "mailto:loom@localhost";
+	/// <summary>The contact the VAPID token names. Apple's push service refuses a <c>localhost</c> contact (<c>BadJwtToken</c>), so it is Loom's page.</summary>
+	public const string Subject = "https://github.com/antopilo/Loom";
 
 	/// <summary>The name of the subscriptions file, in the VAPID key's folder.</summary>
 	public const string SubscriptionsFile = "push-subscriptions.json";
@@ -172,11 +172,17 @@ public sealed class PushService : IHostService, IDisposable
 			using var request = new HttpRequestMessage( HttpMethod.Post, endpoint ) { Content = content };
 			request.Headers.Authorization = new AuthenticationHeaderValue( "vapid", $"t={token}, k={PublicKey}" );
 			request.Headers.TryAddWithoutValidation( "TTL", MessageTtl.ToString( System.Globalization.CultureInfo.InvariantCulture ) );
+			// A finished chat or a question is worth waking the phone for.
+			request.Headers.TryAddWithoutValidation( "Urgency", "high" );
 			using var response = await Client.SendAsync( request ).ConfigureAwait( false );
 			if ( response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone )
 				Remove( deviceId, subscription.Endpoint );
 			else if ( !response.IsSuccessStatusCode )
-				Failed?.Invoke( $"The push service at {endpoint.Host} answered {(int)response.StatusCode} {response.ReasonPhrase}." );
+			{
+				// Push services say why in the body, such as Apple's {"reason":"BadJwtToken"}.
+				var reason = (await response.Content.ReadAsStringAsync().ConfigureAwait( false )).Trim();
+				Failed?.Invoke( $"The push service at {endpoint.Host} answered {(int)response.StatusCode} {response.ReasonPhrase}{(reason.Length > 0 ? ": " + (reason.Length > 300 ? reason[..300] : reason) : "")}." );
+			}
 		}
 		catch ( Exception exception ) when ( exception is HttpRequestException or TaskCanceledException or FormatException or ArgumentException or CryptographicException )
 		{

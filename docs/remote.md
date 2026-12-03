@@ -801,12 +801,13 @@ Web push:
 `PushService` keeps the VAPID key as PEM at the path it is given (`vapid-key.pem` in the data
 folder by default) and the subscriptions in `push-subscriptions.json` beside it, by device id,
 at most 5 per device; an endpoint lives under one device only, and revoking a device drops its
-subscriptions. The page subscribes when the user turns notifications on, and sends its
-subscription again on every connect. `NotifyAsync( chatId, title, body, skipDevices? )` posts to every
+subscriptions. The page reads the host's key and the service worker on connect, so a tap on the bell calls
+`pushManager.subscribe` at once (Safari refuses a subscription that does not start in the tap); in an iPhone tab without push the bell
+says to add the page to the Home Screen. It sends its subscription again on every connect. `NotifyAsync( chatId, title, body, skipDevices? )` posts to every
 subscription of every paired device but `skipDevices` an RFC 8291 `aes128gcm` body (one 4096-byte record) holding
-`{ title, body, ch }`, with `TTL: 86400` and `Authorization: vapid t=<JWT>, k=<key>`, where the
+`{ title, body, ch }`, with `TTL: 86400`, `Urgency: high` and `Authorization: vapid t=<JWT>, k=<key>`, where the
 JWT (RFC 8292, ES256) has `aud` = the endpoint's origin, `exp` = 12 hours ahead and
-`sub` = `mailto:loom@localhost`. Posts use no proxy and follow no redirect, and connect only when
+`sub` = `https://github.com/antopilo/Loom` (Apple refuses a `localhost` contact). Posts use no proxy and follow no redirect, and connect only when
 every address the endpoint's name resolves to is public, so a subscription cannot reach this PC
 or its networks. Answers `404` and `410` drop the subscription; other failures
 raise `PushService.Failed`. The service worker shows the notification (tagged by chat) and a
