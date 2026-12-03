@@ -12,7 +12,7 @@ internal static class WebClientFiles
 
 	/// <summary>The page's content policy: only its own files, and WebSockets to its own origin only (the host's own <c>/loom</c>, or the relay's
 	/// <c>/device/{hostId}</c>), which CSP Level 3 counts as <c>'self'</c>.</summary>
-	private const string ContentPolicy = "default-src 'self'; connect-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; "
+	private const string ContentPolicy = "default-src 'self'; connect-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; font-src 'self'; "
 		+ "worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 	/// <summary>Lists each served path, relative to the client's folder, with its resource, content type and caching.</summary>
@@ -25,6 +25,8 @@ internal static class WebClientFiles
 		("/sw.js", "sw.js", "text/javascript; charset=utf-8", "no-cache"),
 		("/manifest.webmanifest", "manifest.webmanifest", "application/manifest+json; charset=utf-8", "no-cache"),
 		("/icon.png", "icon.png", "image/png", "max-age=86400"),
+		// Fraunces, the face of Loom's sidebar headings (SIL Open Font License, Modules/Browser/Reports/fonts/OFL-Fraunces.txt).
+		("/fraunces.woff2", "fraunces.woff2", "font/woff2", "max-age=86400"),
 	];
 
 	/// <summary>Reads every file from an assembly's resources with its headers and validator.</summary>

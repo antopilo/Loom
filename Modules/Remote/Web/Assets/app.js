@@ -521,6 +521,10 @@ const state = {
 	working: new Set(),
 	// The chats whose agent waits for the user's answer.
 	waiting: new Set(),
+	// The subagents each chat's agent lists, by chat.
+	agents: new Map(),
+	searching: false,
+	scratchOpen: false,
 	browserTabs: new Map(),
 	profile: null,
 	chat: null,
@@ -657,6 +661,7 @@ function dropHost() {
 	state.conversations = new Map();
 	state.working = new Set();
 	state.waiting = new Set();
+	state.agents = new Map();
 	state.browserTabs = new Map();
 	state.chat = null;
 	state.chats.clear();
@@ -686,6 +691,7 @@ function handleDisconnect(rpc) {
 function registerPushes(rpc) {
 	rpc.on('store', frame => receiveListPush(rpc, frame));
 	rpc.on('working', frame => receiveListPush(rpc, frame));
+	rpc.on('agents', frame => receiveListPush(rpc, frame));
 	// The whole set each time, so it applies in any order with the sync answer.
 	rpc.on('waiting', frame => {
 		state.waiting = new Set((Array.isArray(frame.chats) ? frame.chats : []).map(toGuidN));
@@ -728,6 +734,16 @@ function receiveListPush(rpc, frame) {
 }
 
 function applyListPush(frame) {
+	if (frame.t === 'agents') {
+		const agents = Array.isArray(frame.agents) ? frame.agents : [];
+		if (agents.length > 0) {
+			state.agents.set(toGuidN(frame.ch), agents);
+		} else {
+			state.agents.delete(toGuidN(frame.ch));
+		}
+		renderListSoon();
+		return;
+	}
 	if (frame.t !== 'working') {
 		applyStoreOp(frame.op);
 		return;
@@ -811,6 +827,8 @@ function applySync(snapshot) {
 	state.conversations = new Map((snapshot.conversations ?? []).map(info => [toGuidN(info.id), info]));
 	state.working = new Set((snapshot.working ?? []).map(toGuidN));
 	state.waiting = new Set((snapshot.waiting ?? []).map(toGuidN));
+	state.agents = new Map(Object.entries(snapshot.agents && typeof snapshot.agents === 'object' ? snapshot.agents : {})
+		.filter(([, agents]) => Array.isArray(agents) && agents.length > 0).map(([id, agents]) => [toGuidN(id), agents]));
 	state.hostName = snapshot.hostName ?? '';
 	if (snapshot.theme) {
 		applyTheme(snapshot.theme);
@@ -920,7 +938,7 @@ function applyStoreOp(op) {
 
 // A new chat's seq of -1 makes its first attach always carry the messages.
 function createChat(id) {
-	return { id, seq: -1, attempt: 0, messages: [], tools: new Map(), intents: {}, session: null, attached: false, buffer: null, missing: false, composer: '', lastSent: '', inputs: new Map(), picks: new Map(), open: new Set() };
+	return { id, seq: -1, attempt: 0, messages: [], tools: new Map(), intents: {}, session: null, attached: false, buffer: null, missing: false, composer: '', lastSent: '', inputs: new Map(), picks: new Map(), open: new Set(), openRevision: 0 };
 }
 
 function openChat(id) {
@@ -1055,13 +1073,15 @@ function applyChatPush(chat, frame) {
 		case 'state':
 			chat.session = frame.s ?? null;
 			renderSession();
+			// Whether the agent works changes the working line, waiting tools and the turn's change card.
+			renderTranscriptSoon();
 			break;
 		case 'msg':
 			updateMessage(chat, frame.m);
 			break;
 		case 'msgs':
 			chat.messages = Array.isArray(frame.m) ? frame.m : [];
-			renderTranscript();
+			renderTranscriptSoon();
 			break;
 		case 'tool':
 			if (frame.f == null) {
@@ -1069,7 +1089,7 @@ function applyChatPush(chat, frame) {
 			} else {
 				chat.tools.set(frame.id, frame.f);
 			}
-			refreshToolLine(chat, frame.id);
+			renderTranscriptSoon();
 			break;
 		case 'evt':
 			applyEvent(chat, frame.e ?? {});
@@ -1321,17 +1341,36 @@ function renderMarkdown(source) {
 
 // ---------- DOM helpers ----------
 
+// Icons drawn after Loom's own (Segoe Fluent glyphs on the desktop), as strokes, since a phone has no Segoe font.
 const icons = {
 	back: '<svg viewBox="0 0 12 20"><path d="M10 2 2 10l8 8"/></svg>',
 	bell: '<svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
-	compose: '<svg viewBox="0 0 24 24"><path d="M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M17.6 3.4a2 2 0 0 1 2.9 2.9L12 14.8l-3.6.8.8-3.6z"/></svg>',
-	plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
-	send: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
-	stop: '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>',
-	search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
-	chevron: '<svg viewBox="0 0 8 14"><path d="m1.5 1.5 5 5.5-5 5.5"/></svg>',
+	plus: '<svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>',
+	search: '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>',
+	chevron: '<svg viewBox="0 0 12 12"><path d="M4.25 2.5 7.75 6 4.25 9.5"/></svg>',
 	down: '<svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
-	pin: '<svg viewBox="0 0 24 24"><path d="M12 16v6M8 3h8l-1 7 3 3v3H6v-3l3-3z"/></svg>',
+	pin: '<svg viewBox="0 0 16 16"><path d="M8 11v3.5M5.5 2.5h5l-.7 4 2.2 2.2V11H4v-2.3l2.2-2.2z"/></svg>',
+	chat: '<svg viewBox="0 0 16 16"><path d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"/></svg>',
+	branch: '<svg viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 2.5-2 3.5-5 4.2"/></svg>',
+	arrow: '<svg viewBox="0 0 14 14"><path d="M7 12V2.5M2.75 6.75 7 2.5l4.25 4.25"/></svg>',
+	bulb: '<svg viewBox="0 0 14 14"><path d="M5.2 11h3.6M5.6 12.8h2.8M4.8 9.2C3.7 8.4 3 7.3 3 6a4 4 0 0 1 8 0c0 1.3-.7 2.4-1.8 3.2-.3.2-.4.5-.4.8v1H5.2v-1c0-.3-.1-.6-.4-.8z"/></svg>',
+	file: '<svg viewBox="0 0 14 14"><path d="M3.5 1.5h4.5l3 3v8h-7.5zM8 1.5v3h3"/></svg>',
+	terminal: '<svg viewBox="0 0 14 14"><rect x="1.5" y="2.5" width="11" height="9" rx="1.5"/><path d="m4 5.5 2 1.5-2 1.5M7.5 9h2.5"/></svg>',
+	edit: '<svg viewBox="0 0 14 14"><path d="M9.5 2 12 4.5 5 11.5H2.5V9z"/></svg>',
+	write: '<svg viewBox="0 0 14 14"><path d="M3 1.5h5.5l2.5 2.5v8.5H3zM5.5 8.5h3M7 7v3"/></svg>',
+	find: '<svg viewBox="0 0 14 14"><circle cx="6" cy="6" r="3.8"/><path d="m9 9 3.2 3.2"/></svg>',
+	globe: '<svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.5"/><path d="M1.5 7h11M7 1.5c1.6 1.6 2.2 3.4 2.2 5.5S8.6 10.9 7 12.5C5.4 10.9 4.8 9.1 4.8 7S5.4 3.1 7 1.5z"/></svg>',
+	link: '<svg viewBox="0 0 14 14"><path d="M6 8a2.5 2.5 0 0 0 3.5 0l2-2a2.5 2.5 0 0 0-3.5-3.5l-.8.8M8 6a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 6 11.5l.8-.8"/></svg>',
+	agent: '<svg viewBox="0 0 14 14"><rect x="2.5" y="4" width="9" height="7.5" rx="2"/><path d="M7 1.5V4M5.2 7.5h.01M8.8 7.5h.01"/></svg>',
+	ask: '<svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.5"/><path d="M5.3 5.4a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1M7 10.1h.01"/></svg>',
+	clock: '<svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.5"/><path d="M7 4v3l2 1.5"/></svg>',
+	todo: '<svg viewBox="0 0 14 14"><path d="m2 3.5 1 1 1.8-2M2 8.5l1 1 1.8-2M7 3.5h5M7 8.5h5"/></svg>',
+	script: '<svg viewBox="0 0 14 14"><path d="m4.5 4-3 3 3 3M9.5 4l3 3-3 3"/></svg>',
+	panels: '<svg viewBox="0 0 14 14"><rect x="1.5" y="2.5" width="11" height="9" rx="1.5"/><path d="M6 2.5v9"/></svg>',
+	tool: '<svg viewBox="0 0 14 14"><path d="M8.5 2.2a3 3 0 0 0 3.3 3.3L6 11.3a1.4 1.4 0 0 1-2-2l5.8-5.8a3 3 0 0 0-1.3-1.3z"/></svg>',
+	check: '<svg viewBox="0 0 14 14"><path d="M4.4 7.3 6.2 9.1 9.7 5.2"/></svg>',
+	cross: '<svg viewBox="0 0 14 14"><path d="M4.8 4.8 9.2 9.2M9.2 4.8 4.8 9.2"/></svg>',
+	stitch: '<svg viewBox="7 16 50 32" preserveAspectRatio="none"><path d="M8 36C16 22 24 46 32 32S48 18 56 28"/></svg>',
 };
 
 function element(tag, attributes = {}, ...children) {
@@ -1350,13 +1389,13 @@ function element(tag, attributes = {}, ...children) {
 			node.setAttribute(name, value);
 		}
 	}
-	node.append(...children.flat().filter(child => child !== null && child !== undefined && child !== false));
+	node.append(...children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false));
 	return node;
 }
 
 // Replaces a node's children, leaving out the parts a condition dropped.
 function fill(node, ...children) {
-	node.replaceChildren(...children.flat().filter(child => child !== null && child !== undefined && child !== false));
+	node.replaceChildren(...children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false));
 }
 
 function markdownBlock(text) {
@@ -1382,30 +1421,37 @@ function showBanner(text, isError = false) {
 	}
 }
 
-function formatAge(value) {
-	const time = Date.parse(value);
-	if (Number.isNaN(time)) {
-		return '';
+// Formats a span of time as Loom does: "5s", "1m 05s", "1h 02m 03s".
+function formatElapsed(milliseconds) {
+	const total = Math.max(0, Math.floor(milliseconds / 1000));
+	const pad = value => String(value).padStart(2, '0');
+	if (total < 60) {
+		return total + 's';
 	}
-	const minutes = Math.floor((Date.now() - time) / 60000);
-	if (minutes < 1) {
-		return 'now';
+	if (total < 3600) {
+		return `${Math.floor(total / 60)}m ${pad(total % 60)}s`;
 	}
-	if (minutes < 60) {
-		return minutes + 'm';
+	return `${Math.floor(total / 3600)}h ${pad(Math.floor(total / 60) % 60)}m ${pad(total % 60)}s`;
+}
+
+// A tool's duration as its footer shows it: tenths under a minute, as "5.5s".
+function formatDuration(milliseconds) {
+	return milliseconds < 60000 ? (Math.max(0, milliseconds) / 1000).toFixed(1) + 's' : formatElapsed(milliseconds);
+}
+
+// Formats a token count as the context meter does: "200K", "1M".
+function formatTokens(count) {
+	if (count >= 1000000) {
+		return +(count / 1000000).toFixed(1) + 'M';
 	}
-	if (minutes < 60 * 24) {
-		return Math.floor(minutes / 60) + 'h';
-	}
-	if (minutes < 60 * 24 * 7) {
-		return Math.floor(minutes / 1440) + 'd';
-	}
-	return new Date(time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+	return count >= 1000 ? Math.round(count / 1000) + 'K' : String(count);
 }
 
 const findProject = id => state.projects.find(project => toGuidN(project.id) === toGuidN(id)) ?? null;
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+
+const baseName = path => String(path ?? '').replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) ?? '';
 
 // ---------- Theme ----------
 
@@ -1445,15 +1491,18 @@ async function keepTheme(theme) {
 
 // ---------- Pages and motion ----------
 
-const view = { home: '', chatId: null, nodes: new Map(), dialogKey: '', composerMode: '', parts: null, stuck: true, fleet: null, profiles: null, groups: null };
+const view = { home: '', chatId: null, rows: new Map(), dialogKey: '', composerMode: '', parts: null, stuck: true, sidebar: null, search: null };
 
 // The push or pop the page itself started; a browser's own back gesture already animates, so its navigation shows at once.
 const motion = { pending: '' };
 
 const canAnimate = () => typeof Element.prototype.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// A wide screen shows the sidebar and the chat side by side, as Loom on a PC does; a phone shows one page at a time.
+const wideLayout = window.matchMedia('(min-width: 900px)');
+
 // A home screen app on an iPhone has no back gesture of its own; in a browser tab the browser's gesture goes back instead.
-const ownsBackGesture = () => navigator.standalone === true;
+const ownsBackGesture = () => navigator.standalone === true && !wideLayout.matches;
 
 const SLIDE_MS = 380;
 const SLIDE_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)';
@@ -1473,7 +1522,7 @@ function slide(from, to, duration = SLIDE_MS) {
 	return Promise.all(animations.map(animation => animation.finished)).then(() => {
 		animations.forEach(animation => animation.cancel());
 		shade.hidden = true;
-		chatPage.hidden = to === 0;
+		chatPage.hidden = to === 0 && !wideLayout.matches;
 	}, () => {});
 }
 
@@ -1481,6 +1530,14 @@ function showChatPage(show) {
 	const chatPage = $('chat-page');
 	const kind = motion.pending;
 	motion.pending = '';
+	$('empty-chat').hidden = show;
+	chatPage.classList.toggle('no-chat', !show);
+	if (wideLayout.matches) {
+		$('list-page').inert = false;
+		chatPage.inert = false;
+		chatPage.hidden = false;
+		return;
+	}
 	$('list-page').inert = show;
 	chatPage.inert = !show;
 	if (chatPage.hidden === !show) {
@@ -1576,6 +1633,18 @@ function watchViewport() {
 	update();
 }
 
+// Clocks on screen, such as a running tool's or the working line's, tick together while the page shows.
+function tickClocks() {
+	if (document.hidden) {
+		return;
+	}
+	const now = Date.now();
+	for (const clock of document.querySelectorAll('[data-since]')) {
+		const elapsed = now - Number(clock.dataset.since);
+		clock.textContent = clock.dataset.format === 'duration' ? formatDuration(elapsed) : formatElapsed(elapsed);
+	}
+}
+
 // ---------- Rendering ----------
 
 function render() {
@@ -1616,23 +1685,23 @@ function renderNotice(kind, title, text, ...extra) {
 		...extra));
 }
 
+// The sidebar's top row, as Loom's host switcher: the host's state dot and name; and the chat's title above the transcript.
 function renderHeader() {
-	const chat = state.chat;
-	const info = chat ? state.conversations.get(chat.id) : null;
 	const listing = state.paired && !state.pairing && window.isSecureContext;
+	$('host').hidden = !listing;
+	$('host-dot').className = 'host-dot ' + (state.connected ? (canControl() ? 'on' : 'view') : state.rpc || state.connecting ? 'connecting' : 'off');
+	$('host-name').textContent = state.hostName || 'Loom';
+	$('host-state').textContent = state.connected ? (canControl() ? '' : 'View only') : state.everConnected ? 'Reconnecting…' : 'Connecting…';
+	const profiles = listProfiles();
+	$('profile').hidden = !listing || profiles.length < 2;
+	$('profile').textContent = currentProfile();
 	$('notify').hidden = !(listing && state.connected && canPush());
 	$('notify').classList.toggle('on', state.pushOn);
 	$('notify').setAttribute('aria-label', state.pushOn ? 'Notifications are on' : 'Turn on notifications');
-	$('new-chat').hidden = !(listing && state.connected && canControl());
+	const chat = state.chat;
+	const info = chat ? state.conversations.get(chat.id) : null;
 	document.title = chat && info ? info.title + ' · Loom' : 'Loom';
-	if (!chat) {
-		return;
-	}
-	const project = info ? findProject(info.projectId) : null;
-	const model = chat.session?.connectedModel ? chat.session.connectedModel.split('/').at(-1) : '';
-	$('title').textContent = info?.title || 'Chat';
-	$('subtitle').textContent = [project?.name, state.connected ? model : (state.everConnected ? 'Reconnecting…' : 'Connecting…')].filter(Boolean).join(' · ');
-	$('busy').hidden = !chat.session?.isBusy;
+	$('title').textContent = chat ? info?.title || 'New chat' : '';
 }
 
 // The form that takes a pairing link pasted from Remote access: loom://pair#…, a web address with #pair=…, or the payload alone.
@@ -1692,6 +1761,7 @@ function renderPairing() {
 		state.pairError ? error : null));
 }
 
+// Orders chats as Loom's sidebar does: pinned first, then those started since the user last arranged them, newest first, then the arranged ones.
 function sortChats(items) {
 	return items.sort((left, right) => {
 		if (Boolean(left.isPinned) !== Boolean(right.isPinned)) {
@@ -1721,121 +1791,158 @@ function renderListSoon() {
 	});
 }
 
-// The fleet at a glance under the large title: who needs you, what runs, and the host.
-function renderFleet() {
-	const known = id => state.conversations.get(id)?.hasChat !== false && state.conversations.has(id);
-	const waiting = [...state.waiting].filter(known).length;
-	const running = [...state.working].filter(known).length;
-	fill(view.fleet,
-		!state.connected ? element('span', { class: 'fleet-item' }, element('span', { class: 'spinner small' }), state.everConnected ? 'Reconnecting' : 'Connecting') : null,
-		waiting > 0 ? element('span', { class: 'fleet-item waiting' }, element('span', { class: 'status waiting' }), `${waiting} need${waiting === 1 ? 's' : ''} you`) : null,
-		running > 0 ? element('span', { class: 'fleet-item working' }, element('span', { class: 'status working' }), `${running} running`) : null,
-		state.connected && waiting === 0 && running === 0 ? element('span', { class: 'fleet-item' }, 'All quiet') : null,
-		state.hostName ? element('span', { class: 'fleet-item host' }, state.hostName + (state.connected && !canControl() ? ' · view only' : '')) : null);
-}
+// A project's icon: the emoji the user picked for it; image icons live on the host's disk, which the page cannot read.
+const isEmojiIcon = icon => typeof icon === 'string' && icon.length > 0 && icon.length <= 16 && !/[\\/.:]/.test(icon);
 
+const SCRATCH_LIMIT = 5;
+
+// The sidebar as Loom draws it: New chat and search, a card per project with its chats grouped by worktree, then Scratch.
 function renderList() {
 	if (!state.paired || state.pairing) {
 		return;
 	}
-	const home = $('home');
 	if (view.home !== 'list') {
-		// The search field stays while the list changes under it, so typing keeps its focus.
 		view.home = 'list';
-		view.fleet = element('div', { class: 'fleet' });
-		view.profiles = element('div', { class: 'segmented', role: 'tablist' });
-		view.groups = element('div', { class: 'groups' });
-		const input = element('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search chats', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'search' });
-		input.value = state.search;
+		view.sidebar = element('div', { class: 'sidebar-rows' });
+		const input = element('input', { type: 'search', placeholder: 'Search chats', 'aria-label': 'Search chats', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'search' });
 		input.addEventListener('input', () => {
 			state.search = input.value;
 			renderList();
 		});
-		input.addEventListener('keydown', event => {
-			if (event.key === 'Enter') {
-				input.blur();
-			}
-		});
-		home.replaceChildren(element('div', { class: 'column' },
-			element('h1', { class: 'large-title' }, 'Loom'),
-			view.fleet,
-			element('label', { class: 'search' }, element('span', { class: 'search-icon', html: icons.search }), input),
-			view.profiles,
-			view.groups));
+		const searchRow = element('div', { class: 'search-row' },
+			element('span', { class: 'glyph', html: icons.search }), input,
+			element('button', { type: 'button', class: 'link-button', onclick: () => setSearching(false) }, 'Cancel'));
+		const actions = element('div', { class: 'actions-row' },
+			element('button', { type: 'button', class: 'new-chat', onclick: () => startChat(null, currentProfile()) },
+				element('span', { class: 'glyph', html: icons.plus }), 'New chat'),
+			element('button', { type: 'button', class: 'square-button', 'aria-label': 'Search chats', html: icons.search, onclick: () => setSearching(true) }));
+		view.search = { input, searchRow, actions };
+		$('home').replaceChildren(element('div', { class: 'sidebar' }, actions, searchRow, view.sidebar));
 	}
-	renderFleet();
+	const { input, searchRow, actions } = view.search;
+	searchRow.hidden = !state.searching;
+	actions.hidden = state.searching;
+	actions.querySelector('.new-chat').disabled = !(canControl() && state.connected);
+	if (input.value !== state.search) {
+		input.value = state.search;
+	}
 
-	const chats = [...state.conversations.values()].filter(info => info.hasChat !== false);
-	const profiles = listProfiles();
 	const profile = currentProfile();
-	view.profiles.hidden = profiles.length < 2;
-	view.profiles.replaceChildren(...profiles.map(item => element('button', {
-		type: 'button', role: 'tab', class: item === profile ? 'on' : null, 'aria-selected': String(item === profile),
-		onclick: () => {
-			state.profile = item;
-			localStorage.setItem(profileKey(state.hostId), item);
-			renderList();
-		},
-	}, item)));
-
-	const query = state.search.trim().toLowerCase();
-	const matches = info => !query || (info.title || 'New chat').toLowerCase().includes(query)
-		|| (findProject(info.projectId)?.name ?? '').toLowerCase().includes(query);
-	const waiting = chats.filter(info => state.waiting.has(toGuidN(info.id)) && matches(info));
-	const mine = chats.filter(info => info.profile === profile && !state.waiting.has(toGuidN(info.id)) && matches(info));
+	const chats = [...state.conversations.values()].filter(info => info.hasChat !== false && !info.isArchived && info.profile === profile);
 	const control = canControl() && state.connected;
-	const groups = [];
-	if (waiting.length > 0) {
-		groups.push({ id: undefined, name: 'Needs you', items: waiting, showProject: true });
+	const query = state.search.trim().toLowerCase();
+	if (state.searching && query) {
+		const found = sortChats(chats.filter(info => (info.title || 'New chat').toLowerCase().includes(query)
+			|| (findProject(info.projectId)?.name ?? '').toLowerCase().includes(query)));
+		fill(view.sidebar,
+			found.length > 0 ? element('div', { class: 'card' }, found.map(info => buildChatRow(info, 0, control, true))) : null,
+			found.length === 0 ? element('p', { class: 'empty-note' }, 'No chats match.') : null);
+		return;
 	}
+
+	const rows = [];
 	const known = new Set();
-	for (const project of state.projects.filter(item => item.profile === profile)) {
+	for (const project of state.projects.filter(item => item.profile === profile).sort((left, right) => (left.position ?? Infinity) - (right.position ?? Infinity))) {
 		const id = toGuidN(project.id);
 		known.add(id);
-		groups.push({ id, name: project.name, items: mine.filter(info => toGuidN(info.projectId) === id) });
+		rows.push(buildProjectCard(project, chats.filter(info => toGuidN(info.projectId) === id), control, profile));
 	}
-	groups.push({ id: null, name: 'Chats', items: mine.filter(info => !known.has(toGuidN(info.projectId))) });
-
-	const shown = groups.filter(group => group.items.length > 0 || (!query && group.id !== undefined && (group.id !== null || groups.length === 1)));
-	fill(view.groups,
-		...shown.map(group => element('section', { class: 'group' + (group.id === undefined ? ' urgent' : '') },
-			element('div', { class: 'group-head' },
-				element('span', {}, group.name),
-				control && group.id !== undefined ? element('button', { class: 'bar-button small', type: 'button', 'aria-label': `New chat in ${group.name}`, html: icons.plus, onclick: () => startChat(group.id, profile) }) : null),
-			group.items.length > 0
-				? element('div', { class: 'cells' }, sortChats(group.items).map(info => buildChatRow(info, group.showProject, control)))
-				: element('div', { class: 'cells empty' }, element('div', { class: 'cell static' }, element('span', { class: 'detail' }, 'No chats yet'))))),
-		query && shown.length === 0 ? element('p', { class: 'empty-note' }, 'No chats match.') : null,
-		renderBrowserTabs(),
-		!state.connected && state.conversations.size === 0 ? element('p', { class: 'empty-note' }, 'Connecting to the host…') : null);
+	const scratch = sortChats(chats.filter(info => !known.has(toGuidN(info.projectId))));
+	if (scratch.length > 0 || rows.length === 0) {
+		if (rows.length > 0) {
+			rows.push(element('div', { class: 'separator' }));
+		}
+		const shown = state.scratchOpen ? scratch : scratch.filter((info, index) => index < SCRATCH_LIMIT || info.isPinned || toGuidN(info.id) === state.chat?.id);
+		rows.push(element('section', { class: 'scratch' },
+			element('div', { class: 'section-heading' }, 'Scratch'),
+			shown.map(info => buildChatRow(info, 0, control)),
+			scratch.length > SCRATCH_LIMIT ? element('button', { type: 'button', class: 'more-row', onclick: () => {
+				state.scratchOpen = !state.scratchOpen;
+				renderList();
+			} }, state.scratchOpen ? 'Show less' : `View all (${scratch.length})`) : null,
+			scratch.length === 0 ? element('p', { class: 'empty-note' }, state.connected ? 'Start a chat or add a project to organize your work.' : `Waiting for ${state.hostName || 'the host'}'s chats…`) : null));
+	}
+	rows.push(renderBrowserTabs());
+	fill(view.sidebar, rows);
 }
 
-function buildChatRow(info, showProject, control) {
+function setSearching(searching) {
+	state.searching = searching;
+	state.search = '';
+	renderList();
+	if (searching) {
+		view.search.input.focus();
+	}
+}
+
+// A project's card: its icon and name in Loom's heading face, then its chats, grouped under their worktrees once any chat works in one.
+function buildProjectCard(project, chats, control, profile) {
+	const id = toGuidN(project.id);
+	const groups = new Map();
+	for (const info of sortChats(chats)) {
+		const key = info.worktree ? String(info.worktree).toLowerCase() : '';
+		if (!groups.has(key)) {
+			groups.set(key, { worktree: info.worktree ?? null, items: [] });
+		}
+		groups.get(key).items.push(info);
+	}
+	const split = [...groups.keys()].some(key => key !== '');
+	const ordered = [...groups.values()].sort((left, right) => (left.worktree ? 0 : 1) - (right.worktree ? 0 : 1));
+	return element('section', { class: 'card project' },
+		element('div', { class: 'project-heading' },
+			isEmojiIcon(project.icon) ? element('span', { class: 'project-icon' }, project.icon) : null,
+			element('span', { class: 'project-name' }, project.name),
+			control ? element('button', { type: 'button', class: 'row-button', 'aria-label': `New chat in ${project.name}`, html: icons.plus, onclick: () => startChat(id, profile) }) : null),
+		ordered.map(group => [
+			split ? element('div', { class: 'worktree' }, element('span', { class: 'glyph', html: icons.branch }),
+				element('span', {}, group.worktree ? baseName(group.worktree) : 'main checkout')) : null,
+			group.items.map(info => buildChatRow(info, split ? 2 : 1, control)),
+		]),
+		chats.length === 0 ? element('div', { class: 'empty-row' }, 'No chats') : null);
+}
+
+// One chat: its emoji, or the chat glyph, its title, and at the end its state: the working stitch, the waiting dot or the pin; its agent's
+// subagents follow it.
+function buildChatRow(info, depth, control, showProject = false) {
 	const id = toGuidN(info.id);
 	const working = state.working.has(id);
 	const waiting = state.waiting.has(id);
 	const project = showProject ? findProject(info.projectId) : null;
-	const detail = waiting ? (project ? project.name + ' · ' : '') + 'Needs you' : working ? 'Working…' : project?.name ?? '';
-	const mark = info.isPinned && !waiting && !working
-		? element('span', { class: 'status pinned', html: icons.pin })
-		: element('span', { class: 'status' + (waiting ? ' waiting' : working ? ' working' : '') });
+	const mark = working ? element('span', { class: 'stitch', html: icons.stitch })
+		: waiting ? element('span', { class: 'waiting-dot', title: 'Waiting for you' })
+			: info.isPinned ? element('span', { class: 'glyph pin', html: icons.pin })
+				: null;
 	const row = element('button', {
-		class: 'cell', type: 'button',
+		class: 'chat-row depth-' + depth + (state.chat?.id === id ? ' selected' : ''), type: 'button',
+		'aria-label': (info.title || 'New chat') + (working ? ', working' : waiting ? ', waiting for you' : info.isPinned ? ', pinned' : ''),
 		onclick: () => {
 			if (!swipe.consume(row)) {
 				openChat(id);
 			}
 		},
 	},
-	mark,
-	element('span', { class: 'lines' },
-		element('span', { class: 'title' }, info.title || 'New chat'),
-		detail ? element('span', { class: 'detail' + (waiting ? ' waiting' : '') }, detail) : null),
-	element('span', { class: 'meta' }, formatAge(info.updatedAt), element('span', { class: 'chevron', html: icons.chevron })));
-	if (!control) {
-		return row;
-	}
-	return swipe.wrap(row, info.isPinned ? 'Unpin' : 'Pin', () => setPinned(info, !info.isPinned));
+	info.emoji ? element('span', { class: 'emoji' }, info.emoji) : element('span', { class: 'glyph', html: icons.chat }),
+	element('span', { class: 'chat-title' }, info.title || 'New chat', project ? element('span', { class: 'chat-project' }, '  ' + project.name) : null),
+	element('span', { class: 'state' }, mark));
+	const agents = (state.agents.get(id) ?? []).map(agent => buildAgentRow(agent, depth));
+	const wrapped = control ? swipe.wrap(row, info.isPinned ? 'Unpin' : 'Pin', () => setPinned(info, !info.isPinned)) : row;
+	return agents.length > 0 ? [wrapped, ...agents] : wrapped;
+}
+
+// A subagent under its chat: a dot for how it does, its name and how long it ran.
+function buildAgentRow(agent, depth) {
+	const status = String(agent.status ?? '');
+	const active = status === 'running' || status === 'pending';
+	const started = Date.parse(agent.started);
+	const ended = Date.parse(agent.ended);
+	const clock = Number.isNaN(started) ? null : active
+		? element('span', { class: 'agent-clock running', 'data-since': String(started) }, formatElapsed(Date.now() - started))
+		: element('span', { class: 'agent-clock' }, formatElapsed((Number.isNaN(ended) ? Date.now() : ended) - started));
+	const kind = status === 'running' ? 'running' : status === 'failed' || status === 'aborted' ? 'failed' : status === 'completed' ? 'done' : 'pending';
+	return element('div', { class: 'agent-row depth-' + depth, title: agent.task || null },
+		element('span', { class: 'agent-mark ' + kind }),
+		element('span', { class: 'agent-name' + (active ? ' active' : '') }, agent.id || agent.agent || 'agent'),
+		clock);
 }
 
 async function setPinned(info, isPinned) {
@@ -1854,7 +1961,7 @@ async function setPinned(info, isPinned) {
 // Rows slide left under a finger to show their action, as in a phone's lists; a tap anywhere else closes the open one.
 const swipe = {
 	open: null,
-	width: 88,
+	width: 80,
 	wrap(row, label, action) {
 		const holder = element('div', { class: 'swipe' },
 			element('button', { type: 'button', class: 'swipe-action', onclick: () => {
@@ -1931,14 +2038,13 @@ function renderBrowserTabs() {
 	if (tabs.length === 0) {
 		return null;
 	}
-	return element('section', { class: 'group', 'aria-label': 'Browser tabs' },
-		element('div', { class: 'group-head' }, element('span', {}, 'Browser tabs')),
-		element('div', { class: 'cells' }, tabs.map(tab => element('div', { class: 'cell static', title: tab.url },
-			element('span', { class: 'status' + (tab.loading ? ' working' : '') }),
-			element('span', { class: 'lines' },
-				element('span', { class: 'title' }, tab.title || tab.url || 'New tab'),
-				element('span', { class: 'detail' }, formatTabHost(tab.url)))))),
-		element('p', { class: 'group-foot' }, 'Open on a computer: pages show in Loom\u2019s Browser panel there.'));
+	return element('section', { class: 'scratch', 'aria-label': 'Browser tabs' },
+		element('div', { class: 'section-heading' }, 'Browser tabs'),
+		tabs.map(tab => element('div', { class: 'chat-row depth-0 static', title: tab.url },
+			element('span', { class: 'glyph', html: icons.globe }),
+			element('span', { class: 'chat-title' }, tab.title || tab.url || 'New tab', element('span', { class: 'chat-project' }, '  ' + formatTabHost(tab.url))),
+			element('span', { class: 'state' }, tab.loading ? element('span', { class: 'spinner small' }) : null))),
+		element('p', { class: 'section-note' }, 'Open on a computer: pages show in Loom\u2019s Browser panel there.'));
 }
 
 function formatTabHost(url) {
@@ -1956,11 +2062,11 @@ function renderChat() {
 	}
 	if (view.chatId !== chat.id) {
 		view.chatId = chat.id;
-		view.nodes = new Map();
+		view.rows = new Map();
 		view.dialogKey = '';
 		view.composerMode = '';
 		view.stuck = true;
-		$('transcript').replaceChildren();
+		$('transcript-column').replaceChildren();
 		$('dialog').replaceChildren();
 	}
 	renderHeader();
@@ -1973,32 +2079,6 @@ function renderChat() {
 }
 
 const isShowing = chat => Boolean(chat) && state.chat === chat && view.chatId === chat.id;
-
-// The tool results by call id, so each tool call line shows its result and the result's own message is not shown apart.
-function collectResults(messages) {
-	const results = new Map();
-	for (const message of messages) {
-		const callId = message.role === 'toolResult' ? message.richContent?.toolCallId : null;
-		if (callId) {
-			results.set(callId, message);
-		}
-	}
-	return results;
-}
-
-function collectCalls(messages) {
-	const calls = new Set();
-	for (const message of messages) {
-		if (message.role === 'assistant' && Array.isArray(message.richContent?.content)) {
-			for (const block of message.richContent.content) {
-				if (block?.type === 'toolCall' && block.id) {
-					calls.add(block.id);
-				}
-			}
-		}
-	}
-	return calls;
-}
 
 function readContentText(content) {
 	if (typeof content === 'string') {
@@ -2019,33 +2099,20 @@ function scrollToEnd() {
 	transcript.scrollTop = transcript.scrollHeight;
 }
 
-function renderTranscript() {
-	const chat = state.chat;
-	if (!isShowing(chat)) {
+let transcriptTimer = 0;
+
+// Streaming sends the whole message many times a second; the transcript is laid out again at most once a frame.
+function renderTranscriptSoon() {
+	if (transcriptTimer) {
 		return;
 	}
-	const transcript = $('transcript');
-	const stick = view.stuck || isNearBottom(transcript) || transcript.childElementCount === 0;
-	view.nodes = new Map();
-	if (chat.missing) {
-		transcript.replaceChildren(element('p', { class: 'empty-note' }, 'This chat no longer exists on the host.'));
-		return;
-	}
-	const results = collectResults(chat.messages);
-	const calls = collectCalls(chat.messages);
-	transcript.replaceChildren(...chat.messages.map(message => {
-		const node = buildMessage(chat, message, results, calls);
-		view.nodes.set(message.id, node);
-		return node;
-	}));
-	if (chat.messages.length === 0 && chat.attached) {
-		transcript.append(element('p', { class: 'empty-note' }, canControl() ? 'Ask the agent anything.' : 'No messages yet.'));
-	}
-	if (stick) {
-		scrollToEnd();
-	}
+	transcriptTimer = requestAnimationFrame(() => {
+		transcriptTimer = 0;
+		renderTranscript();
+	});
 }
 
+// Stores a new or changed message; streaming changes the same message many times, so the layout waits for the next frame.
 function updateMessage(chat, message) {
 	if (!message) {
 		return;
@@ -2056,132 +2123,245 @@ function updateMessage(chat, message) {
 	} else {
 		chat.messages.push(message);
 	}
+	renderTranscriptSoon();
+}
+
+// Reasoning, tool calls and blank text are the steps of the agent's work, drawn one line each along a rail; to-do updates stay apart.
+const isStepBlock = block => block?.type === 'thinking' ? Boolean(block.thinking?.trim())
+	: block?.type === 'toolCall' ? !['todo', 'todo_write'].includes(block.name)
+		: block?.type === 'text' && !block.text?.trim();
+
+// What the transcript is built from: each message's results, owners and creation times, read once per layout.
+function readTranscript(chat) {
+	const results = new Map();
+	const owners = new Map();
+	for (const message of chat.messages) {
+		const rich = message.richContent;
+		if (message.role === 'toolResult' && rich?.toolCallId) {
+			results.set(rich.toolCallId, message);
+		}
+		if (message.role === 'assistant' && Array.isArray(rich?.content)) {
+			for (const block of rich.content) {
+				if (block?.type === 'toolCall' && block.id) {
+					owners.set(block.id, message);
+				}
+			}
+		}
+	}
+	return { results, owners };
+}
+
+// Lays the transcript out as Loom does: a row per user prompt, per run of prose and per step; steps in a row are joined by the rail.
+// Rows of a message whose content, tools and opened parts did not change are kept, so streaming rebuilds only the message that grows.
+function renderTranscript() {
+	const chat = state.chat;
 	if (!isShowing(chat)) {
 		return;
 	}
 	const transcript = $('transcript');
-	const stick = view.stuck || isNearBottom(transcript);
-	const old = view.nodes.get(message.id);
-	if (!old && view.nodes.size === 0) {
-		// The first message replaces the empty chat's note.
-		renderTranscript();
+	const column = $('transcript-column');
+	const stick = view.stuck || isNearBottom(transcript) || column.childElementCount === 0;
+	if (chat.missing) {
+		column.replaceChildren(element('p', { class: 'empty-note' }, 'This chat no longer exists on the host.'));
 		return;
 	}
-	const node = buildMessage(chat, message, collectResults(chat.messages), collectCalls(chat.messages));
-	if (old) {
-		old.replaceWith(node);
+	const facts = readTranscript(chat);
+	const busy = Boolean(chat.session?.isBusy);
+	const rows = [];
+	const kept = new Map();
+	let turn = null;
+	const changes = new Map();
+	const addChanges = () => {
+		if (turn && changes.size > 0) {
+			rows.push(buildChanges(chat, turn, [...changes.values()]));
+		}
+		changes.clear();
+	};
+	for (const message of chat.messages) {
+		if (message.role === 'user') {
+			addChanges();
+			turn = message;
+		}
+		turn ??= message;
+		if (message.role === 'toolResult' && facts.owners.has(message.richContent?.toolCallId)) {
+			continue;
+		}
+		const signature = computeSignature(chat, message, facts, busy);
+		let entry = view.rows.get(message.id);
+		if (!entry || entry.message !== message || entry.signature !== signature) {
+			entry = { message, signature, rows: buildMessageRows(chat, message, facts) };
+		}
+		kept.set(message.id, entry);
+		rows.push(...entry.rows);
+		for (const file of readTurnChanges(chat, message, facts)) {
+			const known = changes.get(file.path) ?? { path: file.path, added: 0, removed: 0 };
+			known.added += file.added;
+			known.removed += file.removed;
+			changes.set(file.path, known);
+		}
+	}
+	if (!busy) {
+		addChanges();
 	} else {
-		transcript.append(node);
+		rows.push(buildWorking(chat, facts));
 	}
-	view.nodes.set(message.id, node);
-	// A result shows in its call's line, so that line is built again.
-	if (message.role === 'toolResult' && message.richContent?.toolCallId) {
-		refreshToolLine(chat, message.richContent.toolCallId);
+	view.rows = kept;
+	if (chat.messages.length === 0 && chat.attached) {
+		rows.push(element('p', { class: 'empty-note' }, canControl() ? 'Message Omp to start.' : 'No messages yet.'));
 	}
+	reconcile(column, rows);
+	joinSteps(rows);
 	if (stick) {
 		scrollToEnd();
 	}
 }
 
-const isReadCall = block => block?.type === 'toolCall' && block.name === 'read';
-const isBlankText = block => block?.type === 'text' && !block.text?.trim();
+// Puts the wanted rows in place, moving only the nodes that differ, so the rows already on screen keep their state.
+function reconcile(parent, nodes) {
+	nodes.forEach((node, index) => {
+		if (parent.children[index] !== node) {
+			parent.insertBefore(node, parent.children[index] ?? null);
+		}
+	});
+	while (parent.children.length > nodes.length) {
+		parent.lastElementChild.remove();
+	}
+}
 
-function buildMessage(chat, message, results, calls) {
+// One line in the gutter joins a run of steps, from the first step's mark to the last one's.
+function joinSteps(rows) {
+	rows.forEach((row, index) => {
+		const step = row.classList.contains('step-row');
+		row.classList.toggle('joins-above', step && rows[index - 1]?.classList.contains('step-row') === true);
+		row.classList.toggle('joins-below', step && rows[index + 1]?.classList.contains('step-row') === true);
+	});
+}
+
+// What a message's rows show besides the message itself: its tools' states and results, and which of its parts the reader opened.
+function computeSignature(chat, message, facts, busy) {
+	const content = message.role === 'assistant' && Array.isArray(message.richContent?.content) ? message.richContent.content : [];
+	let signature = String(chat.openRevision);
+	for (const block of content) {
+		if (block?.type === 'toolCall') {
+			const live = chat.tools.get(block.id);
+			signature += '|' + (facts.results.get(block.id)?.id ?? '') + ':' + (live ? live.type + ':' + (live.update || live.partialResult ? JSON.stringify(live.partialResult ?? live.update).length : 0) : '') + (busy ? 'b' : '');
+		}
+	}
+	return signature;
+}
+
+function buildMessageRows(chat, message, facts) {
 	const rich = message.richContent && typeof message.richContent === 'object' ? message.richContent : null;
-	const node = element('div', { class: 'message ' + (message.role === 'user' ? 'user' : 'other') });
 	switch (message.role) {
 		case 'user': {
 			const text = rich && 'content' in rich ? readContentText(rich.content) : message.text;
-			node.append(element('div', { class: 'bubble' }, text || message.text || ''));
-			break;
+			return [element('div', { class: 'row user' }, element('div', { class: 'bubble' }, text || message.text || ''))];
 		}
-		case 'assistant': {
-			if (Array.isArray(rich?.content)) {
-				const blocks = rich.content;
-				for (let index = 0; index < blocks.length; index++) {
-					const block = blocks[index];
-					if (isReadCall(block)) {
-						// Reads in a row show as one group of file chips; blank text between them does not split it.
-						const reads = [block];
-						while (index + 1 < blocks.length && (isReadCall(blocks[index + 1]) || isBlankText(blocks[index + 1]))) {
-							index++;
-							if (isReadCall(blocks[index])) {
-								reads.push(blocks[index]);
-							}
-						}
-						node.append(reads.length > 1 ? buildReads(chat, reads, results) : buildTool(chat, block, results.get(block.id)));
-					} else if (block?.type === 'text' && block.text?.trim()) {
-						node.append(markdownBlock(block.text));
-					} else if (block?.type === 'thinking' && block.thinking?.trim()) {
-						node.append(buildThinking(chat, message.id + ':' + index, block.thinking));
-					} else if (block?.type === 'toolCall') {
-						node.append(buildTool(chat, block, results.get(block.id)));
-					} else if (block?.type === 'image') {
-						node.append(element('div', { class: 'label' }, '[image]'));
-					}
-				}
-			} else if (typeof rich?.content === 'string') {
-				node.append(markdownBlock(rich.content));
-			} else if (message.text) {
-				node.append(markdownBlock(message.text));
-			}
-			if (rich?.stopReason === 'error') {
-				node.append(element('div', { class: 'failure' }, rich.errorMessage || 'The model provider failed.'));
-			}
-			break;
-		}
+		case 'assistant':
+			return buildAssistantRows(chat, message, rich, facts);
 		case 'toolResult':
-			// A result whose call is shown is part of the call's line.
-			if (rich?.toolCallId && calls.has(rich.toolCallId)) {
-				node.hidden = true;
-			} else {
-				node.append(buildTool(chat, { id: rich?.toolCallId ?? message.id, name: rich?.toolName ?? 'Tool result' }, message));
-			}
-			break;
+			return [buildStepRow(buildTool(chat, { id: rich?.toolCallId ?? message.id, name: rich?.toolName ?? 'Tool result' }, message, message))];
 		case 'custom':
-			if (rich?.display === true) {
-				node.append(element('div', { class: 'label' }, 'Notice'), markdownBlock(readContentText(rich.content) || message.text));
-			} else {
-				node.hidden = true;
-			}
-			break;
+			return rich?.display === true ? [element('div', { class: 'row prose' }, element('div', { class: 'role' }, 'Notice'), markdownBlock(readContentText(rich.content) || message.text))] : [];
 		case 'command':
-			node.append(element('div', { class: 'label' }, rich?.command ?? 'Command'), markdownBlock(message.text));
-			break;
+			return [element('div', { class: 'row prose' }, element('div', { class: 'role' }, rich?.command ?? 'Command'), markdownBlock(message.text))];
 		default:
-			if (message.text) {
-				node.append(element('div', { class: 'label' }, message.role), markdownBlock(message.text));
-			} else {
-				node.hidden = true;
-			}
-			break;
+			return message.text ? [element('div', { class: 'row prose' }, element('div', { class: 'role' }, message.role), markdownBlock(message.text))] : [];
 	}
-	return node;
 }
 
-// Opens or closes a part of the transcript the reader tapped; what is open lives on the chat, since lines are built again as they change.
-function flipOpen(chat, key, node) {
+function buildAssistantRows(chat, message, rich, facts) {
+	const rows = [];
+	if (!Array.isArray(rich?.content)) {
+		const text = typeof rich?.content === 'string' ? rich.content : message.text;
+		if (text) {
+			rows.push(element('div', { class: 'row prose' }, markdownBlock(text)));
+		}
+	} else {
+		const blocks = rich.content;
+		let prose = null;
+		for (let index = 0; index < blocks.length; index++) {
+			const block = blocks[index];
+			if (isStepBlock(block)) {
+				prose = null;
+				if (block.type === 'text') {
+					continue;
+				}
+				if (block.type === 'thinking') {
+					rows.push(buildStepRow(buildThinking(chat, message.id + ':' + index, block.thinking), 'thinking'));
+					continue;
+				}
+				if (block.name === 'read') {
+					// Reads in a row show as one line over a chip per file; blank text between them does not split them.
+					const reads = [block];
+					while (index + 1 < blocks.length && (blocks[index + 1]?.type === 'toolCall' && blocks[index + 1].name === 'read' || (blocks[index + 1]?.type === 'text' && !blocks[index + 1].text?.trim()))) {
+						index++;
+						if (blocks[index].type === 'toolCall') {
+							reads.push(blocks[index]);
+						}
+					}
+					rows.push(buildStepRow(buildReads(chat, message, reads, facts)));
+					continue;
+				}
+				rows.push(buildStepRow(buildTool(chat, block, facts.results.get(block.id), message)));
+				continue;
+			}
+			if (block?.type === 'toolCall') {
+				prose = null;
+				rows.push(element('div', { class: 'row card-row' }, buildTodo(chat, block, facts.results.get(block.id))));
+				continue;
+			}
+			if (!prose) {
+				prose = element('div', { class: 'row prose' });
+				rows.push(prose);
+			}
+			if (block?.type === 'text') {
+				prose.append(markdownBlock(block.text));
+			} else if (block?.type === 'image') {
+				prose.append(element('div', { class: 'role' }, '[image]'));
+			}
+		}
+	}
+	if (rich?.stopReason === 'error') {
+		rows.push(element('div', { class: 'row prose failure' }, rich.errorMessage || 'The model provider failed.'));
+	}
+	return rows;
+}
+
+// A step: its mark sits in the gutter on the rail, its line and body on the reading column's edge.
+function buildStepRow(step, kind = '') {
+	const row = element('div', { class: 'row step-row ' + kind }, element('span', { class: 'rail' }), step);
+	return row;
+}
+
+// Opens or closes a part of the transcript the reader tapped; what is open lives on the chat, since rows are built again as they change.
+function flipOpen(chat, key) {
 	if (!chat.open.delete(key)) {
 		chat.open.add(key);
 	}
-	node.replaceWith(node.rebuild());
+	chat.openRevision++;
+	view.stuck = false;
+	renderTranscript();
 }
 
+const THINKING_PREVIEW = 320;
+
+// Reasoning reads as dimmed italic text by a bulb; long reasoning shows its start until the reader taps it.
 function buildThinking(chat, key, text) {
+	const long = text.length > THINKING_PREVIEW + 60;
 	const open = chat.open.has(key);
-	const node = element('div', { class: 'thinking' + (open ? ' open' : '') },
-		element('button', { type: 'button', class: 'step thought', 'aria-expanded': String(open), onclick: () => flipOpen(chat, key, node) },
-			element('span', { class: 'verb' }, 'Thinking'),
-			element('span', { class: 'chevron', html: icons.chevron })),
-		open ? element('div', { class: 'thought-body' }, markdownBlock(text)) : null);
-	node.rebuild = () => buildThinking(chat, key, text);
-	return node;
+	const shown = long && !open ? text.slice(0, THINKING_PREVIEW).trimEnd() + '…' : text;
+	return element('div', {
+		class: 'step thinking' + (long ? ' long' : ''), role: long ? 'button' : null, tabindex: long ? '0' : null, 'aria-label': 'Reasoning',
+		onclick: long ? () => flipOpen(chat, key) : null,
+	}, element('span', { class: 'mark', html: icons.bulb }), markdownBlock(shown));
 }
 
-// ---------- Tools, drawn as Tern draws them ----------
+// ---------- Tools, drawn as Loom draws them ----------
 
-const PREVIEW_LINES = 12;
-const BASH_TAIL = 6;
+const PREVIEW_LINES = 8;
+const PREVIEW_SLACK = 3;
+const BASH_TAIL = 8;
 
 const stripAnsi = text => String(text).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\x1b\][^\x07]*\x07/g, '');
 
@@ -2246,11 +2426,11 @@ function readToolPath(args) {
 function shortenPath(path) {
 	const shown = String(path ?? '').replace(/\\/g, '/');
 	const info = state.chat ? state.conversations.get(state.chat.id) : null;
-	const root = String(findProject(info?.projectId)?.directory ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
+	const root = String(info?.worktree || findProject(info?.projectId)?.directory || '').replace(/\\/g, '/').replace(/\/+$/, '');
 	return root && shown.toLowerCase().startsWith(root.toLowerCase() + '/') ? shown.slice(root.length + 1) : shown;
 }
 
-// A path as its folder, muted, then its file name and any line selector.
+// A path as its folder, muted, then its file name in bold and any line selector.
 function buildPath(path) {
 	const shown = shortenPath(path);
 	const slash = shown.lastIndexOf('/') + 1;
@@ -2263,27 +2443,28 @@ function buildPath(path) {
 		selector ? element('span', { class: 'sel' }, selector) : null);
 }
 
-const toolVerbs = { web_search: 'Search', todo_write: 'Todo', ast_edit: 'Edit', ast_grep: 'Grep' };
-
-function toolVerb(name) {
-	const verb = toolVerbs[name] ?? name.replace(/_/g, ' ');
-	return verb.charAt(0).toUpperCase() + verb.slice(1);
-}
-
-function buildMark(status) {
-	switch (status) {
-		case 'running':
-			return element('span', { class: 'spinner', role: 'img', 'aria-label': 'Running' });
-		case 'failed':
-			return element('span', { class: 'mark failed', role: 'img', 'aria-label': 'Failed' }, '✗');
-		case 'done':
-			return element('span', { class: 'mark done', role: 'img', 'aria-label': 'Done' }, '✓');
-		case 'requested':
-			return element('span', { class: 'mark waiting', role: 'img', 'aria-label': 'Waiting' }, '•');
-		default:
-			return null;
+// The name of the glyph Loom draws for each tool, in the icon table.
+function toolGlyph(name) {
+	if (name.startsWith('shell_') || name.startsWith('workspace_')) {
+		return 'panels';
 	}
+	return {
+		read: 'file', write: 'write', edit: 'edit', ast_edit: 'edit', bash: 'terminal', ask: 'ask', wait: 'clock',
+		eval: 'script', grep: 'find', glob: 'find', find: 'find', ast_grep: 'find', search: 'find', web_search: 'globe',
+		fetch: 'link', web_fetch: 'link', task: 'agent', todo: 'todo', todo_write: 'todo',
+	}[name] ?? 'tool';
 }
+
+// A step's mark in the gutter: the named glyph, a spinner while it runs, or a cross once it failed.
+function buildMark(status, glyph) {
+	if (status === 'running') {
+		return element('span', { class: 'mark' }, element('span', { class: 'spinner' }));
+	}
+	return element('span', { class: 'mark' + (status === 'failed' ? ' failed' : ''), html: icons[status === 'failed' ? 'cross' : glyph] });
+}
+
+// The mark of a finished or dropped to-do task; pending and active ones draw theirs in CSS.
+const todoGlyphs = { done: 'check', dropped: 'cross' };
 
 function buildCounts(added, removed) {
 	return [
@@ -2292,33 +2473,32 @@ function buildCounts(added, removed) {
 	];
 }
 
-// One tool line: its verb in bold, what it worked on, any counts, and its status mark at the end.
-function buildStep(verb, target, status, open, toggle, ...extra) {
-	return element('button', { type: 'button', class: 'step' + (open ? ' open' : ''), 'aria-expanded': String(open), onclick: toggle },
-		element('span', { class: 'verb' }, verb),
-		element('span', { class: 'target' }, target),
-		...extra,
-		buildMark(status));
+function buildChevron(open) {
+	return element('span', { class: 'chevron' + (open ? ' open' : ''), html: icons.chevron });
 }
 
-// Code or output that shows its first lines until the reader asks for the rest.
-function buildCode(text, className = '') {
+// A tool's title, as "Bash  Checking the build": its name in bold, then what it does.
+function buildTitle(name, detail, ...extra) {
+	return element('span', { class: 'tool-title' }, element('b', {}, name), detail ? element('span', {}, detail) : null, ...extra);
+}
+
+// When a tool started and, once it ended, how long it took: from its call's message to its result's.
+function readToolTimes(callMessage, result) {
+	const start = Date.parse(callMessage?.createdAt);
+	const end = Date.parse(result?.createdAt);
+	return { start: Number.isNaN(start) ? null : start, took: Number.isNaN(start) || Number.isNaN(end) ? null : end - start };
+}
+
+// Code or output that shows its first lines, the last of them fading, until the reader asks for the rest.
+function buildCode(chat, key, text, className = '') {
 	const lines = stripAnsi(text).replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
-	const pre = element('pre', { class: 'code' });
-	const card = element('div', { class: 'code-card ' + className }, pre);
-	const folds = lines.length > PREVIEW_LINES + 3;
-	const show = all => pre.textContent = (all || !folds ? lines : lines.slice(0, PREVIEW_LINES)).join('\n');
-	show(false);
-	if (folds) {
-		const more = element('button', { type: 'button', class: 'more' }, `Show ${plural(lines.length - PREVIEW_LINES, 'more line', 'more lines')}`);
-		more.addEventListener('click', () => {
-			const all = more.classList.toggle('on');
-			show(all);
-			more.textContent = all ? 'Show less' : `Show ${plural(lines.length - PREVIEW_LINES, 'more line', 'more lines')}`;
-		});
-		card.append(more);
-	}
-	return card;
+	const folds = lines.length > PREVIEW_LINES + PREVIEW_SLACK;
+	const all = chat.open.has(key);
+	const shown = all || !folds ? lines : lines.slice(0, PREVIEW_LINES);
+	return element('div', { class: 'code-preview ' + className },
+		element('pre', { class: 'code' + (folds && !all ? ' fade-tail' : '') }, shown.join('\n')),
+		folds ? element('button', { type: 'button', class: 'disclosure small', onclick: () => flipOpen(chat, key) },
+			all ? 'Show less' : `${plural(lines.length - PREVIEW_LINES, 'more line', 'more lines')} · Show all`, buildChevron(all)) : null);
 }
 
 // Omp's numbered diff, whose rows read " 42|text", "-42|text" or "+42|text"; a jump in either side's numbers marks skipped lines.
@@ -2381,166 +2561,271 @@ function readDiffs(name, args, found) {
 		.filter(file => file.rows.length > 0);
 }
 
-function buildDiff(rows) {
-	const inner = element('div', { class: 'diff-inner' });
-	const card = element('div', { class: 'code-card diff' }, element('div', { class: 'diff-scroll' }, inner));
-	const folds = rows.length > PREVIEW_LINES + 3;
-	const show = all => inner.replaceChildren(...(all || !folds ? rows : rows.slice(0, PREVIEW_LINES)).map(row => row.kind === 'gap'
-		? element('div', { class: 'row gap' }, `⋯ ${plural(row.number, 'line', 'lines')}`)
-		: element('div', { class: 'row ' + row.kind },
-			element('span', { class: 'ln' }, String(row.number)),
-			element('span', { class: 'sign' }, row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ' '),
-			element('span', { class: 'src' }, row.code))));
-	show(false);
-	if (folds) {
-		const more = element('button', { type: 'button', class: 'more' }, `Show ${plural(rows.length - PREVIEW_LINES, 'more line', 'more lines')}`);
-		more.addEventListener('click', () => {
-			const all = more.classList.toggle('on');
-			show(all);
-			more.textContent = all ? 'Show less' : `Show ${plural(rows.length - PREVIEW_LINES, 'more line', 'more lines')}`;
-		});
-		card.append(more);
+// The files a message's finished edits and writes changed, with their counts, for the turn's change card.
+function readTurnChanges(chat, message, facts) {
+	const content = message.role === 'assistant' && Array.isArray(message.richContent?.content) ? message.richContent.content : [];
+	const files = [];
+	for (const block of content) {
+		if (block?.type !== 'toolCall' || !['edit', 'ast_edit', 'write'].includes(block.name)) {
+			continue;
+		}
+		const result = facts.results.get(block.id);
+		if (!result) {
+			continue;
+		}
+		for (const file of readDiffs(block.name, block.arguments ?? {}, readToolResult(chat, block.id, result))) {
+			files.push({ path: file.path, added: file.rows.filter(row => row.kind === 'add').length, removed: file.rows.filter(row => row.kind === 'del').length });
+		}
 	}
-	return card;
+	return files;
 }
 
-function buildTool(chat, call, result) {
+function buildDiff(chat, key, rows) {
+	const folds = rows.length > PREVIEW_LINES + PREVIEW_SLACK;
+	const all = chat.open.has(key);
+	return element('div', { class: 'diff-card' },
+		element('div', { class: 'diff-scroll' }, element('div', { class: 'diff-inner' + (folds && !all ? ' fade-tail' : '') },
+			(all || !folds ? rows : rows.slice(0, PREVIEW_LINES)).map(row => row.kind === 'gap'
+				? element('div', { class: 'diff-line gap' }, '…')
+				: element('div', { class: 'diff-line ' + row.kind },
+					element('span', { class: 'ln' }, String(row.number)),
+					element('span', { class: 'src' }, row.code || ' '))))),
+		folds ? element('button', { type: 'button', class: 'disclosure small inset', onclick: () => flipOpen(chat, key) },
+			all ? 'Show less' : `${plural(rows.length - PREVIEW_LINES, 'more line', 'more lines')} · Show all`, buildChevron(all)) : null);
+}
+
+function buildTool(chat, call, result, callMessage) {
 	const callId = call.id ?? '';
 	const name = String(call.name ?? 'tool');
 	const args = call.arguments && typeof call.arguments === 'object' ? call.arguments : {};
 	const status = readToolStatus(chat, callId, result);
 	const found = readToolResult(chat, callId, result);
 	const intent = typeof chat.intents?.[callId] === 'string' && chat.intents[callId] ? chat.intents[callId] : typeof args.i === 'string' ? args.i : '';
-	const diffs = name === 'bash' ? [] : readDiffs(name, args, found);
-	const node = name === 'bash' ? buildBash(chat, callId, args, status, found, intent)
-		: diffs.length > 0 ? buildEdit(chat, callId, name, status, diffs)
-			: buildGeneric(chat, callId, name, args, status, found, intent);
-	node.dataset.call = callId;
-	node.rebuild = () => buildTool(chat, call, collectResults(chat.messages).get(callId) ?? result);
-	return node;
-}
-
-// A shell command as a terminal card: the command, the end of its output, and how it ended.
-function buildBash(chat, callId, args, status, found, intent) {
-	const open = chat.open.has(callId);
-	const lines = readResultText(found).replace(/\n+$/, '').split('\n').filter((line, index, all) => all.length > 1 || line);
-	const shown = open ? lines : lines.slice(-BASH_TAIL);
-	const exit = found?.details?.exitCode;
-	const outcome = status === 'running' ? 'Running' : status === 'requested' ? 'Waiting'
-		: typeof exit === 'number' ? `Exit ${exit}` : status === 'failed' ? 'Failed' : 'Done';
-	const node = element('div', { class: 'tool bash ' + status });
-	node.append(element('div', {
-		class: 'term', role: 'button', tabindex: '0', 'aria-expanded': String(open),
-		onclick: () => flipOpen(chat, callId, node),
-		onkeydown: event => {
-			if (event.key === 'Enter' || event.key === ' ') {
-				event.preventDefault();
-				flipOpen(chat, callId, node);
-			}
-		},
-	},
-	intent ? element('div', { class: 'term-intent' }, intent) : null,
-	element('div', { class: 'cmd' }, element('span', { class: 'prompt' }, '$ '), String(args.command ?? '')),
-	shown.length > 0 ? element('pre', { class: 'out' }, (lines.length > shown.length ? '…\n' : '') + shown.join('\n')) : null,
-	element('div', { class: 'foot' }, element('span', {}, outcome), buildMark(status))));
-	return node;
-}
-
-// A file change: the step names the file with its counts, and the diff shows at once; tapping the step folds it away.
-function buildEdit(chat, callId, name, status, diffs) {
-	const key = 'fold:' + callId;
-	const folded = chat.open.has(key);
+	if (name === 'bash') {
+		return buildBash(chat, callId, args, status, found, intent, readToolTimes(callMessage, result));
+	}
+	if (name === 'grep') {
+		return buildGrep(chat, callId, args, status, found, intent);
+	}
+	const diffs = readDiffs(name, args, found);
+	const path = readToolPath(args);
+	const foldKey = 'fold:' + callId;
+	// A diff shows at once and tapping the line folds it; other tools show their details on a tap.
+	const open = diffs.length > 0 ? !chat.open.has(foldKey) : chat.open.has(callId);
+	const verb = name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
+	const label = path && diffs.length <= 1
+		? [element('span', {}, verb + '  '), buildPath(path), intent ? element('span', { class: 'note' }, '  ' + intent) : null]
+		: [element('span', {}, intent || verb), element('span', { class: 'note' }, '  ' + (diffs.length > 0 ? diffs.map(file => baseName(file.path)).join(', ') : summarizeArguments(args)))];
 	const added = diffs.reduce((sum, file) => sum + file.rows.filter(row => row.kind === 'add').length, 0);
 	const removed = diffs.reduce((sum, file) => sum + file.rows.filter(row => row.kind === 'del').length, 0);
-	const node = element('div', { class: 'tool edit' });
-	node.append(buildStep(toolVerb(name), diffs.length === 1 ? buildPath(diffs[0].path) : plural(diffs.length, 'file', 'files'), status, !folded,
-		() => flipOpen(chat, key, node), ...buildCounts(added, removed)));
-	if (!folded) {
-		for (const file of diffs) {
+	const head = element('div', { class: 'step-head' },
+		buildMark(status, toolGlyph(name)),
+		element('button', { type: 'button', class: 'disclosure', 'aria-expanded': String(open), onclick: () => flipOpen(chat, diffs.length > 0 ? foldKey : callId) },
+			element('span', { class: 'disclosure-label' }, label), buildChevron(open)),
+		name === 'eval' && typeof args.language === 'string' ? element('span', { class: 'badge' }, args.language) : null,
+		status === 'failed' ? element('span', { class: 'failed-note' }, 'Failed') : null,
+		diffs.length === 1 && path ? element('span', { class: 'counts' }, buildCounts(added, removed)) : null);
+	const node = element('div', { class: 'step tool' }, head);
+	if (diffs.length > 0 && open) {
+		diffs.forEach((file, index) => {
 			if (diffs.length > 1) {
 				node.append(element('div', { class: 'diff-title' }, buildPath(file.path),
-					...buildCounts(file.rows.filter(row => row.kind === 'add').length, file.rows.filter(row => row.kind === 'del').length)));
+					element('span', { class: 'counts' }, buildCounts(file.rows.filter(row => row.kind === 'add').length, file.rows.filter(row => row.kind === 'del').length))));
 			}
-			node.append(buildDiff(file.rows));
+			node.append(buildDiff(chat, callId + ':diff:' + index, file.rows));
+		});
+	} else if (open) {
+		node.append(buildToolDetails(chat, callId, name, args, found));
+	}
+	return node;
+}
+
+// Bash's command, colored as a shell line: commands, flags, strings, and the pipes and redirections between them.
+function buildCommand(command) {
+	const spans = [];
+	let expectCommand = true;
+	for (const match of String(command).matchAll(/("(?:[^"\\]|\\.)*"|'[^']*')|(\d*>>?&?\d*|\|\||&&|[|;&<])|(\s+)|([^\s|;&<>"']+)/g)) {
+		if (match[1]) {
+			spans.push(element('span', { class: 'sh-string' }, match[1]));
+			expectCommand = false;
+		} else if (match[2]) {
+			spans.push(element('span', { class: 'sh-operator' }, match[2]));
+			expectCommand = /[|;&]/.test(match[2]);
+		} else if (match[3]) {
+			spans.push(match[3]);
+		} else {
+			const word = match[4];
+			spans.push(expectCommand ? element('span', { class: 'sh-command' }, word) : word.startsWith('-') ? element('span', { class: 'sh-flag' }, word) : word);
+			expectCommand = false;
 		}
 	}
-	return node;
+	return spans;
 }
 
-function buildGeneric(chat, callId, name, args, status, found, intent) {
+// A shell command as Loom's box: the command, then the end of its output under an Expand pill, then how it ended and how long it took.
+function buildBash(chat, callId, args, status, found, intent, times) {
+	const open = chat.open.has(callId);
+	const lines = readResultText(found).replace(/\n+$/, '').split('\n');
+	const output = lines.length === 1 && !lines[0] ? [] : lines;
+	const long = output.length > BASH_TAIL;
+	const shown = open || !long ? output : output.slice(-BASH_TAIL);
+	const clock = status === 'running' && times.start !== null
+		? element('span', { class: 'clock', 'data-since': String(times.start), 'data-format': 'duration' }, formatDuration(Date.now() - times.start))
+		: times.took !== null && status !== 'requested' ? element('span', { class: 'clock' }, formatDuration(times.took)) : null;
+	const outcome = status === 'running' ? element('span', { class: 'outcome' }, 'Running')
+		: status === 'failed' ? element('span', { class: 'outcome failed' }, '✗ Failed')
+			: status === 'done' ? element('span', { class: 'outcome done' }, '✓ Done')
+				: element('span', { class: 'outcome' }, 'Waiting');
+	return element('div', { class: 'step tool' },
+		element('div', { class: 'step-head' }, buildMark(status, 'terminal'), buildTitle('Bash', intent)),
+		element('div', { class: 'bash-box' },
+			element('pre', { class: 'bash-command' }, buildCommand(args.command ?? '')),
+			shown.length > 0 ? element('div', { class: 'bash-output' },
+				long ? element('button', { type: 'button', class: 'expand-pill', onclick: () => flipOpen(chat, callId) }, open ? 'Collapse' : 'Expand', buildChevron(open)) : null,
+				element('pre', { class: 'code' + (long && !open ? ' fade-head' : '') }, shown.join('\n'))) : null,
+			element('div', { class: 'bash-foot' }, outcome, clock)));
+}
+
+// A search as "Grep  “pattern”" with where it looked; a tap shows what it found.
+function buildGrep(chat, callId, args, status, found, intent) {
 	const open = chat.open.has(callId);
 	const path = readToolPath(args);
-	let target;
-	if (name === 'grep' || name === 'ast_grep') {
-		target = element('span', {}, element('span', { class: 'quote' }, `"${args.pattern ?? ''}"`), path ? element('span', { class: 'dir' }, ' in ' + shortenPath(path)) : null);
-	} else if (name === 'web_search') {
-		target = String(args.query ?? intent);
-	} else if (path) {
-		target = buildPath(path);
-	} else {
-		target = intent || summarizeArguments(args);
-	}
-	const node = element('div', { class: 'tool' });
-	node.append(buildStep(toolVerb(name), target, status, open, () => flipOpen(chat, callId, node),
-		name === 'eval' && typeof args.language === 'string' ? element('span', { class: 'badge' }, args.language) : null));
+	const node = element('div', { class: 'step tool' },
+		element('div', { class: 'step-head' },
+			buildMark(status, 'find'),
+			element('button', { type: 'button', class: 'disclosure plain', 'aria-expanded': String(open), onclick: () => flipOpen(chat, callId) },
+				buildTitle('Grep', '', element('span', { class: 'mono' }, `\u201C${args.pattern ?? ''}\u201D`), intent ? element('span', { class: 'note' }, intent) : null), buildChevron(open)),
+			path ? element('span', { class: 'where' }, 'in ' + shortenPath(path)) : null));
 	if (open) {
-		node.append(buildToolDetails(name, args, found));
+		node.append(buildToolDetails(chat, callId, 'grep', {}, found));
 	}
 	return node;
 }
 
-function buildToolDetails(name, args, found) {
+function buildToolDetails(chat, callId, name, args, found) {
 	const parts = [];
 	const code = name === 'eval' ? args.code : '';
 	if (typeof code === 'string' && code) {
-		parts.push(buildCode(code));
+		parts.push(buildCode(chat, callId + ':code', code));
 	} else if (name !== 'read' && name !== 'web_search') {
 		const shown = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'i'));
 		if (Object.keys(shown).length > 0) {
-			parts.push(buildCode(JSON.stringify(shown, null, 2), 'quiet'));
+			parts.push(buildCode(chat, callId + ':args', JSON.stringify(shown, null, 2), 'quiet'));
 		}
 	}
 	const output = readResultText(found);
 	if (output) {
-		parts.push(name === 'web_search' ? element('div', { class: 'answer' }, markdownBlock(output)) : buildCode(output));
+		parts.push(name === 'web_search' ? markdownBlock(output) : buildCode(chat, callId + ':output', output));
 	}
-	return element('div', { class: 'tool-body' }, parts.length > 0 ? parts : element('div', { class: 'label' }, 'No output yet.'));
+	return element('div', { class: 'tool-body' }, parts.length > 0 ? parts : element('div', { class: 'note' }, 'No output yet.'));
 }
 
-// Several reads in a row: "Read 3 files" over one chip per file; a chip shows that read's output.
-function buildReads(chat, calls, results) {
-	const node = element('div', { class: 'tool reads' });
-	const statuses = calls.map(call => readToolStatus(chat, call.id, results.get(call.id)));
-	const status = statuses.includes('running') ? 'running' : statuses.includes('failed') ? 'failed'
-		: statuses.every(item => item === 'done') ? 'done' : statuses.includes('requested') ? 'requested' : '';
-	node.append(
-		element('div', { class: 'step static' }, element('span', { class: 'verb' }, 'Read'), element('span', { class: 'target' }, plural(calls.length, 'file', 'files')), buildMark(status)),
+// Reads in a row: "Read  N files" over a rounded chip per file; a chip shows that read's output.
+function buildReads(chat, message, calls, facts) {
+	const statuses = calls.map(call => readToolStatus(chat, call.id, facts.results.get(call.id)));
+	const running = statuses.includes('running');
+	const node = element('div', { class: 'step tool reads' },
+		element('div', { class: 'step-head' }, buildMark(running ? 'running' : statuses.includes('failed') ? 'failed' : 'done', 'file'),
+			buildTitle('Read', plural(new Set(calls.map(call => readToolPath(call.arguments ?? {}))).size, 'file', 'files'))),
 		element('div', { class: 'chips' }, calls.map((call, index) => element('button', {
 			type: 'button', class: 'chip ' + statuses[index] + (chat.open.has(call.id) ? ' open' : ''), 'aria-expanded': String(chat.open.has(call.id)),
-			onclick: () => flipOpen(chat, call.id, node),
-		}, buildPath(readToolPath(call.arguments ?? {}) || 'file')))));
+			onclick: () => flipOpen(chat, call.id),
+		}, statuses[index] === 'running' ? element('span', { class: 'spinner small' }) : element('span', { class: 'glyph', html: icons.file }),
+		buildChipPath(readToolPath(call.arguments ?? {}) || 'file')))));
 	for (const call of calls.filter(item => chat.open.has(item.id))) {
-		const output = readResultText(readToolResult(chat, call.id, results.get(call.id)));
+		const output = readResultText(readToolResult(chat, call.id, facts.results.get(call.id)));
 		if (output) {
-			node.append(buildCode(output));
+			node.append(buildCode(chat, call.id + ':output', output));
 		}
 	}
-	node.dataset.call = calls.map(call => call.id).join(' ');
-	node.rebuild = () => {
-		const fresh = collectResults(chat.messages);
-		return buildReads(chat, calls, new Map(calls.map(call => [call.id, fresh.get(call.id) ?? results.get(call.id)])));
-	};
 	return node;
 }
 
-function refreshToolLine(chat, callId) {
-	if (!isShowing(chat) || !callId) {
-		return;
+// A chip's path: the file in green, any line range muted after it.
+function buildChipPath(path) {
+	const shown = shortenPath(path);
+	const colon = shown.indexOf(':', shown.lastIndexOf('/') + 2);
+	return [element('span', { class: 'chip-path' }, colon > 0 ? shown.slice(0, colon) : shown), colon > 0 ? element('span', { class: 'sel' }, shown.slice(colon)) : null];
+}
+
+// A to-do update stays in view as its own line: what changed in the plan, and how far it is.
+function buildTodo(chat, call, result) {
+	const status = readToolStatus(chat, call.id, result);
+	const open = chat.open.has(call.id);
+	const found = readToolResult(chat, call.id, result);
+	const todos = readTodos(found?.details);
+	const done = todos.filter(todo => todo.status === 'done').length;
+	const node = element('div', { class: 'todo' },
+		element('button', { type: 'button', class: 'disclosure', 'aria-expanded': String(open), onclick: () => flipOpen(chat, call.id) },
+			buildMark(status, 'todo'),
+			element('span', { class: 'disclosure-label' }, status === 'running' ? 'Updating tasks…' : status === 'failed' ? 'The todo update failed.' : 'Updated tasks'),
+			todos.length > 0 ? element('span', { class: 'note' }, `${done}/${todos.length}`) : null,
+			buildChevron(open)));
+	if (open && todos.length > 0) {
+		node.append(element('div', { class: 'todo-card' }, todos.map(todo => element('div', { class: 'todo-task ' + todo.status },
+			element('span', { class: 'todo-mark ' + todo.status, html: icons[todoGlyphs[todo.status]] }),
+			element('span', {}, todo.content)))));
+	} else if (open) {
+		node.append(buildToolDetails(chat, call.id, 'todo', {}, found));
 	}
-	const old = $('transcript').querySelector(`[data-call~="${CSS.escape(callId)}"]`);
-	if (old?.rebuild) {
-		old.replaceWith(old.rebuild());
+	return node;
+}
+
+// The tasks a to-do update reports, from its phases or its plain list, each as pending, active, done or dropped.
+function readTodos(details) {
+	const tasks = [];
+	const add = list => {
+		for (const task of Array.isArray(list) ? list : []) {
+			const status = String(task?.status ?? '').toLowerCase();
+			tasks.push({
+				content: String(task?.content ?? task?.text ?? task?.title ?? ''),
+				status: ['completed', 'done'].includes(status) ? 'done' : ['in_progress', 'running', 'active'].includes(status) ? 'active'
+					: ['abandoned', 'cancelled', 'dropped', 'skipped'].includes(status) ? 'dropped' : 'pending',
+			});
+		}
+	};
+	if (Array.isArray(details?.phases)) {
+		details.phases.forEach(phase => add(phase?.tasks));
 	}
+	add(details?.todos ?? details?.tasks);
+	return tasks;
+}
+
+// After a turn that changed files: "Edited N files" with the counts, then the first files, as Loom's change card.
+function buildChanges(chat, turn, files) {
+	const key = 'changes:' + turn.id;
+	const all = chat.open.has(key);
+	const added = files.reduce((sum, file) => sum + file.added, 0);
+	const removed = files.reduce((sum, file) => sum + file.removed, 0);
+	return element('div', { class: 'row card-row' }, element('div', { class: 'changes-card' },
+		element('div', { class: 'changes-head' },
+			element('span', { class: 'changes-icon' }, '±'),
+			element('div', {}, element('div', { class: 'changes-title' }, `Edited ${plural(files.length, 'file', 'files')}`), element('div', { class: 'counts' }, buildCounts(added, removed)))),
+		(all ? files : files.slice(0, 3)).map(file => element('div', { class: 'changes-file' }, buildPath(file.path), element('span', { class: 'counts' }, buildCounts(file.added, file.removed)))),
+		files.length > 3 ? element('button', { type: 'button', class: 'disclosure small inset', onclick: () => flipOpen(chat, key) },
+			all ? 'Show fewer files' : `Show ${plural(files.length - 3, 'more file', 'more files')}`, buildChevron(all)) : null));
+}
+
+// While the agent works: Loom's stitch, what it does now in the accent color, and for how long.
+function buildWorking(chat, facts) {
+	let label = 'Working';
+	const last = [...chat.messages].reverse().find(message => message.role === 'assistant');
+	const blocks = Array.isArray(last?.richContent?.content) ? last.richContent.content : [];
+	const running = [...blocks].reverse().find(block => block?.type === 'toolCall' && readToolStatus(chat, block.id, facts.results.get(block.id)) === 'running');
+	if (running) {
+		const intent = chat.intents?.[running.id] || running.arguments?.i;
+		label = typeof intent === 'string' && intent ? intent : 'Running ' + running.name;
+	} else if (blocks.at(-1)?.type === 'thinking') {
+		label = 'Thinking';
+	} else if (blocks.at(-1)?.type === 'text') {
+		label = 'Writing';
+	}
+	const prompt = [...chat.messages].reverse().find(message => message.role === 'user');
+	const since = Date.parse(prompt?.createdAt);
+	return element('div', { class: 'row working', role: 'status' },
+		element('span', { class: 'stitch', html: icons.stitch }),
+		element('span', { class: 'working-label' }, label + '…'),
+		Number.isNaN(since) ? null : element('span', { class: 'clock', 'data-since': String(since) }, formatElapsed(Date.now() - since)));
 }
 
 function renderSession() {
@@ -2550,25 +2835,32 @@ function renderSession() {
 	}
 	const session = chat.session ?? {};
 	renderHeader();
-	const activity = $('activity');
-	activity.hidden = !session.isBusy;
-	if (session.isBusy) {
-		activity.replaceChildren(element('span', { class: 'spinner small' }), element('span', {}, session.status || 'Working'));
-	}
-	// The context the chat uses, as a line along the composer's top edge.
+	// The context the chat uses, as a line along the composer's top edge with its share and the window's size.
 	const share = session.contextWindow > 0 && typeof session.contextTokens === 'number' ? Math.min(1, session.contextTokens / session.contextWindow) : 0;
-	const meter = $('meter');
-	meter.style.width = (share * 100).toFixed(1) + '%';
-	meter.classList.toggle('high', share > 0.85);
-	meter.title = share > 0 ? Math.round(share * 100) + '% of the context used' : '';
-	const queued = [
-		...(session.queuedSteering ?? []).map(text => element('div', { class: 'queued' }, element('span', { class: 'queued-kind' }, 'Steer'), text)),
-		...(session.queuedFollowUps ?? []).map(text => element('div', { class: 'queued' }, element('span', { class: 'queued-kind' }, 'Next'), text)),
-	];
-	$('queue').replaceChildren(...queued);
-	$('queue').hidden = queued.length === 0;
+	$('meter').hidden = !(session.contextWindow > 0);
+	$('meter-fill').style.width = (share * 100).toFixed(1) + '%';
+	$('meter-share').textContent = Math.round(share * 100) + '%';
+	$('meter-window').textContent = session.contextWindow > 0 ? formatTokens(session.contextWindow) : '';
+	$('meter').classList.toggle('due', Boolean(session.isCompacting) || share >= 0.85);
+	const status = session.isBusy && session.status && session.status !== 'Ready' ? session.status : '';
+	$('rail-status').textContent = status;
+	$('rail-status').hidden = !status;
+	$('rail-model').textContent = session.connectedModel ? session.connectedModel.split('/').at(-1) : '';
+	renderQueue(chat, session);
 	renderDialog(chat);
 	renderComposer();
+}
+
+// The messages waiting for the agent, inside the prompt's frame: steering ones go into the running turn, queued ones after it.
+function renderQueue(chat, session) {
+	const rows = [
+		...(session.queuedSteering ?? []).map(text => ['Steer', 'steer', text]),
+		...(session.queuedFollowUps ?? []).map(text => ['Queued', 'queued', text]),
+	];
+	fill($('queue'), rows.map(([label, kind, text]) => element('div', { class: 'queued' },
+		element('span', { class: 'queued-label ' + kind }, label),
+		element('span', { class: 'queued-text' }, String(text).split('\n')[0]))));
+	$('queue').hidden = rows.length === 0;
 }
 
 // ---------- Dialogs ----------
@@ -3153,6 +3445,7 @@ const typesWithEnter = () => !window.matchMedia('(pointer: coarse)').matches;
 
 const composerMode = () => state.scopes.length > 0 && !canControl() ? 'view' : 'edit';
 
+// The prompt as Loom draws it: a rounded frame holding the queued messages and the prompt, with the send mode and the round submit button.
 function buildComposer(chat) {
 	view.composerMode = composerMode();
 	const slot = $('composer');
@@ -3161,7 +3454,7 @@ function buildComposer(chat) {
 		slot.replaceChildren(element('div', { class: 'view-only' }, 'View only. Allow control for this device in Loom\u2019s Remote access to send messages.'));
 		return;
 	}
-	const input = element('textarea', { rows: '1', placeholder: 'Message', 'aria-label': 'Message', enterkeyhint: typesWithEnter() ? 'send' : 'enter' });
+	const input = element('textarea', { rows: '1', 'aria-label': 'Message', enterkeyhint: typesWithEnter() ? 'send' : 'enter' });
 	input.value = chat.composer;
 	const resize = () => {
 		input.style.height = 'auto';
@@ -3175,38 +3468,51 @@ function buildComposer(chat) {
 	input.addEventListener('keydown', event => {
 		if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && typesWithEnter()) {
 			event.preventDefault();
-			submitComposer(chat);
+			// Ctrl+Enter does the other of queueing and steering, as in Loom.
+			submitComposer(chat, event.ctrlKey || event.metaKey);
 		}
 	});
-	const steer = element('button', {
-		type: 'button', class: 'steer', title: 'Steer the running turn instead of queueing after it',
+	const mode = element('button', {
+		type: 'button', class: 'send-mode', title: 'Steer the running turn, or queue after it',
 		onclick: () => {
 			state.steer = !state.steer;
 			renderComposer();
 		},
-	}, 'Steer');
-	const send = element('button', { type: 'button', class: 'round send', 'aria-label': 'Send', html: icons.send, onclick: () => submitComposer(chat) });
-	const stop = element('button', { type: 'button', class: 'round stop', 'aria-label': 'Stop', html: icons.stop, onclick: () => callChat(chat, 'Stop').catch(reportFailure) });
-	slot.replaceChildren(element('div', { class: 'composer' }, steer, element('div', { class: 'field' }, input, stop, send)));
-	view.parts = { input, steer, send, stop, resize };
+	});
+	const submit = element('button', {
+		type: 'button', class: 'submit',
+		onclick: () => {
+			if (chat.session?.isBusy && !input.value.trim()) {
+				callChat(chat, 'Stop').catch(reportFailure);
+			} else {
+				submitComposer(chat);
+			}
+		},
+	}, element('span', { class: 'submit-arrow', html: icons.arrow }), element('span', { class: 'submit-stop' }), element('span', { class: 'submit-arc' }));
+	slot.replaceChildren(element('div', { class: 'prompt-row' }, input, mode, submit));
+	view.parts = { input, mode, submit, resize };
 	requestAnimationFrame(resize);
 }
 
-// While the agent works, an empty composer offers Stop where Send was; typed text sends, queueing after the turn or steering it.
+// While the agent works the submit button stops it, unless a message is typed, which queues after the turn or steers it as the mode says.
 function renderComposer() {
 	const parts = view.parts;
 	if (!parts || !isShowing(state.chat)) {
 		return;
 	}
-	const busy = Boolean(state.chat.session?.isBusy);
+	const session = state.chat.session ?? {};
+	const busy = Boolean(session.isBusy);
 	const typed = parts.input.value.trim().length > 0;
-	parts.steer.hidden = !busy;
-	parts.steer.classList.toggle('on', state.steer);
-	parts.steer.setAttribute('aria-pressed', String(state.steer));
-	parts.stop.hidden = !busy || typed;
-	parts.send.hidden = busy && !typed;
-	parts.send.disabled = !state.connected || !typed;
-	parts.send.setAttribute('aria-label', busy ? (state.steer ? 'Steer' : 'Queue') : 'Send');
+	parts.input.placeholder = (session.dialogs ?? []).length > 0 ? 'Type your answer…'
+		: busy ? (state.steer ? 'Steer… (Ctrl+Enter queues)' : 'Queue a message… (Ctrl+Enter steers)') : 'Message Omp…';
+	parts.mode.hidden = !busy;
+	parts.mode.textContent = state.steer ? 'Steer' : 'Queue';
+	parts.mode.classList.toggle('on', state.steer);
+	const stops = busy && !typed;
+	parts.submit.classList.toggle('active', busy || typed);
+	parts.submit.classList.toggle('stops', stops);
+	parts.submit.disabled = !state.connected || (!busy && !typed);
+	parts.submit.setAttribute('aria-label', stops ? 'Stop' : busy ? (state.steer ? 'Steer' : 'Queue') : 'Send');
 }
 
 function restoreComposer(chat, text) {
@@ -3222,7 +3528,7 @@ function restoreComposer(chat, text) {
 	}
 }
 
-async function submitComposer(chat) {
+async function submitComposer(chat, otherMode = false) {
 	const parts = view.parts;
 	const text = parts?.input.value ?? '';
 	if (!text.trim() || !state.rpc) {
@@ -3241,8 +3547,8 @@ async function submitComposer(chat) {
 			clear();
 			await callChat(chat, 'Clear');
 		} else if (busy) {
-			// While the agent works, the message queues for after the turn or steers it, as the Steer switch says.
-			if (await callChat(chat, 'Interject', [text, [], state.steer]) !== false) {
+			// While the agent works, the message queues for after the turn or steers it, as the send mode says.
+			if (await callChat(chat, 'Interject', [text, [], state.steer !== otherMode]) !== false) {
 				clear();
 			} else {
 				// The host's agent is still connecting; the message stays in the composer.
@@ -3262,10 +3568,7 @@ async function submitComposer(chat) {
 // ---------- Start ----------
 
 function watchScrolling() {
-	const home = $('home');
 	const transcript = $('transcript');
-	// The large title gives way to the small one in the bar once it scrolls under it.
-	home.addEventListener('scroll', () => $('list-nav').classList.toggle('compact', home.scrollTop > 40), { passive: true });
 	transcript.addEventListener('scroll', () => {
 		view.stuck = isNearBottom(transcript);
 		$('jump').classList.toggle('on', transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight > 600);
@@ -3277,8 +3580,7 @@ function watchScrolling() {
 		}
 	}).observe(transcript);
 	$('jump').addEventListener('click', () => transcript.scrollTo({ top: transcript.scrollHeight, behavior: canAnimate() ? 'smooth' : 'auto' }));
-	// A tap on a bar's title goes back to the top, as the status bar does in a phone's own apps.
-	$('list-title').addEventListener('click', () => home.scrollTo({ top: 0, behavior: canAnimate() ? 'smooth' : 'auto' }));
+	// A tap on the chat's title goes back to the top, as the status bar does in a phone's own apps.
 	$('title').addEventListener('click', () => transcript.scrollTo({ top: 0, behavior: canAnimate() ? 'smooth' : 'auto' }));
 	document.addEventListener('touchstart', event => {
 		if (swipe.open && !swipe.open.parentElement?.contains(event.target)) {
@@ -3290,12 +3592,21 @@ function watchScrolling() {
 async function start() {
 	$('back-icon').innerHTML = icons.back;
 	$('notify').innerHTML = icons.bell;
-	$('new-chat').innerHTML = icons.compose;
+	$('host-chevron').innerHTML = icons.chevron;
 	$('jump').innerHTML = icons.down;
 	$('back').addEventListener('click', () => closeChat());
 	$('notify').addEventListener('click', enablePush);
-	$('new-chat').addEventListener('click', () => startChat(null, currentProfile()));
+	// The account profile the sidebar shows; Loom keeps chats and projects per profile.
+	$('profile').addEventListener('click', () => {
+		const profiles = listProfiles();
+		state.profile = profiles[(profiles.indexOf(currentProfile()) + 1) % profiles.length];
+		localStorage.setItem(profileKey(state.hostId), state.profile);
+		renderHeader();
+		renderList();
+	});
 	document.documentElement.classList.toggle('standalone', navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches);
+	wideLayout.addEventListener('change', () => render());
+	setInterval(tickClocks, 250);
 	watchViewport();
 	watchScrolling();
 	watchBackGesture();

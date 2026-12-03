@@ -15,44 +15,51 @@
 	<link rel="manifest" href="manifest.webmanifest">
 	<link rel="icon" type="image/png" href="icon.png">
 	<link rel="apple-touch-icon" href="icon.png">
+	<link rel="preload" href="fraunces.woff2" as="font" type="font/woff2" crossorigin>
 	<link rel="stylesheet" href="app.css">
 	<script type="module" src="app.js"></script>
 </head>
 <body>
 	<div id="app">
 		<section id="list-page" class="page" aria-label="Chats">
-			<header id="list-nav" class="nav">
-				<div class="leading"></div>
-				<div class="heading"><div id="list-title" class="title">Loom</div></div>
-				<div class="trailing">
-					<button id="notify" class="bar-button" type="button" aria-label="Turn on notifications" hidden></button>
-					<button id="new-chat" class="bar-button" type="button" aria-label="New chat" hidden></button>
+			<header class="side-header">
+				<div id="host" class="host" hidden>
+					<span id="host-dot" class="host-dot"></span>
+					<span id="host-name" class="host-name"></span>
+					<span id="host-chevron" class="host-chevron"></span>
+					<span id="host-state" class="host-state"></span>
+				</div>
+				<div class="side-tools">
+					<button id="profile" class="profile" type="button" aria-label="Switch profile" hidden></button>
+					<button id="notify" class="square-button plain" type="button" aria-label="Turn on notifications" hidden></button>
 				</div>
 			</header>
-			<main id="home" class="scroll">
+			<main id="home" class="side-scroll">
 				<noscript><p class="empty-note">Loom's web client needs JavaScript.</p></noscript>
 			</main>
 		</section>
 		<div id="shade" hidden></div>
 		<section id="chat-page" class="page" aria-label="Chat" hidden>
-			<header class="nav solid">
-				<div class="leading">
-					<button id="back" class="bar-button back" type="button" aria-label="Back to chats"><span id="back-icon" class="back-icon"></span><span>Chats</span></button>
-				</div>
-				<div class="heading">
-					<div id="title" class="title"></div>
-					<div id="subtitle" class="subtitle"></div>
-				</div>
-				<div class="trailing"><span id="busy" class="spinner" role="img" aria-label="Working" hidden></span></div>
+			<header class="chat-header">
+				<button id="back" class="back" type="button" aria-label="Back to chats"><span id="back-icon" class="back-icon"></span><span>Chats</span></button>
+				<div id="title" class="chat-name"></div>
 			</header>
-			<main id="transcript" class="scroll transcript" role="log" aria-live="polite"></main>
+			<div id="empty-chat" class="empty-chat" hidden><p>Pick a chat on the left, or start a new one.</p></div>
+			<main id="transcript" class="transcript" role="log" aria-live="polite"><div id="transcript-column" class="column"></div></main>
 			<button id="jump" class="jump" type="button" aria-label="Jump to the newest message"></button>
 			<footer id="dock" class="dock">
-				<div id="meter" class="meter"></div>
-				<div id="activity" class="activity" hidden></div>
-				<div id="queue" class="queue" hidden></div>
-				<div id="dialog" class="dialog-slot"></div>
-				<div id="composer"></div>
+				<div class="dock-column">
+					<div id="dialog" class="dialog-slot"></div>
+					<div class="prompt-frame">
+						<div id="meter" class="meter" hidden>
+							<div class="meter-track"><div id="meter-fill" class="meter-fill"></div></div>
+							<div class="meter-pill"><b id="meter-share"></b><span id="meter-window"></span></div>
+						</div>
+						<div id="queue" class="queue" hidden></div>
+						<div id="composer"></div>
+					</div>
+					<div class="prompt-rail"><span id="rail-status" class="rail-status" hidden></span><span id="rail-model" class="rail-model"></span></div>
+				</div>
 			</footer>
 		</section>
 	</div>

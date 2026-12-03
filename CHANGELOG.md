@@ -3,6 +3,13 @@
 Each release's section becomes its release notes: `scripts/installer.ps1` passes the section whose heading is the
 version being packed. Write for users: what changed for them, not how.
 
+## 0.4.42
+
+- **Loom on your phone looks like Loom.** The web page now shows the same sidebar as Loom on your PC: project cards with their
+  icons, chats with their emoji grouped by worktree, Scratch, and each chat's helpers with how long they ran. Chats read as they do
+  on the PC too: steps along a line, file chips, diffs, command boxes with how long they took, the change card after a turn, and
+  Loom's prompt with its context meter. On a tablet or a computer the sidebar and the chat sit side by side.
+
 ## 0.4.41
 
 - **A new model picker.** A rail of providers filters the list, each model shows its intelligence score and the roles it holds,

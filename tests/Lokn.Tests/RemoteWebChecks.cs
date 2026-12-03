@@ -359,8 +359,9 @@ internal static class RemoteWebChecks
 			CoreChecks.Check( !Regex.IsMatch( code, @"\beval\s*\(|new\s+Function\s*\(|setAttribute\(\s*'style'|insertAdjacentHTML|outerHTML|document\.write|setTimeout\(\s*'" ),
 				$"{name} evaluates no strings as code and sets no style attributes." );
 		}
+		// Icons come from the page's fixed table, by member or by a name the page itself picks.
 		var markup = Regex.Matches( app, @"\bhtml:\s*([^,}\s]+)" ).Select( match => match.Groups[1].Value ).ToList();
-		CoreChecks.Check( markup.Count > 0 && markup.All( value => value.StartsWith( "renderMarkdown(", StringComparison.Ordinal ) || value.StartsWith( "icons.", StringComparison.Ordinal ) )
+		CoreChecks.Check( markup.Count > 0 && markup.All( value => value.StartsWith( "renderMarkdown(", StringComparison.Ordinal ) || value.StartsWith( "icons.", StringComparison.Ordinal ) || value.StartsWith( "icons[", StringComparison.Ordinal ) )
 			&& Regex.Matches( app, @"innerHTML\s*=\s*([^;]+);" ).All( match => match.Groups[1].Value.Trim() is "value" || match.Groups[1].Value.Trim().StartsWith( "icons.", StringComparison.Ordinal ) ),
 			"The web client sets markup only from the Markdown renderer and its own icons." );
 		var links = app.Split( '\n' ).Where( line => line.Contains( "href", StringComparison.Ordinal ) ).ToList();
