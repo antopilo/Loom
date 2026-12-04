@@ -1,10 +1,9 @@
 using System.Text.Json;
 using Lokn.Core;
-using Microsoft.Web.WebView2.Core;
 
 namespace Lokn.Modules.Browser;
 
-/// <summary>Contributes browser panels that show a host's browser tabs (<see cref="LoknHost.BrowserTabs"/>, this PC's or a paired host's) with this window's own WebView2 (Edge) pages.</summary>
+/// <summary>Contributes browser panels that show a host's browser tabs (<see cref="LoknHost.BrowserTabs"/>, this PC's or a paired host's) with this window's own pages: WebView2 (Edge) on Windows, WebKit on macOS.</summary>
 /// <remarks>
 /// In the daemon, which has no window, the module creates no web view: its tools run in an attached window through this PC's <see cref="BrowserTabs.Windows"/>,
 /// and fail with <see cref="BrowserTabs.NoWindowMessage"/> when none can (docs/remote.md, Host tools).
@@ -32,12 +31,12 @@ public sealed partial class BrowserModule : ILoknModule
 	/// <summary>Defines the default search address.</summary>
 	private const string SearchDefault = "https://duckduckgo.com/?q={0}";
 
-	/// <summary>Stores the folder WebView2 data, reports and screenshots live under.</summary>
+	/// <summary>Stores the folder browser data, reports and screenshots live under.</summary>
 	private readonly string _root;
 
-	/// <summary>Stores each host's WebView2 environment once its creation starts, with the proxy its pages connect through (null for none), by host id.</summary>
+	/// <summary>Stores each host's browser engine once created, with the proxy its pages connect through (null for none), by host id.</summary>
 	/// <remarks>A WebView2 user data folder keeps the browser arguments it started with, so each host has its own folder (<see cref="ComputeDataPath"/>).</remarks>
-	private readonly Dictionary<string, (string? Proxy, Task<CoreWebView2Environment> Environment)> _environments = new( StringComparer.Ordinal );
+	private readonly Dictionary<string, (string? Proxy, BrowserEngine Engine)> _engines = new( StringComparer.Ordinal );
 
 	/// <summary>Stores the running application, or null while the module is stopped.</summary>
 	private LoknApplication? _app;
@@ -62,11 +61,11 @@ public sealed partial class BrowserModule : ILoknModule
 	{
 	}
 
-	/// <summary>Creates the module with its WebView2 data, reports and screenshots under another folder, for checks.</summary>
+	/// <summary>Creates the module with its browser data, reports and screenshots under another folder, for checks.</summary>
 	internal BrowserModule( string root ) => _root = root;
 
-	/// <summary>Computes the folder WebView2 keeps a host's cookies, history and caches in, one profile per settings profile: <c>browser</c> for this PC,
-	/// <c>browser-hosts\&lt;hostId&gt;</c> for a paired host.</summary>
+	/// <summary>Computes the folder a host's cookies, history and caches belong to, one profile per settings profile: <c>browser</c> for this PC,
+	/// <c>browser-hosts\&lt;hostId&gt;</c> for a paired host. WebView2 keeps them in it; WebKit keeps them in its own stores, which the folder lists (<see cref="WebKitEngine"/>).</summary>
 	/// <param name="root">The folder the module's files live under.</param>
 	/// <param name="hostId">The host's id, <see cref="LoknHost.LocalId"/> for this PC.</param>
 	internal static string ComputeDataPath( string root, string hostId ) =>
@@ -82,9 +81,10 @@ public sealed partial class BrowserModule : ILoknModule
 	public string Title => "Browser";
 
 	/// <summary>Registers the settings, the browser panel, the command that opens an address, the browser a new task can start with, the handler for followed links, the tool agents show pages with, and the tools they use pages with.</summary>
+	/// <remarks>Windows shows pages with WebView2, which Setup checks for; macOS with WebKit, which is part of the system. Other systems have no browser.</remarks>
 	public void Register( ModuleBuilder builder )
 	{
-		if ( !OperatingSystem.IsWindows() )
+		if ( !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() )
 			return;
 
 		builder
@@ -92,17 +92,22 @@ public sealed partial class BrowserModule : ILoknModule
 			.Setting( Search )
 			.Panel( "page", "Browser", Create, "\uE774", onHost: true )
 			.Command( "open-url", "Browser: open URL", context => OpenAddress( context.App ) )
-			.Contribute( TaskStarter.Point, new TaskStarter( "Browser", "\uE774", 50, app => OpenAddress( app ) ) )
-			.Contribute( SetupItem.Point, new SetupItem
+			.Contribute( TaskStarter.Point, new TaskStarter( "Browser", "\uE774", 50, app => OpenAddress( app ) ) );
+		if ( OperatingSystem.IsWindows() )
+		{
+			builder.Contribute( SetupItem.Point, new SetupItem
 			{
 				Key = "webview2",
 				Title = "WebView2",
 				Purpose = "Shows web pages in the Browser panel",
 				Order = 40,
-				CheckAsync = _ => Task.FromResult( CheckRuntime() ),
+				CheckAsync = _ => Task.FromResult( WebView2Engine.CheckRuntime() ),
 				FixLabel = "Install",
 				FixAsync = ( progress, cancellationToken ) => ToolLocator.InstallWingetAsync( "Microsoft.EdgeWebView2Runtime", progress, cancellationToken ),
-			} )
+			} );
+		}
+
+		builder
 			.LinkHandler( OpenLink )
 			.ToolAsync( "report",
 				"""
@@ -144,19 +149,6 @@ public sealed partial class BrowserModule : ILoknModule
 		return context.Caller is { } caller && panels.Panels.Any( panel => panel.Id == panels.ResolvePanelId( caller ) ) ? caller : null;
 	}
 
-	/// <summary>Checks that the Edge WebView2 runtime is installed, reporting its version.</summary>
-	private static SetupStatus CheckRuntime()
-	{
-		try
-		{
-			return new( SetupState.Ready, CoreWebView2Environment.GetAvailableBrowserVersionString() );
-		}
-		catch ( WebView2RuntimeNotFoundException )
-		{
-			return new( SetupState.Missing, "Not installed" );
-		}
-	}
-
 	/// <summary>Opens a browser panel on the current host with its address bar focused for the user to type where to go.</summary>
 	private static Guid OpenAddress( LoknApplication app ) => app.Panels.Open( "browser.page", input: new BrowserRequest( null, FocusAddress: true ) );
 
@@ -175,6 +167,8 @@ public sealed partial class BrowserModule : ILoknModule
 		_app = context.App;
 		_moduleContext = context;
 		context.App.Hosts.Removed += ForgetHost;
+		if ( OperatingSystem.IsMacOS() )
+			WebKitPage.ReportError = error => context.App.ReportError( "Browser", error );
 		// Shared pages follow their files and styles from now on.
 		UpdateSharedWatch();
 	}
@@ -184,12 +178,17 @@ public sealed partial class BrowserModule : ILoknModule
 	{
 		if ( _app is { } app )
 			app.Hosts.Removed -= ForgetHost;
+		if ( OperatingSystem.IsMacOS() )
+		{
+			WebKitPage.ReportError = null;
+			WebKitEditMenu.Remove();
+		}
 		_app = null;
 		_moduleContext = null;
 		UpdateSharedWatch();
 	}
 
-	/// <summary>Drops a removed host's WebView2 environment and deletes its data folder when nothing holds it any more.</summary>
+	/// <summary>Drops a removed host's browser engine and deletes its data, its folder and on macOS its WebKit stores, when nothing holds it any more.</summary>
 	/// <remarks>The host's panels closed before this, but their pages may still hold the folder; then it stays until it is free, which a later
 	/// removal of a host with the same id, or the user, clears.</remarks>
 	private void ForgetHost( LoknHost host )
@@ -197,8 +196,10 @@ public sealed partial class BrowserModule : ILoknModule
 		if ( host.IsLocal )
 			return;
 
-		_environments.Remove( host.Id );
+		_engines.Remove( host.Id );
 		var folder = ComputeDataPath( _root, host.Id );
+		if ( OperatingSystem.IsMacOS() )
+			WebKitEngine.RemoveStores( folder );
 		try
 		{
 			if ( Directory.Exists( folder ) )
@@ -264,7 +265,7 @@ public sealed partial class BrowserModule : ILoknModule
 		if ( html is not null )
 		{
 			// A revision of the report this chat has open is saved over it and patched into the page, without loading it again.
-			if ( _reportTabs.GetValueOrDefault( caller ) is { IsClosed: false, Controller: not null } open && FindOpenReport( open, context ) is { } revised )
+			if ( _reportTabs.GetValueOrDefault( caller ) is { IsClosed: false, Page: not null } open && FindOpenReport( open, context ) is { } revised )
 			{
 				WriteReport( revised, html );
 				RecordReport( revised, Read( "title" ), context );
@@ -471,25 +472,23 @@ public sealed partial class BrowserModule : ILoknModule
 			: null;
 	}
 
-	/// <summary>Creates a host's WebView2 environment once, on the UI thread, and shares it between that host's panels; a paired host's pages connect through
+	/// <summary>Creates a host's browser engine once, on the UI thread, and shares it between that host's panels; a paired host's pages connect through
 	/// its session's proxy (<see cref="BrowserTabs.ProxyServer"/>), loopback included, so localhost means the host and never this PC.</summary>
-	/// <remarks>Each host has its own user data folder (<see cref="ComputeDataPath"/>), since a folder keeps the browser arguments, the proxy among them, it started with.</remarks>
-	/// <exception cref="WebView2RuntimeNotFoundException">The Edge WebView2 runtime is not installed.</exception>
-	/// <exception cref="InvalidOperationException">A paired host's session has no proxy, or the proxy changed since the environment started.</exception>
-	internal Task<CoreWebView2Environment> GetEnvironmentAsync( LoknHost host )
+	/// <remarks>Each host has its own data folder (<see cref="ComputeDataPath"/>), since a WebView2 folder keeps the browser arguments, the proxy among them, it started with.</remarks>
+	/// <exception cref="InvalidOperationException">A paired host's session has no proxy, or the proxy changed since the engine started.</exception>
+	internal BrowserEngine GetEngine( LoknHost host )
 	{
 		var tabs = host.BrowserTabs;
 		var proxy = tabs.ProxyServer;
 		if ( tabs.IsRemote && proxy is null )
 			throw new InvalidOperationException( "It has no connection to the host's pages. Restart Loom." );
-		if ( _environments.TryGetValue( host.Id, out var existing ) )
-			return existing.Proxy == proxy ? existing.Environment : throw new InvalidOperationException( "Its connection changed since it started. Restart Loom." );
+		if ( _engines.TryGetValue( host.Id, out var existing ) )
+			return existing.Proxy == proxy ? existing.Engine : throw new InvalidOperationException( "Its connection changed since it started. Restart Loom." );
 
-		// Chromium sends loopback addresses past a proxy unless told otherwise.
-		var options = proxy is null ? null : new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = $"--proxy-server={proxy} --proxy-bypass-list=<-loopback>" };
-		var environment = CoreWebView2Environment.CreateAsync( null, ComputeDataPath( _root, host.Id ), options );
-		_environments[host.Id] = (proxy, environment);
-		return environment;
+		var path = ComputeDataPath( _root, host.Id );
+		BrowserEngine engine = OperatingSystem.IsMacOS() ? new WebKitEngine( path, proxy ) : new WebView2Engine( path, proxy );
+		_engines[host.Id] = (proxy, engine);
+		return engine;
 	}
 }
 

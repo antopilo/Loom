@@ -156,7 +156,7 @@ public sealed partial class BrowserModule
 			var marker = views.Any( view => view == view.Owner.Selected ) ? "*" : " ";
 			var state = info.Loading ? " [loading]" : info.Failed is { } failed ? $" [{failed}]" : "";
 			var places = views.Length == 0 ? "not open in this window"
-				: string.Join( "; ", views.Select( view => $"in browser panel {ComputeShortId( view.Owner.Id )} ({(view.Owner == shown ? "on screen, used by default" : IsShown( context.App, view.Owner ) ? "on screen" : "hidden")}{(view.Controller is null ? ", not started" : "")})" ) );
+				: string.Join( "; ", views.Select( view => $"in browser panel {ComputeShortId( view.Owner.Id )} ({(view.Owner == shown ? "on screen, used by default" : IsShown( context.App, view.Owner ) ? "on screen" : "hidden")}{(view.Page is null ? ", not started" : "")})" ) );
 			text.AppendLine( $"{marker} tab {ComputeShortId( info.Id )} \"{info.Title}\" {info.Url}{state}, {info.Profile} profile, {places}" );
 		}
 
@@ -197,7 +197,7 @@ public sealed partial class BrowserModule
 			else
 			{
 				tab = ResolveTab( context, arguments );
-				if ( tab.Controller is not null )
+				if ( tab.Page is not null )
 				{
 					outcome = await tab.RunNavigationAsync( () =>
 					{
@@ -216,12 +216,12 @@ public sealed partial class BrowserModule
 
 		tab = ResolveTab( context, arguments );
 		await RequirePageAsync( app, tab, context.Cancellation );
-		var web = tab.Controller!.CoreWebView2;
+		var page = tab.Page!;
 		Action move = action switch
 		{
-			"back" when web.CanGoBack => web.GoBack,
-			"forward" when web.CanGoForward => web.GoForward,
-			"reload" => web.Reload,
+			"back" when page.CanGoBack => page.GoBack,
+			"forward" when page.CanGoForward => page.GoForward,
+			"reload" => page.Reload,
 			"back" or "forward" => throw new InvalidOperationException( $"The tab has no page to go {action} to." ),
 			_ => throw new ArgumentException( $"Unknown action {action}; use back, forward or reload." ),
 		};
@@ -449,7 +449,7 @@ public sealed partial class BrowserModule
 			_linkPanel = tab.Owner;
 		}
 
-		if ( tab.Controller is null )
+		if ( tab.Page is null )
 		{
 			if ( !isShown )
 				throw new InvalidOperationException( $"Browser panel {ComputeShortId( tab.Owner.Id )} is not on screen, so its pages do not run. A browser beside a conversation the user is not looking at starts when they open that conversation; do not move it into their view." );
@@ -458,7 +458,7 @@ public sealed partial class BrowserModule
 			cancellation.ThrowIfCancellationRequested();
 			if ( tab.Failure.Length > 0 )
 				throw new InvalidOperationException( tab.Failure );
-			if ( tab.Controller is null )
+			if ( tab.Page is null )
 				throw new InvalidOperationException( tab.IsClosed ? "The tab was closed." : "The page did not start in time." );
 		}
 
@@ -474,12 +474,12 @@ public sealed partial class BrowserModule
 
 	/// <summary>Describes a tab after a navigation.</summary>
 	private static AgentToolResult Describe( BrowserTab tab, string outcome ) =>
-		new( $"{Capitalize( outcome )}: \"{tab.Controller?.CoreWebView2.DocumentTitle ?? tab.Title}\" {tab.PageSource} (tab {ComputeShortId( tab.Id )}). Call browser_read to see the page." );
+		new( $"{Capitalize( outcome )}: \"{tab.Page?.DocumentTitle ?? tab.Title}\" {tab.PageSource} (tab {ComputeShortId( tab.Id )}). Call browser_read to see the page." );
 
 	/// <summary>Describes what an action did, and the page it led to when it navigated.</summary>
 	private static AgentToolResult DescribeAction( BrowserTab tab, string done, string? navigation ) => navigation is null
 		? new( done )
-		: new( $"{done} The page navigated and {navigation}: \"{tab.Controller?.CoreWebView2.DocumentTitle ?? tab.Title}\" {tab.PageSource}. Refs from the earlier browser_read are gone; read the page again." );
+		: new( $"{done} The page navigated and {navigation}: \"{tab.Page?.DocumentTitle ?? tab.Title}\" {tab.PageSource}. Refs from the earlier browser_read are gone; read the page again." );
 
 	/// <summary>Capitalizes a sentence's first letter.</summary>
 	private static string Capitalize( string text ) => text.Length == 0 ? text : char.ToUpperInvariant( text[0] ) + text[1..];

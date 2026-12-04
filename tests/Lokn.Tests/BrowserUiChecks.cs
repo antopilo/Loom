@@ -65,13 +65,13 @@ internal static class BrowserUiChecks
 			var firstTab = first.Browser( firstPanel ).Selected!;
 			first.PumpUntil( () => host.BrowserTabs.Find( tabId ) is { Title: "Page one" } && first.HasButton( "Page one (selected tab)" ),
 				"The first window's page loads and its title reaches the daemon's session.",
-				() => $"page started {firstTab.Started.IsCompleted}, running {firstTab.Controller is not null}, failure '{firstTab.Failure}', session {first.App.BrowserTabs.Find( tabId )}, host {host.BrowserTabs.Find( tabId )}" );
+				() => $"page started {firstTab.Started.IsCompleted}, running {firstTab.Page is not null}, failure '{firstTab.Failure}', session {first.App.BrowserTabs.Find( tabId )}, host {host.BrowserTabs.Find( tabId )}" );
 
 			var second = OpenWindow( folder, "second", hostQueue, gateway, isRestored: false );
 			Screen.PumpAllUntil( [first, second], () => second.Module.Daemon!.Status == ClientState.Connected && second.App.BrowserTabs.Find( tabId ) is not null,
 				"The second window receives the session tab." );
 			var secondPanel = second.App.Panels.Open( "browser.page", input: new BrowserRequest( null, FocusAddress: false, TabId: tabId ) );
-			Screen.PumpAllUntil( [first, second], () => second.HasButton( "Page one (selected tab)" ) && second.Browser( secondPanel ).Selected!.Controller is not null,
+			Screen.PumpAllUntil( [first, second], () => second.HasButton( "Page one (selected tab)" ) && second.Browser( secondPanel ).Selected!.Page is not null,
 				"The second window shows the same tab with its own page." );
 
 			// The second window took the system focus from the first; Screen.Type focuses the address bar first, as a click activating the window would.
@@ -139,7 +139,7 @@ internal static class BrowserUiChecks
 			gateway.CloseDevice( deviceId );
 			paired.PumpUntil( () => paired.Module.FindLink( hostId ) is { Status: ClientState.Connected } link && !link.Scopes.Contains( DeviceScopes.Control ),
 				"The paired PC reconnects with view only, which refuses the tunnel." );
-			tab.Controller!.CoreWebView2.Reload();
+			tab.Page!.Reload();
 			paired.PumpUntil( () => tab.LastLoad.StartsWith( "failed", StringComparison.Ordinal ), "Reloading the host's localhost page fails rather than load this PC's own loopback service.",
 				() => $"load '{tab.LastLoad}', page {tab.PageSource}" );
 			paired.Close();
