@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Loom.app's Info.plist. scripts/publish.ps1 copies it into the bundle and replaces {Version} with the release version.
+     The bundle identifier is Loom's app ID (Program.ApplicationId): macOS shows notifications only for the app whose bundle has it.
+     The loom scheme carries pairing links (loom://pair#…) from a browser to Loom, as the protocol Loom registers on Windows does. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>Loom</string>
+	<key>CFBundleIconFile</key>
+	<string>loom.icns</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.lokn.desktop</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Loom</string>
+	<key>CFBundleDisplayName</key>
+	<string>Loom</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
+	<key>CFBundleShortVersionString</key>
+	<string>{Version}</string>
+	<key>CFBundleVersion</key>
+	<string>{Version}</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Loom pairing link</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>loom</string>
+			</array>
+		</dict>
+	</array>
+	<!-- The Browser panel's pages may ask for these; macOS ends an app that asks without saying why. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Web pages in Loom's browser can ask to use the camera.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Web pages in Loom's browser can ask to use the microphone.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Web pages in Loom's browser can ask for your location.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Web pages in Loom's browser can ask for your location.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Loom asks other apps, such as Terminal or your browser, to open what you or an agent chose.</string>
+</dict>
+</plist>

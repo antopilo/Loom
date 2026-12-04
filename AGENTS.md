@@ -64,8 +64,8 @@ running Lokn has the Release output locked.
 | Task | Command |
 |---|---|
 | Build everything | `pwsh scripts/build.ps1` |
-| Publish a self-contained build for other PCs (`artifacts\publish\win-x64`) | `pwsh scripts/publish.ps1` |
-| Build the Windows installer (`artifacts\installer\Loom-win-Setup.exe`; raise `<Version>` in `Lokn.csproj` and add its `CHANGELOG.md` section first) | `pwsh scripts/installer.ps1` |
+| Publish a self-contained build for other PCs (`artifacts\publish\win-x64`; on a Mac the signed `artifacts/publish/osx-arm64/Loom.app`) | `pwsh scripts/publish.ps1` |
+| Build the Windows installer (`artifacts\installer\Loom-win-Setup.exe`; on a Mac `Loom-osx-Setup.pkg` and `Loom-osx.dmg`; raise `<Version>` in `Lokn.csproj` and add its `CHANGELOG.md` section first) | `pwsh scripts/installer.ps1` |
 | See what a release would publish, without uploading | `pwsh scripts/release.ps1 -DryRun` |
 | Publish the app and new module versions to GitHub (`-ModulesOnly` for modules alone; needs `LOOM_SERVICE_URL`, the account service's address, which is never committed) | `pwsh scripts/release.ps1` |
 | Run the default checks | `pwsh scripts/check.ps1` |

@@ -67,6 +67,9 @@ internal static class Program
 					Installation.RemoveRegistration();
 				} ).Run();
 		}
+		// Velopack runs no installer hooks on macOS: Loom.app is copied into place and updated whole, and a downloaded update applies at start.
+		else if ( OperatingSystem.IsMacOS() && bare is null )
+			VelopackApp.Build().SetArgs( args ).Run();
 		PerfTrace.Mark( "installer-hooks" );
 
 		if ( isHost && OperatingSystem.IsWindows() )

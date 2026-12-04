@@ -1,5 +1,6 @@
 # Builds Loom and runs the headless check suites on every push to main and every pull request.
 # Window suites (-Ui, chat-view, startup …) need a desktop and a Vulkan GPU, which hosted runners lack.
+# On a Mac it builds Loom and Loom.app with no warnings; the check suites still assume Windows in places, so they run on Windows only.
 name: CI
 
 on:
@@ -40,3 +41,21 @@ jobs:
           name: logs
           path: artifacts/logs
           if-no-files-found: ignore
+
+  build-macos:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build
+        shell: pwsh
+        run: ./scripts/build.ps1
+
+      - name: Publish Loom.app
+        shell: pwsh
+        run: ./scripts/publish.ps1

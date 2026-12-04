@@ -338,6 +338,20 @@ package version is `<Version>` in `Lokn.csproj`, and each version can be packed 
 `## <Version>` section of `CHANGELOG.md` is packed as its release notes; without one, packing
 stops. Nothing is signed yet, so SmartScreen warns before the first run.
 
+On a Mac the same scripts build `Loom.app`: `scripts/publish.ps1` publishes for `osx-arm64` into
+`Loom.app/Contents/MacOS` (the executable, the assemblies, the modules and Goo's MoltenVK and SDL
+side by side, as on Windows), adds `assets/macos/Info.plist` with the version and
+`assets/brand/loom.icns` (drawn by `assets/brand/loom-icns.swift` from the mark), and signs the
+bundle with the hardened runtime and `assets/macos/Loom.entitlements`. The bundle ID is the app ID,
+`dev.lokn.desktop`, which macOS notifications need; the bundle claims the `loom` scheme, so a
+followed `loom://pair#…` link reaches the running Loom as Goo's open-URL activation, which
+`AttentionNotifier` opens like the Windows protocol's `--open-link`. `scripts/installer.ps1` then
+lets `vpk` add its updater and sign again, and writes `Loom-osx-Setup.pkg` (installs to
+`/Applications`), `Loom-osx-Portable.zip` and `Loom-osx.dmg`. Velopack runs no hooks on macOS; the
+app is removed by moving it to the Trash. Without a Developer ID (`LOOM_MAC_SIGN_IDENTITY` and the
+other variables `Get-Help scripts/installer.ps1` lists) the signature is ad hoc and nothing is
+notarized, so macOS asks the user to allow Loom once.
+
 ## Updates
 
 An installed Loom updates itself and its modules separately, from one feed. Loom run from a
@@ -346,12 +360,20 @@ build takes no updates.
 ```text
 feed (Update source setting; default: the GitHub repository)
 ├─ releases v0.2.0, v0.3.0 …            app: Velopack packages, read by AppUpdater
-└─ release "modules" (pre-release)      modules: modules.json + Lokn.Modules.<Name>-<version>.dll
+└─ release "modules" (pre-release)      modules: modules.json + Lokn.Modules.<Name>-<version>.dll,
+                                        and for macOS modules-osx.json + Lokn.Modules.<Name>-<version>-osx.dll
 
 %LOCALAPPDATA%\Loom\current\modules\         bundled module DLLs; an app update replaces them
 %LOCALAPPDATA%\Loom\module-updates\          applied module updates
 %LOCALAPPDATA%\Loom\module-updates\staged\   downloaded, waiting for Apply now or the next start
 ```
+
+On macOS Velopack's release channel is `osx` beside Windows' `win` in the same GitHub release, an app update
+replaces `Loom.app` whole, and module updates live beside Velopack's downloads, in
+`~/Library/Caches/velopack/Loom/module-updates`, since writing into the signed bundle would break its signature.
+A Mac reads its own module index, `modules-osx.json`, because a module can build differently per platform.
+Velopack restores no extended attributes, so after an update `codesign --verify` reports the assemblies in
+`Contents/MacOS` unsealed; macOS checks the signature of a downloaded app only, so the updated Loom starts.
 
 `UpdatesModule` (`Shell/Updates/`) checks 30 seconds after startup and then every 6 hours while
 **Check for updates automatically** (`updates.automatic`) is on; **Updates: check for updates**
