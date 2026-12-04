@@ -48,7 +48,7 @@ param(
 	[switch] $NoBuild
 )
 
-. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot/common.ps1"
 
 # The check executable takes one selecting flag per run; 'default' takes none.
 $flags = @{
@@ -97,7 +97,7 @@ if ( $unknown.Count -gt 0 )
 $Configuration = Resolve-Configuration $Configuration
 if ( -not $NoBuild )
 {
-	& "$PSScriptRoot\build.ps1" -Configuration $Configuration
+	& "$PSScriptRoot/build.ps1" -Configuration $Configuration
 	if ( $LASTEXITCODE -ne 0 )
 	{
 		exit $LASTEXITCODE
@@ -115,7 +115,7 @@ foreach ( $name in $suites )
 
 	Write-Host ""
 	Write-Host "== $name"
-	dotnet run --project "$RepoRoot\tests\Lokn.Tests" -c $Configuration --no-build -- @arguments
+	dotnet run --project "$RepoRoot/tests/Lokn.Tests" -c $Configuration --no-build -- @arguments
 	if ( $LASTEXITCODE -ne 0 )
 	{
 		$failed += $name

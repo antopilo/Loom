@@ -8,3 +8,4 @@
 *.ico binary
 *.dll binary
 *.exe binary
+*.icns binary
