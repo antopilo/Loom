@@ -113,7 +113,12 @@ icon is a status item in the menu bar (Goo `TrayIcon` on a hidden window that ru
 the daemon's loop runs on its own thread; the daemon has no Dock icon), with the same menu, tooltip and dot; the log
 records `TRAY status <Goo status>`, `TRAY added` and `TRAY removed`. Its notifications use macOS's notification centre
 and need Loom.app's identity, so a bare daemon or a build run from its folder logs `TRAY notifications are unavailable`.
-Keys and pairing state are written with mode 0600.
+Keys and pairing state are written with mode 0600. Window streams and the `window_*` tools list the window server's application
+windows on the current Space (`CGWindowListCopyWindowInfo`; without Screen Recording macOS hides their titles, so a window is named
+after its app) and the displays, capture them with Core Graphics and send JPEG (Image I/O; no H.264 encoder on macOS, so a viewer
+that asks for H.264 gets JPEG), and send input as Core Graphics events, raising the window through Accessibility. Capture needs
+Screen Recording and input needs Accessibility: without them Loom asks macOS to prompt once and refuses with a message naming the
+setting to allow. Screen resolution switches for a viewer, window icons in the picker and the control bar are Windows-only.
 
 `settings.json` is shared by the desktop and the daemon. `SettingsService` saves by merging:
 under the mutex `Local\Lokn.settings.<hash of the path>` it reads the file, applies only the

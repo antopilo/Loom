@@ -969,12 +969,12 @@ public sealed partial class RemoteModule : ILoknModule
 	/// check's capturer, else null.</summary>
 	private IStreamSource? BuildStreamSource( PanelContext context ) =>
 		context.HostId is { } hostId && !context.Host.IsLocal ? FindLink( hostId )?.Stream
-			: OperatingSystem.IsWindows() || _hooks?.Windows is not null ? new LocalStreamSource( _hooks?.Windows?.CreateCapturer ) : null;
+			: OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || _hooks?.Windows is not null ? new LocalStreamSource( _hooks?.Windows?.CreateCapturer ) : null;
 
 	/// <summary>Creates the <c>window_*</c> agent tools on Windows, or with a check's replacements, and publishes them as <see cref="UpdateWindowTools"/> decides.</summary>
 	private void StartWindowTools( LoknApplication app, string dataFolder )
 	{
-		if ( _hooks?.Windows is null && !OperatingSystem.IsWindows() )
+		if ( _hooks?.Windows is null && !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() )
 			return;
 
 		_windowTools = new AgentWindowTools( app, _hooks?.Windows, Path.Combine( dataFolder, "screenshots" ), ShowAgentWindow, NotifyAgentWindow );
