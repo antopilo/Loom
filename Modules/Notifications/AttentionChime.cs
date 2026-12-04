@@ -1,12 +1,16 @@
 using System.Buffers.Binary;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Lokn.Core;
 
 namespace Lokn.Modules.Notifications;
 
 /// <summary>Plays the soft two-note chime that tells the user a panel is waiting for them.</summary>
 /// <remarks>
 /// The chime is synthesized rather than shipped: two rounded, quickly fading bell tones a fourth apart (E5 then A5),
-/// well below full scale, with no sharp attack. It reads as a gentle "ready" cue that stays pleasant when heard often.
+/// well below full scale, with no sharp attack. It reads as a gentle "ready" cue that stays pleasant when heard often. Windows plays it from memory;
+/// macOS has no such call, so it is written to Lokn's temporary folder once and played by <c>afplay</c>.
 /// </remarks>
 internal static class AttentionChime
 {
@@ -43,14 +47,60 @@ internal static class AttentionChime
 	/// <summary>Holds the WAV image on the pinned heap, because asynchronous playback reads it after the call returns.</summary>
 	private static readonly Lazy<byte[]> _wave = new( BuildWave );
 
+	/// <summary>Guards the macOS player and the written file across chimes that start on worker threads.</summary>
+	private static readonly Lock _gate = new();
+
+	/// <summary>Stores the macOS player of the chime still playing, which the next chime stops; null before the first.</summary>
+	private static Process? _player;
+
+	/// <summary>Reports whether the chime's file was written this run on macOS.</summary>
+	private static bool _isWritten;
+
 	/// <summary>Starts the chime without blocking, replacing one that is still playing.</summary>
 	internal static void Play()
 	{
-		if ( !OperatingSystem.IsWindows() )
-			return;
+		if ( OperatingSystem.IsWindows() )
+		{
+			// Without an audio device winmm returns false; the chime is optional, so silence is the right outcome.
+			_ = PlaySound( Marshal.UnsafeAddrOfPinnedArrayElement( _wave.Value, 0 ), 0, SoundAsync | SoundNoDefault | SoundMemory );
+		}
+		else if ( OperatingSystem.IsMacOS() )
+		{
+			// Writing the file and starting a process stay off the UI thread.
+			_ = Task.Run( PlayFile );
+		}
+	}
 
-		// Without an audio device winmm returns false; the chime is optional, so silence is the right outcome.
-		_ = PlaySound( Marshal.UnsafeAddrOfPinnedArrayElement( _wave.Value, 0 ), 0, SoundAsync | SoundNoDefault | SoundMemory );
+	/// <summary>Plays the chime through <c>afplay</c> on macOS, writing its file first once per run and stopping a chime still playing.</summary>
+	/// <returns>The started player, or null when the file could not be written or the player could not start.</returns>
+	internal static Process? PlayFile()
+	{
+		var path = Path.Combine( LoknPaths.TempRoot, "chime.wav" );
+		lock ( _gate )
+		{
+			try
+			{
+				if ( !_isWritten )
+				{
+					Directory.CreateDirectory( LoknPaths.TempRoot );
+					File.WriteAllBytes( path, _wave.Value );
+					_isWritten = true;
+				}
+
+				// Kill does nothing for a player that already ended.
+				_player?.Kill();
+				_player?.Dispose();
+				_player = null;
+
+				// Without an audio device afplay fails and exits; the chime is optional, so silence is the right outcome.
+				_player = Process.Start( new ProcessStartInfo( "/usr/bin/afplay", [path] ) { UseShellExecute = false } );
+				return _player;
+			}
+			catch ( Exception error ) when ( error is IOException or UnauthorizedAccessException or Win32Exception )
+			{
+				return null;
+			}
+		}
 	}
 
 	/// <summary>Synthesizes the chime as a mono 16-bit PCM WAV image.</summary>

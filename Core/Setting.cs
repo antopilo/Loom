@@ -78,6 +78,14 @@ public abstract class SettingDefinition
 		get; init;
 	}
 
+	/// <summary>Gets a line the settings panel shows under the description while it returns one, such as why the operating system ignores the setting;
+	/// null shows none.</summary>
+	/// <remarks>It runs inside the settings panel's build, so state it reads, such as a <see cref="Goo.State{T}"/>, shows its changes at once.</remarks>
+	public Func<LoknApplication, Goo.Blob?>? Note
+	{
+		get; init;
+	}
+
 	/// <summary>Gets whether the settings editor and Search leave the setting out, because its module's own editor shows it, such as Remote access.</summary>
 	public bool IsHidden
 	{

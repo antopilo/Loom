@@ -148,6 +148,9 @@ internal static class NotificationViewChecks
 		app.BindDispatcher( window.Post );
 		app.Commands.BindDispatcher( operation => window.InvokeAsync( operation ) );
 		window.Open();
+		// On macOS the window opens at half its size, as the shell's does, so the size is set again once it is open.
+		if ( OperatingSystem.IsMacOS() )
+			window.Size = new( 1440, 900 );
 		Pump( window );
 		void Capture( string name )
 		{

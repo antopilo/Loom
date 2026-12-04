@@ -178,6 +178,12 @@ public sealed class LoknApplication
 	/// <summary>Gets the Windows app ID the application runs under, which its Windows notifications use; empty in tests and headless apps.</summary>
 	public string ApplicationId { get; internal set; } = "";
 
+	/// <summary>Gets the operating system's notification service the shell opened before its window, and why it has none; null where the shell opens
+	/// none, such as on Windows, whose notifications the Notifications module shows itself, and in tests and headless apps.</summary>
+	/// <remarks>macOS hands a clicked notification to the delegate this service installs, which must exist before the first window opens, so the shell
+	/// owns it for the whole run and modules only use it.</remarks>
+	public NotificationServiceResult? DesktopNotifications { get; internal set; }
+
 	/// <summary>Gets whether this process is the headless daemon, <c>Loom.exe --host</c>, which runs chats for its clients and shows no window.</summary>
 	public bool IsHost { get; init; }
 
