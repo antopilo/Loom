@@ -60,31 +60,37 @@ internal sealed partial class TerminalContent
 	/// <summary>Accumulates fractional wheel movement from precise touchpads.</summary>
 	private double _wheelSteps;
 
-	/// <summary>Claims every key while the grid is focused, so shells receive keys such as Ctrl+W and Ctrl+K; Ctrl+Shift combinations stay with the application.</summary>
-	public override bool ClaimsKey( Key key, KeyModifiers modifiers ) => _isFocused && !(modifiers.Ctrl && modifiers.Shift) && !modifiers.Super;
+	/// <summary>Claims every key while the grid is focused, so shells receive keys such as Ctrl+W and Ctrl+K; the primary modifier with Shift (Ctrl+Shift,
+	/// on macOS Cmd+Shift) and Super (Windows, Cmd on macOS) stay with the application.</summary>
+	public override bool ClaimsKey( Key key, KeyModifiers modifiers ) => _isFocused && !(modifiers.HasPrimary && modifiers.Shift) && !modifiers.Super;
 
 	/// <summary>Handles clipboard and scrollback keys, then sends the key's terminal sequence when it has one.</summary>
+	/// <remarks>Copy and paste use the primary modifier: Ctrl, or on macOS Cmd, where Ctrl+C and Ctrl+V always reach the program as in Terminal.</remarks>
 	private void UpdateKey( KeyEvent e )
 	{
 		if ( e.IsComposing )
 			return;
 
 		var modifiers = e.Modifiers;
-		var isCtrl = modifiers.Ctrl && !modifiers.Alt && !modifiers.Super;
+		var isPrimary = modifiers.HasPrimary && !modifiers.Alt && !(OperatingSystem.IsMacOS() ? modifiers.Ctrl : modifiers.Super);
 		var isShift = modifiers.Shift && !modifiers.Ctrl && !modifiers.Alt && !modifiers.Super;
-		if ( isCtrl && e.Key == Key.C && (modifiers.Shift || _hasSelection) )
+		if ( isPrimary && e.Key == Key.C && (modifiers.Shift || _hasSelection) )
 		{
 			UpdateCopy();
 			Consume( e );
 			return;
 		}
 
-		if ( (isCtrl && e.Key == Key.V) || (isShift && e.Key == Key.Insert) )
+		if ( (isPrimary && e.Key == Key.V) || (isShift && e.Key == Key.Insert) )
 		{
 			UpdatePaste();
 			Consume( e );
 			return;
 		}
+
+		// Cmd combinations are the application's and the system's on macOS; none of them types into the program.
+		if ( OperatingSystem.IsMacOS() && modifiers.Super )
+			return;
 
 		if ( isShift && e.Key is Key.PageUp or Key.PageDown && !_terminal.IsAlternateScreen )
 		{

@@ -39,6 +39,18 @@ internal static partial class TerminalInput
 	/// <summary>Defines the scan-code to virtual-key mapping type.</summary>
 	private const uint ScanCodeToVirtualKey = 1;
 
+	/// <summary>Defines the macOS framework with the keyboard layout input sources.</summary>
+	private const string CarbonLibrary = "/System/Library/Frameworks/Carbon.framework/Carbon";
+
+	/// <summary>Defines the macOS framework with <c>UCKeyTranslate</c>.</summary>
+	private const string CoreServicesLibrary = "/System/Library/Frameworks/CoreServices.framework/CoreServices";
+
+	/// <summary>Defines the macOS framework with the Core Foundation data and release calls.</summary>
+	private const string CoreFoundationLibrary = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+
+	/// <summary>Stores the macOS input source property naming a layout's key map, <c>kTISPropertyUnicodeKeyLayoutData</c>, once read; zero before.</summary>
+	private static nint _layoutDataKey;
+
 	/// <summary>Maps physical character keys to their PC set-1 scan codes, so the active layout can name the character.</summary>
 	private static readonly Dictionary<Key, uint> ScanCodes = new()
 	{
@@ -64,12 +76,24 @@ internal static partial class TerminalInput
 		[Key.Slash] = '/', [Key.Space] = ' ',
 	};
 
+	/// <summary>Maps physical character keys to their macOS virtual key codes, so the active layout can name the character.</summary>
+	private static readonly Dictionary<Key, ushort> MacKeyCodes = new()
+	{
+		[Key.A] = 0x00, [Key.S] = 0x01, [Key.D] = 0x02, [Key.F] = 0x03, [Key.H] = 0x04, [Key.G] = 0x05, [Key.Z] = 0x06, [Key.X] = 0x07,
+		[Key.C] = 0x08, [Key.V] = 0x09, [Key.World1] = 0x0A, [Key.B] = 0x0B, [Key.Q] = 0x0C, [Key.W] = 0x0D, [Key.E] = 0x0E, [Key.R] = 0x0F,
+		[Key.Y] = 0x10, [Key.T] = 0x11, [Key.Number1] = 0x12, [Key.Number2] = 0x13, [Key.Number3] = 0x14, [Key.Number4] = 0x15, [Key.Number6] = 0x16,
+		[Key.Number5] = 0x17, [Key.Equal] = 0x18, [Key.Number9] = 0x19, [Key.Number7] = 0x1A, [Key.Minus] = 0x1B, [Key.Number8] = 0x1C,
+		[Key.Number0] = 0x1D, [Key.RightBracket] = 0x1E, [Key.O] = 0x1F, [Key.U] = 0x20, [Key.LeftBracket] = 0x21, [Key.I] = 0x22, [Key.P] = 0x23,
+		[Key.L] = 0x25, [Key.J] = 0x26, [Key.Apostrophe] = 0x27, [Key.K] = 0x28, [Key.Semicolon] = 0x29, [Key.BackSlash] = 0x2A, [Key.Comma] = 0x2B,
+		[Key.Slash] = 0x2C, [Key.N] = 0x2D, [Key.M] = 0x2E, [Key.Period] = 0x2F, [Key.Space] = 0x31, [Key.GraveAccent] = 0x32,
+	};
+
 	/// <summary>Encodes a key press, or returns null when the key produces text instead or has no terminal meaning.</summary>
 	/// <param name="key">The physical key.</param>
 	/// <param name="modifiers">The held modifiers.</param>
 	/// <param name="isApplicationCursor">Whether cursor keys use application mode, DECCKM.</param>
 	/// <param name="isNewLineMode">Whether Enter sends CR LF, LNM.</param>
-	/// <param name="translate">Names the character a key types in the active layout, with Shift and with AltGr.</param>
+	/// <param name="translate">Names the character a key types in the active layout, with Shift and with AltGr, or on macOS what Option types as text.</param>
 	internal static string? EncodeKey( Key key, KeyModifiers modifiers, bool isApplicationCursor, bool isNewLineMode, Func<Key, KeyChord, string?> translate )
 	{
 		var parameter = 1 + (modifiers.Shift ? 1 : 0) + (modifiers.Alt ? 2 : 0) + (modifiers.Ctrl ? 4 : 0);
@@ -118,8 +142,11 @@ internal static partial class TerminalInput
 		if ( !modifiers.Ctrl && !modifiers.Alt )
 			return null;
 
-		// AltGr arrives as Ctrl+Alt; when the layout types a character with it, that character comes as text input.
-		if ( modifiers.Ctrl && modifiers.Alt && translate( key, KeyChord.AltGraph ) is { Length: > 0 } )
+		// AltGr arrives as Ctrl+Alt; when the layout types a character with it, that character comes as text input. On macOS, Option alone stands for
+		// AltGr, and it is Meta, as Alt is elsewhere, for every key the layout does not need it for.
+		if ( OperatingSystem.IsMacOS()
+			? !modifiers.Ctrl && translate( key, modifiers.Shift ? KeyChord.ShiftAltGraph : KeyChord.AltGraph ) is { Length: > 0 }
+			: modifiers.Ctrl && modifiers.Alt && translate( key, KeyChord.AltGraph ) is { Length: > 0 } )
 			return null;
 
 		if ( modifiers.Ctrl )
@@ -134,8 +161,11 @@ internal static partial class TerminalInput
 	/// <summary>Translates modified character keys. Goo supplies committed text separately.</summary>
 	internal static unsafe string? TranslateKey( Key key, KeyChord chord )
 	{
+		if ( OperatingSystem.IsMacOS() )
+			return TranslateMacKey( key, chord );
+
 		if ( !OperatingSystem.IsWindows() )
-			return chord == KeyChord.AltGraph ? null : TranslateUsKey( key, chord );
+			return chord is KeyChord.AltGraph or KeyChord.ShiftAltGraph ? null : TranslateUsKey( key, chord );
 
 		if ( !ScanCodes.TryGetValue( key, out var scanCode ) )
 			return null;
@@ -149,9 +179,9 @@ internal static partial class TerminalInput
 
 		var state = stackalloc byte[256];
 		new Span<byte>( state, 256 ).Clear();
-		if ( chord == KeyChord.Shift )
+		if ( chord is KeyChord.Shift or KeyChord.ShiftAltGraph )
 			state[ShiftKey] = KeyDown;
-		if ( chord == KeyChord.AltGraph )
+		if ( chord is KeyChord.AltGraph or KeyChord.ShiftAltGraph )
 		{
 			state[ControlKey] = KeyDown;
 			state[MenuKey] = KeyDown;
@@ -164,10 +194,71 @@ internal static partial class TerminalInput
 			return new string( buffer, 0, count );
 
 		// A dead key types nothing by itself; with no layout mapping, fall back to the US character.
-		if ( count < 0 || chord == KeyChord.AltGraph )
+		if ( count < 0 || chord is KeyChord.AltGraph or KeyChord.ShiftAltGraph )
 			return null;
 
 		return TranslateUsKey( key, chord );
+	}
+
+	/// <summary>Translates a character key through the active macOS layout, as Terminal does. Ctrl takes the key's Latin letter, which layouts of other
+	/// scripts give with Command. With Option (the AltGr chords) it names only what Option types as text, an ASCII character such as @ on many European
+	/// layouts or an accent the key starts, so Option is Meta for every other key.</summary>
+	private static unsafe string? TranslateMacKey( Key key, KeyChord chord )
+	{
+		if ( !MacKeyCodes.TryGetValue( key, out var code ) )
+			return null;
+
+		if ( _layoutDataKey == 0 )
+			_layoutDataKey = Marshal.ReadIntPtr( NativeLibrary.GetExport( NativeLibrary.Load( CarbonLibrary ), "kTISPropertyUnicodeKeyLayoutData" ) );
+
+		var source = TISCopyCurrentKeyboardLayoutInputSource();
+		try
+		{
+			var data = source == 0 ? 0 : TISGetInputSourceProperty( source, _layoutDataKey );
+			if ( data == 0 )
+				return chord is KeyChord.AltGraph or KeyChord.ShiftAltGraph ? null : TranslateUsKey( key, chord );
+
+			var layout = CFDataGetBytePtr( data );
+			const uint Command = 0x01, Shift = 0x02, Option = 0x08;
+			switch ( chord )
+			{
+				case KeyChord.Plain or KeyChord.Shift:
+					return TranslateMacKey( layout, code, chord == KeyChord.Shift ? Shift : 0, out _ ) ?? TranslateUsKey( key, chord );
+				case KeyChord.Control:
+					var plain = TranslateMacKey( layout, code, 0, out _ );
+					if ( IsAscii( plain ) )
+						return plain;
+
+					var command = TranslateMacKey( layout, code, Command, out _ );
+					return IsAscii( command ) ? command : TranslateUsKey( key, chord );
+				default:
+					var typed = TranslateMacKey( layout, code, Option | (chord == KeyChord.ShiftAltGraph ? Shift : 0), out var isDead );
+					return isDead || IsAscii( typed ) ? typed : null;
+			}
+		}
+		finally
+		{
+			if ( source != 0 )
+				CFRelease( source );
+		}
+
+		static bool IsAscii( string? text ) => text is [>= ' ' and < '\x7f'];
+	}
+
+	/// <summary>Names what a macOS virtual key types with the given Carbon modifier bits, a dead key's accent included, and whether it is a dead key.</summary>
+	private static unsafe string? TranslateMacKey( nint layout, ushort code, uint modifiers, out bool isDead )
+	{
+		const ushort KeyActionDown = 0;
+		const uint NoDeadKeys = 1, BufferSize = 8;
+		var buffer = stackalloc char[(int)BufferSize];
+		var keyboard = LMGetKbdType();
+		uint deadKeyState = 0;
+		nuint length;
+		isDead = UCKeyTranslate( layout, code, KeyActionDown, modifiers, keyboard, 0, &deadKeyState, BufferSize, &length, buffer ) == 0 && length == 0 && deadKeyState != 0;
+		deadKeyState = 0;
+		return UCKeyTranslate( layout, code, KeyActionDown, modifiers, keyboard, NoDeadKeys, &deadKeyState, BufferSize, &length, buffer ) == 0 && length > 0
+			? new string( buffer, 0, (int)length )
+			: null;
 	}
 
 	/// <summary>Looks up a physical key on a US layout when layout translation is unavailable.</summary>
@@ -253,6 +344,31 @@ internal static partial class TerminalInput
 	/// <summary>Translates a key and keyboard state to characters in a layout.</summary>
 	[LibraryImport( "user32.dll" )]
 	private static unsafe partial int ToUnicodeEx( uint virtualKey, uint scanCode, byte* keyState, char* buffer, int bufferSize, uint flags, nint layout );
+
+	/// <summary>Gets the current macOS keyboard layout input source, which the caller releases.</summary>
+	[LibraryImport( CarbonLibrary )]
+	private static partial nint TISCopyCurrentKeyboardLayoutInputSource();
+
+	/// <summary>Reads a property of a macOS input source, owned by the source.</summary>
+	[LibraryImport( CarbonLibrary )]
+	private static partial nint TISGetInputSourceProperty( nint source, nint key );
+
+	/// <summary>Gets the macOS hardware keyboard type a layout translation needs.</summary>
+	[LibraryImport( CarbonLibrary )]
+	private static partial byte LMGetKbdType();
+
+	/// <summary>Translates a macOS virtual key with modifiers to characters in a layout.</summary>
+	[LibraryImport( CoreServicesLibrary )]
+	private static unsafe partial int UCKeyTranslate( nint layout, ushort keyCode, ushort keyAction, uint modifiers, uint keyboardType, uint options,
+		uint* deadKeyState, nuint maxLength, nuint* length, char* text );
+
+	/// <summary>Gets the bytes of a Core Foundation data object.</summary>
+	[LibraryImport( CoreFoundationLibrary )]
+	private static partial nint CFDataGetBytePtr( nint data );
+
+	/// <summary>Releases a Core Foundation object.</summary>
+	[LibraryImport( CoreFoundationLibrary )]
+	private static partial void CFRelease( nint value );
 }
 
 /// <summary>Selects which modifiers a layout translation applies.</summary>
@@ -264,9 +380,12 @@ internal enum KeyChord
 	/// <summary>Shift.</summary>
 	Shift,
 
-	/// <summary>AltGr, which Windows reports as Ctrl and Alt together.</summary>
+	/// <summary>AltGr, which Windows reports as Ctrl and Alt together; Option on macOS.</summary>
 	AltGraph,
 
 	/// <summary>Ctrl: the layout's letter for the key, falling back to its unshifted character.</summary>
 	Control,
+
+	/// <summary>AltGr with Shift; Option with Shift on macOS.</summary>
+	ShiftAltGraph,
 }
