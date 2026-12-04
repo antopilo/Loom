@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
 using System.Text;
 using Goo;
@@ -8,8 +9,27 @@ namespace Lokn.Core;
 /// <summary>Registers an installed font family the user picks by name, in every weight and slant it has, under a Loom alias.</summary>
 public static partial class SystemFonts
 {
-	/// <summary>Defines the weights and slants asked of fontconfig off Windows.</summary>
+	/// <summary>Defines the weights and slants asked of fontconfig on Linux.</summary>
 	private static readonly (int Weight, bool Italic)[] Styles = [(400, false), (600, false), (700, false), (400, true), (700, true)];
+
+	/// <summary>Names the macOS folder of the system's own fonts.</summary>
+	private const string MacSystemFonts = "/System/Library/Fonts";
+
+	/// <summary>Names the macOS folder of fonts installed for every user.</summary>
+	private const string MacLocalFonts = "/Library/Fonts";
+
+	/// <summary>Gets the macOS folder of fonts installed for the current user.</summary>
+	private static string MacUserFonts => Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.UserProfile ), "Library", "Fonts" );
+
+	/// <summary>Gets the folders searched for a picked family on Windows and macOS, or null on Linux, where fontconfig finds it.</summary>
+	private static string[]? ScannedFolders => OperatingSystem.IsWindows()
+		? [
+			Environment.GetFolderPath( Environment.SpecialFolder.Fonts ),
+			Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.LocalApplicationData ), "Microsoft", "Windows", "Fonts" ),
+		]
+		: OperatingSystem.IsMacOS()
+			? [MacSystemFonts, Path.Combine( MacSystemFonts, "Supplemental" ), MacLocalFonts, MacUserFonts]
+			: null;
 
 	/// <summary>Holds each registered family by the name it was picked by, so a family is found and registered once.</summary>
 	private static readonly Dictionary<string, string?> Picked = new( StringComparer.OrdinalIgnoreCase );
@@ -47,9 +67,9 @@ public static partial class SystemFonts
 			var count = 0;
 			try
 			{
-				if ( OperatingSystem.IsWindows() )
+				if ( ScannedFolders is { } folders )
 				{
-					foreach ( var (path, index, weight, italic, isVariable, advance) in FindWindowsFaces( family ) )
+					foreach ( var (path, index, weight, italic, isVariable, advance) in FindFaces( family, folders ) )
 					{
 						if ( !italic && advance > 0 && (weight == 400 || !Advances.ContainsKey( alias )) )
 							Advances[alias] = advance;
@@ -85,14 +105,9 @@ public static partial class SystemFonts
 		}
 	}
 
-	/// <summary>Finds the faces of a family in the Windows font folders: each file's path, face index, weight and slant.</summary>
-	private static IEnumerable<(string Path, uint Index, int Weight, bool Italic, bool IsVariable, double Advance)> FindWindowsFaces( string family )
+	/// <summary>Finds the faces of a family in font folders: each file's path, face index, weight and slant.</summary>
+	private static IEnumerable<(string Path, uint Index, int Weight, bool Italic, bool IsVariable, double Advance)> FindFaces( string family, string[] folders )
 	{
-		string[] folders =
-		[
-			Environment.GetFolderPath( Environment.SpecialFolder.Fonts ),
-			Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.LocalApplicationData ), "Microsoft", "Windows", "Fonts" ),
-		];
 		foreach ( var folder in folders.Where( Directory.Exists ) )
 		{
 			foreach ( var path in Directory.EnumerateFiles( folder ) )
@@ -112,22 +127,55 @@ public static partial class SystemFonts
 	}
 
 	/// <summary>Reads each face of a font file: its family names, weight and slant; nothing when the file cannot be read.</summary>
-	private static List<(uint Index, string[] Families, int Weight, bool Italic, bool IsVariable, double Advance)> ReadFaces( string path )
+	private static unsafe List<(uint Index, string[] Families, int Weight, bool Italic, bool IsVariable, double Advance)> ReadFaces( string path )
 	{
 		var faces = new List<(uint, string[], int, bool, bool, double)>();
-		byte[] data;
+		MemoryMappedFile map;
+		long length;
 		try
 		{
-			data = File.ReadAllBytes( path );
+			// Mapped, so only the tables read are loaded: a folder scan reads a few pages of each file, not the whole of a 200 MB emoji font.
+			using var stream = new FileStream( path, FileMode.Open, FileAccess.Read, FileShare.Read );
+			length = stream.Length;
+			if ( length is < 12 or > int.MaxValue )
+				return faces;
+			map = MemoryMappedFile.CreateFromFile( stream, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: false );
 		}
 		catch ( Exception error ) when ( error is IOException or UnauthorizedAccessException )
 		{
 			return faces;
 		}
 
-		uint[] offsets = data.Length >= 12 && data.AsSpan( 0, 4 ).SequenceEqual( "ttcf"u8 )
-			? [.. Enumerable.Range( 0, (int)BinaryPrimitives.ReadUInt32BigEndian( data.AsSpan( 8 ) ) ).Select( i => BinaryPrimitives.ReadUInt32BigEndian( data.AsSpan( 12 + 4 * i ) ) )]
-			: [0];
+		using var _ = map;
+		using var view = map.CreateViewAccessor( 0, length, MemoryMappedFileAccess.Read );
+		byte* pointer = null;
+		view.SafeMemoryMappedViewHandle.AcquirePointer( ref pointer );
+		try
+		{
+			var data = new ReadOnlySpan<byte>( pointer + view.PointerOffset, (int)length );
+			uint[] offsets = [0];
+			if ( data[..4].SequenceEqual( "ttcf"u8 ) )
+			{
+				offsets = new uint[Math.Min( BinaryPrimitives.ReadUInt32BigEndian( data[8..] ), (uint)(data.Length - 12) / 4 )];
+				for ( var index = 0; index < offsets.Length; index++ )
+					offsets[index] = BinaryPrimitives.ReadUInt32BigEndian( data[(12 + 4 * index)..] );
+			}
+			ReadFaces( data, offsets, faces );
+		}
+		catch ( ArgumentOutOfRangeException )
+		{
+			// A truncated collection header is skipped.
+		}
+		finally
+		{
+			view.SafeMemoryMappedViewHandle.ReleasePointer();
+		}
+		return faces;
+	}
+
+	/// <summary>Reads the faces at each offset of a font file into a list, skipping those that cannot be read.</summary>
+	private static void ReadFaces( ReadOnlySpan<byte> data, uint[] offsets, List<(uint, string[], int, bool, bool, double)> faces )
+	{
 		for ( var index = 0; index < offsets.Length; index++ )
 		{
 			try
@@ -140,13 +188,11 @@ public static partial class SystemFonts
 				// A truncated or unusual file is skipped.
 			}
 		}
-		return faces;
 	}
 
 	/// <summary>Reads one face's family names from its name table, and its weight and slant from its OS/2 table.</summary>
-	private static (string[] Families, int Weight, bool Italic, bool IsVariable, double Advance)? ReadFace( byte[] data, int offset )
+	private static (string[] Families, int Weight, bool Italic, bool IsVariable, double Advance)? ReadFace( ReadOnlySpan<byte> span, int offset )
 	{
-		var span = data.AsSpan();
 		var tables = BinaryPrimitives.ReadUInt16BigEndian( span[(offset + 4)..] );
 		int name = -1, os2 = -1, head = -1;
 		var isVariable = false;

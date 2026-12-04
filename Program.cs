@@ -122,7 +122,8 @@ internal static class Program
 			Background = Theme.Current.Canvas,
 			Foreground = Theme.Current.Text,
 			Size = new LayoutSize( InitialWidth, InitialHeight ),
-			MinSize = MinimumSize,
+			// On macOS setting a minimum size also shrinks the window to it, so the minimum is set once the window is open and the size again after it.
+			MinSize = OperatingSystem.IsMacOS() ? default : MinimumSize,
 			// Chat composers accept files dragged in from Explorer.
 			NativeFileDropEnabled = true,
 			Root = new ShellView( app ),
@@ -164,6 +165,14 @@ internal static class Program
 			File.WriteAllText( opaqueMarker, error.Message );
 			LogFile.Append( Path.Combine( LoknPaths.TempRoot, "graphics.log" ), $"OPAQUE {error.Message}" );
 			return true;
+		}
+		if ( OperatingSystem.IsMacOS() )
+		{
+			// The window opened centered at the minimum size, so it moves by half of what it grows to stay centered.
+			window.MinSize = MinimumSize;
+			window.Size = new LayoutSize( InitialWidth, InitialHeight );
+			window.X = Math.Max( 0, window.X - (InitialWidth - (int)MinimumSize.Width) / 2 );
+			window.Y = Math.Max( 0, window.Y - (InitialHeight - (int)MinimumSize.Height) / 2 );
 		}
 		PerfTrace.Mark( "open" );
 		// The theme is part of the shell; it loads first so every module's views draw with it.
