@@ -648,12 +648,13 @@ internal sealed partial class TerminalEmulator
 			case 7:
 				if ( Uri.TryCreate( argument, UriKind.Absolute, out var uri ) && uri.IsFile )
 				{
-					// file://host/C:/dir names a local path; the host is the shell's machine, not a share.
+					// file://host/C:/dir names a local path; the host is the shell's machine, not a share. A drive path is a Windows host's, whichever
+					// system shows the terminal.
 					var path = Uri.UnescapeDataString( uri.AbsolutePath );
 					if ( path is ['/', _, ':', ..] )
 						path = path[1..];
 
-					WorkingDirectory = path is [_, ':', ..] ? Path.GetFullPath( path ) : path;
+					WorkingDirectory = path is not [_, ':', ..] ? path : OperatingSystem.IsWindows() ? Path.GetFullPath( path ) : path.Replace( '/', '\\' );
 				}
 				break;
 			case 9 when argument.StartsWith( "9;", StringComparison.Ordinal ):

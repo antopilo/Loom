@@ -24,7 +24,10 @@ internal static class TerminalChecks
 		CheckModule();
 		CheckPromptMarks();
 		CheckAgentReuse();
-		await CheckPseudoConsoleAsync();
+		if ( OperatingSystem.IsWindows() )
+			await CheckPseudoConsoleAsync();
+		else
+			await CheckUnixPseudoterminalAsync();
 		await CheckSnippetPromptsAsync();
 		await CheckPairedHostPanelsAsync();
 		Console.WriteLine( "PASS terminal emulation, input encoding, registration, a real pseudoconsole shell round trip, snippet prompt marks, reuse of an agent's free terminal, and Terminal and Files panels on a paired host working through that host." );
@@ -156,7 +159,25 @@ internal static class TerminalChecks
 		CoreChecks.Check( Encode( Key.C, ctrl ) == "\x03" && Encode( Key.LeftBracket, ctrl ) == "\x1b" && Encode( Key.Space, ctrl ) == "\0" && Encode( Key.X, alt ) == "\x1bx", "Ctrl makes control characters and Alt prefixes ESC." );
 		CoreChecks.Check( Encode( Key.Tab, shift ) == "\x1b[Z" && Encode( Key.Backspace, KeyModifiers.None ) == "\x7f" && Encode( Key.Backspace, ctrl ) == "\b" && Encode( Key.Enter, KeyModifiers.None ) == "\r", "Tab, Backspace and Enter send their terminal bytes." );
 		CoreChecks.Check( Encode( Key.A, KeyModifiers.None ) is null && Encode( Key.A, shift ) is null, "Typing keys arrive as text input instead." );
-		CoreChecks.Check( TerminalInput.EncodeKey( Key.Q, new KeyModifiers { Ctrl = true, Alt = true }, false, false, ( key, chord ) => chord == KeyChord.AltGraph ? "@" : Translate( key, chord ) ) is null, "AltGr characters are left to text input." );
+		if ( OperatingSystem.IsMacOS() )
+		{
+			// Option stands for AltGr: what the layout types with it comes as text input, and it is Meta for every other key, with Ctrl too.
+			static string? Option( Key key, KeyChord chord ) => chord switch
+			{
+				KeyChord.AltGraph => key == Key.L ? "@" : null,
+				KeyChord.ShiftAltGraph => key == Key.Number7 ? "\\" : null,
+				_ => Translate( key, chord ),
+			};
+			var option = new KeyModifiers { Alt = true };
+			CoreChecks.Check( TerminalInput.EncodeKey( Key.L, option, false, false, Option ) is null && TerminalInput.EncodeKey( Key.Number7, new KeyModifiers { Alt = true, Shift = true }, false, false, Option ) is null,
+				"Characters the layout types with Option, with or without Shift, are left to text input." );
+			CoreChecks.Check( TerminalInput.EncodeKey( Key.B, option, false, false, Option ) == "\u001bb" && TerminalInput.EncodeKey( Key.L, new KeyModifiers { Ctrl = true, Alt = true }, false, false, Option ) == "\x1b\x0c",
+				"Option is Meta for keys the layout does not need it for, and with Ctrl." );
+			CoreChecks.Check( TerminalInput.TranslateKey( Key.Space, KeyChord.Plain ) == " " && Enumerable.Range( (int)Key.A, 26 ).All( key => TerminalInput.TranslateKey( (Key)key, KeyChord.Control ) is [>= 'a' and <= 'z'] ),
+				"The active macOS layout names the space and gives every letter key a Latin letter for Ctrl." );
+		}
+		else
+			CoreChecks.Check( TerminalInput.EncodeKey( Key.Q, new KeyModifiers { Ctrl = true, Alt = true }, false, false, ( key, chord ) => chord == KeyChord.AltGraph ? "@" : Translate( key, chord ) ) is null, "AltGr characters are left to text input." );
 
 		CoreChecks.Check( TerminalInput.EncodePaste( "a\r\nb\nc", isBracketed: false ) == "a\rb\rc" && TerminalInput.EncodePaste( "x\x1b[201~y", isBracketed: true ) == "\x1b[200~xy\x1b[201~", "Paste normalizes line breaks and cannot end its bracket early." );
 		CoreChecks.Check( TerminalInput.EncodePointer( 0, KeyModifiers.None, 4, 2, isRelease: false, isSgr: true ) == "\x1b[<0;5;3M" && TerminalInput.EncodePointer( 0, ctrl, 4, 2, isRelease: true, isSgr: true ) == "\x1b[<16;5;3m", "SGR pointer reports carry the button, modifiers and release." );
@@ -170,7 +191,15 @@ internal static class TerminalChecks
 		CoreChecks.Check( app.Load( new TerminalModule() ), "The terminal module loads." );
 		var commands = app.Commands.Items.Select( command => command.Id ).ToHashSet();
 		CoreChecks.Check( commands.Contains( "terminal.open.shell" ) && app.Panels.Types.Any( type => type.Id == "terminal.shell" ), "The terminal panel and its open command are registered." );
-		CoreChecks.Check( ShellProfile.Detect().Any( profile => profile.Name == "Command Prompt" ) && commands.Contains( "terminal.new-command-prompt" ), "Installed shells get their own command." );
+		if ( OperatingSystem.IsWindows() )
+			CoreChecks.Check( ShellProfile.Detect().Any( profile => profile.Name == "Command Prompt" ) && commands.Contains( "terminal.new-command-prompt" ), "Installed shells get their own command." );
+		else
+		{
+			var shell = Path.GetFileName( Environment.GetEnvironmentVariable( "SHELL" ) is { Length: > 0 } variable ? variable : OperatingSystem.IsMacOS() ? "/bin/zsh" : "/bin/sh" );
+			var login = ShellProfile.Detect()[0];
+			CoreChecks.Check( login.Name == shell && commands.Contains( $"terminal.new-{shell}" ) && ShellProfile.Resolve( "" ) == login, "The login shell comes first, is the default and gets its own command." );
+			CoreChecks.Check( login.CommandLine.EndsWith( " -l", StringComparison.Ordinal ) == OperatingSystem.IsMacOS(), "On macOS the login shell starts as a login shell, as Terminal starts it." );
+		}
 		CoreChecks.Check( ShellProfile.Resolve( " nu -l " ) == new ShellProfile( "nu -l", "nu -l" ), "A configured command line is run as given." );
 
 		var (file, arguments) = new ShellProfile( "Test", "\"C:\\Program Files\\x\\sh.exe\" -c \"a \\\"b\\\" c\" d\\e \"\" \"f\"\"g\" h\\\\\"i j\"" ).Split();
@@ -208,7 +237,7 @@ internal static class TerminalChecks
 			var user = app.Panels.Open( "terminal.shell", input: new ShellProfile( "Test", "cmd.exe /d" ) );
 			string Open( Guid caller, string? command )
 			{
-				var arguments = JsonSerializer.SerializeToElement( command is null ? new Dictionary<string, string>() : new() { ["command"] = command, ["shell"] = "cmd" } );
+				var arguments = JsonSerializer.SerializeToElement( command is null ? new Dictionary<string, string>() : new() { ["command"] = command, ["shell"] = OperatingSystem.IsWindows() ? "cmd" : "bash" } );
 				var result = app.Tools.InvokeAsync( "terminal_open", arguments, caller, CancellationToken.None ).GetAwaiter().GetResult();
 				CoreChecks.Check( !result.IsError, $"terminal_open runs: {result.Text}" );
 				return result.Text;
@@ -280,9 +309,12 @@ internal static class TerminalChecks
 			await StartShellAsync( new ShellProfile( "Test", "cmd.exe /d" ), "pty cmd.exe in (host default)",
 				"The shell's pseudoterminal opens on the panel's host, with the program and its arguments, in the host's own default folder rather than This PC's working folder." );
 			await StartShellAsync( null, "pty powershell.exe in (host default)", "A paired host's terminal with the shell setting blank runs Windows PowerShell by name, not a shell This PC found." );
-			var detected = ShellProfile.Detect().First( profile => profile.Name == "Command Prompt" );
-			await StartShellAsync( detected, "pty cmd.exe in (host default)", "A shell detected on This PC opens on a paired host by its program's name." );
-			CoreChecks.Check( disk.Count( "pty cmd.exe in" ) == 2 && !disk.Any( call => call.StartsWith( "pty ", StringComparison.Ordinal ) && call.Contains( ":\\", StringComparison.Ordinal ) ),
+			// This PC's paths are drive paths on Windows and rooted paths elsewhere; the login shell comes first on Unix.
+			var detected = OperatingSystem.IsWindows() ? ShellProfile.Detect().First( profile => profile.Name == "Command Prompt" ) : ShellProfile.Detect()[0];
+			var program = OperatingSystem.IsWindows() ? "cmd.exe" : detected.Name;
+			var localPath = OperatingSystem.IsWindows() ? ":\\" : "/";
+			await StartShellAsync( detected, $"pty {program} in (host default)", "A shell detected on This PC opens on a paired host by its program's name." );
+			CoreChecks.Check( disk.Count( $"pty {program} in" ) == (OperatingSystem.IsWindows() ? 2 : 1) && !disk.Any( call => call.StartsWith( "pty ", StringComparison.Ordinal ) && call.Contains( localPath, StringComparison.Ordinal ) ),
 				$"No path of This PC's, its shells' or its folders, reaches the paired host's terminals ({string.Join( " | ", disk.Calls )})." );
 
 			var treeId = app.Panels.Open( "files.tree", hostId: host.Id );
@@ -523,11 +555,94 @@ internal static class TerminalChecks
 		}
 	}
 
-	/// <summary>Runs Command Prompt and PowerShell snippets in real pseudoconsoles: each shell marks its prompt after the snippet's output, and the emulator
-	/// reports it.</summary>
+	/// <summary>Runs Unix pseudoterminal shells: the POSIX shell has the terminal as its controlling terminal at the size it was opened with and resized to,
+	/// Ctrl+C interrupts its foreground program, commands echo through the emulator and the exit code arrives after the output; a missing shell fails to
+	/// start, and a command line reaches <c>/bin/sh</c> as written.</summary>
+	[System.Runtime.Versioning.UnsupportedOSPlatform( "windows" )]
+	private static async Task CheckUnixPseudoterminalAsync()
+	{
+		var terminal = new TerminalEmulator( 100, 30, 1000 );
+		var output = new System.Text.StringBuilder();
+		var exited = new TaskCompletionSource<int>( TaskCreationOptions.RunContinuationsAsynchronously );
+		using ( var session = LocalWorkspaceHost.Shared.OpenPty( "/bin/sh", [], Path.GetTempPath(), terminal.Columns, terminal.Rows, null, text =>
+		{
+			lock ( output )
+				output.Append( text );
+		}, exited.SetResult ) )
+		{
+			session.Write( "tty; stty size; echo lokn-$((1+2))-check\r" );
+			await WaitForAsync( () => ReadOutput( output ).Contains( "lokn-3-check" ), "The shell's output arrives through the pseudoterminal." );
+			var text = ReadOutput( output );
+			CoreChecks.Check( text.Contains( "/dev/" ) && !text.Contains( "not a tty" ) && text.Contains( "30 100" ), $"The shell's terminal is a terminal of the size it opened with: {text}" );
+
+			session.Resize( 90, 25 );
+			session.Write( "stty size; echo lokn-$((2+2))-resized\r" );
+			await WaitForAsync( () => ReadOutput( output ).Contains( "lokn-4-resized" ), "The shell reads the new size." );
+			CoreChecks.Check( ReadOutput( output ).Contains( "25 90" ), "Resizing changes the terminal's size." );
+
+			// The shell leads its own session with this terminal as its controlling terminal, so Ctrl+C interrupts the foreground program; the driver
+			// echoes ^C as it drops pending input, so the next command is typed after that.
+			session.Write( "sleep 100\r" );
+			await Task.Delay( 500 );
+			session.Write( "\x03" );
+			await WaitForAsync( () => ReadOutput( output ).Contains( "^C" ), "The terminal driver handles Ctrl+C." );
+			session.Write( "echo lokn-$((3+3))-interrupted\r" );
+			await WaitForAsync( () => ReadOutput( output ).Contains( "lokn-6-interrupted" ), "Ctrl+C interrupts the foreground program." );
+
+			session.Write( "exit 7\r" );
+			CoreChecks.Check( await exited.Task.WaitAsync( TimeSpan.FromSeconds( ShellTimeoutSeconds ) ) == 7, "The shell's exit code is reported after its output." );
+		}
+
+		terminal.Resize( 90, 25 );
+		terminal.Feed( ReadOutput( output ) );
+		var screen = string.Join( "\n", Enumerable.Range( 0, terminal.Rows ).Select( row => Text( terminal, row ) ) );
+		CoreChecks.Check( screen.Contains( "echo lokn-$((3+3))-interrupted" ) && screen.Contains( "lokn-6-interrupted" ), "The emulator shows the typed command and its result." );
+
+		var failed = false;
+		try
+		{
+			LocalWorkspaceHost.Shared.OpenPty( "lokn-no-such-shell", [], null, 80, 24, null, _ => { }, _ => { } ).Dispose();
+		}
+		catch ( System.ComponentModel.Win32Exception )
+		{
+			failed = true;
+		}
+		CoreChecks.Check( failed, "A missing shell fails to start with a system error." );
+
+		var folder = Path.Combine( Path.GetTempPath(), "lokn raw " + Guid.NewGuid().ToString( "N" ) );
+		Directory.CreateDirectory( folder );
+		try
+		{
+			var script = Path.Combine( folder, "say.sh" );
+			File.WriteAllText( script, "#!/bin/sh\necho lokn-raw-$1-check\nexit 3\n" );
+			File.SetUnixFileMode( script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute );
+			var raw = new System.Text.StringBuilder();
+			var rawExit = new TaskCompletionSource<int>( TaskCreationOptions.RunContinuationsAsynchronously );
+			using ( LocalWorkspaceHost.Shared.OpenPty( $"'{script}' kept", folder, 80, 24, null, text =>
+			{
+				lock ( raw )
+					raw.Append( text );
+			}, rawExit.SetResult ) )
+			{
+				var code = await rawExit.Task.WaitAsync( TimeSpan.FromSeconds( ShellTimeoutSeconds ) );
+				CoreChecks.Check( code == 3 && ReadOutput( raw ).Contains( "lokn-raw-kept-check" ),
+					"A shell command line reaches /bin/sh as written, so a quoted script path with spaces runs, and a program that ends at once still delivers its output before its exit code." );
+			}
+		}
+		finally
+		{
+			Directory.Delete( folder, recursive: true );
+		}
+	}
+
+	/// <summary>Runs Command Prompt and PowerShell snippets, or elsewhere a Bash snippet, in real pseudoconsoles: each shell marks its prompt after the
+	/// snippet's output, and the emulator reports it.</summary>
 	private static async Task CheckSnippetPromptsAsync()
 	{
-		foreach ( var (language, code, result) in new[] { ("cmd", "echo lokn-%COMSPEC:~-7%-snippet", "lokn-cmd.exe-snippet"), ("powershell", "Write-Output ('lokn-' + 'ps-snippet')", "lokn-ps-snippet") } )
+		var snippets = OperatingSystem.IsWindows()
+			? new[] { ("cmd", "echo lokn-%COMSPEC:~-7%-snippet", "lokn-cmd.exe-snippet"), ("powershell", "Write-Output ('lokn-' + 'ps-snippet')", "lokn-ps-snippet") }
+			: [("bash", "$ echo lokn-$((2+3))-snippet", "lokn-5-snippet")];
+		foreach ( var (language, code, result) in snippets )
 		{
 			var profile = ShellSnippet.Build( code, language ) ?? throw new InvalidOperationException( $"No shell runs {language}." );
 			var output = new System.Text.StringBuilder();

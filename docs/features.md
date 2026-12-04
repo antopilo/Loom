@@ -361,6 +361,14 @@ exit leaves the output and Enter restarts it. Terminals reopen after a restart i
 the directory the shell last reported (OSC 7 or OSC 9;9). ANSI colors are the
 `Ansi*` tokens in `theme.json`.
 
+On macOS the shell runs in a pseudoterminal. Blank, the **Terminal shell** setting starts
+your login shell (`$SHELL`, usually zsh) as a login shell, as Terminal does, so your
+profile sets PATH; **Terminal: new zsh**, **bash** and others appear for the shells
+installed. Cmd+C copies a selection, Cmd+V pastes, and Cmd shortcuts stay with Loom;
+Ctrl+C always interrupts and Ctrl+V reaches the program. Option is Meta, so Option+B and
+Option+F move by words, except for keys your keyboard layout needs Option for, such as
+@ or [ on many European layouts and accents such as Option+E, which type as usual.
+
 ## Conversations and accounts
 
 The Conversations panel groups tasks under projects, with a working directory for

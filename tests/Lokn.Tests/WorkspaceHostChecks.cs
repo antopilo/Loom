@@ -102,16 +102,22 @@ internal static class WorkspaceHostChecks
 		CoreChecks.Check( missing, "Watching a missing folder fails with DirectoryNotFoundException." );
 	}
 
-	/// <summary>Verifies arguments, standard input, environment, exit codes, a missing program and cancellation.</summary>
+	/// <summary>Verifies arguments, standard input, environment, exit codes, a missing program and cancellation, with the Command Prompt on Windows and
+	/// the POSIX shell elsewhere.</summary>
 	private static async Task CheckProcessesAsync( string folder )
 	{
 		var host = LocalWorkspaceHost.Shared;
+		var isWindows = OperatingSystem.IsWindows();
 		using var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( TimeoutSeconds ) );
-		var echo = await host.RunAsync( "cmd.exe", ["/d", "/c", "echo %LOKN_CHECK% & cd & exit 3"], folder, null, new Dictionary<string, string> { ["LOKN_CHECK"] = "lokn-env" }, timeout.Token );
+		var variables = new Dictionary<string, string> { ["LOKN_CHECK"] = "lokn-env" };
+		var echo = isWindows
+			? await host.RunAsync( "cmd.exe", ["/d", "/c", "echo %LOKN_CHECK% & cd & exit 3"], folder, null, variables, timeout.Token )
+			: await host.RunAsync( "/bin/sh", ["-c", "echo $LOKN_CHECK; pwd; exit 3"], folder, null, variables, timeout.Token );
+		// macOS reports the temporary folder under /private, which contains the path as given.
 		CoreChecks.Check( echo.Code == 3 && echo.Output.Contains( "lokn-env" ) && echo.Output.Contains( folder, StringComparison.OrdinalIgnoreCase ), "A process gets its arguments, folder and variables, and reports its exit code." );
 
 		// The system findstr echoes every line it reads; a sort found first on PATH, such as Git's, would answer differently.
-		var echoed = await host.RunAsync( Path.Combine( Environment.SystemDirectory, "findstr.exe" ), ["/r", "."], folder, "b\na\n", null, timeout.Token );
+		var echoed = await host.RunAsync( isWindows ? Path.Combine( Environment.SystemDirectory, "findstr.exe" ) : "/bin/cat", isWindows ? ["/r", "."] : [], folder, "b\na\n", null, timeout.Token );
 		CoreChecks.Check( echoed.Code == 0 && echoed.Output.Replace( "\r\n", "\n", StringComparison.Ordinal ) == "b\na\n", "A process reads the given standard input." );
 
 		var failed = false;
@@ -123,13 +129,15 @@ internal static class WorkspaceHostChecks
 		{
 			failed = true;
 		}
-		CoreChecks.Check( failed, "A missing program fails to start with a Windows error." );
+		CoreChecks.Check( failed, "A missing program fails to start with a system error." );
 
 		using var cancel = new CancellationTokenSource( TimeSpan.FromMilliseconds( 300 ) );
 		var cancelled = false;
 		try
 		{
-			await host.RunAsync( "cmd.exe", ["/d", "/c", "ping -n 30 127.0.0.1 > nul"], folder, null, null, cancel.Token );
+			await (isWindows
+				? host.RunAsync( "cmd.exe", ["/d", "/c", "ping -n 30 127.0.0.1 > nul"], folder, null, null, cancel.Token )
+				: host.RunAsync( "/bin/sleep", ["30"], folder, null, null, cancel.Token ));
 		}
 		catch ( OperationCanceledException )
 		{
