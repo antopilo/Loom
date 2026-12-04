@@ -28,7 +28,7 @@ from inside the app.
   worktrees, file tree, editor, WebView2 browser, GitHub pull requests and checks.
 - **Agents can use the app.** Agents open panels, enter worktrees, drive the browser and show
   HTML reports through Loom's tools.
-- **Notifications.** A feed, banners and Windows notifications when a chat finishes or asks
+- **Notifications.** A feed, banners and Windows or macOS notifications when a chat finishes or asks
   a question. You can answer from the banner.
 - **Work and Personal profiles.** Separate settings, history and Omp accounts.
 - **Themes.** Loom's own theme and the whole Tern theme catalog, with a live preview.

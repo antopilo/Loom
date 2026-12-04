@@ -526,13 +526,16 @@ description in a client.
 
 When a chat finishes its turn or asks you a question, its pane gets a calm blue
 outline until you click into it. If you are in another pane, a soft two-note chime
-plays; if Loom is in the background, a silent Windows notification also appears, and
+plays; if Loom is in the background, a silent Windows or macOS notification also appears, and
 clicking it brings Loom forward on that chat. Nothing plays for the chat you are
 already looking at. **Chime when a panel needs you** and **Notify when a panel needs
 you** under Settings › Notifications (the Notifications module's tab) turn each off. Windows only shows notifications
 for apps in the Start menu, so Loom keeps a `Loom` shortcut there and a per-user
 `lokn-notification:` protocol for the click, both pointing at the executable you
-last ran. Loom runs as a single instance: launching it again brings the open window
+last ran. macOS asks whether to allow Loom's notifications the first time Loom has one
+to show, or when you turn them on in Settings; if they are off in System Settings ›
+Notifications, the setting says so and opens that page. Only `Loom.app` shows macOS
+notifications, not a bare instance. Loom runs as a single instance: launching it again brings the open window
 forward.
 
 Each of those requests is also kept in the notification feed. **Notifications**, under

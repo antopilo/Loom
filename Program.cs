@@ -140,6 +140,10 @@ internal static class Program
 
 		using var lease = instance.Lease;
 		PerfTrace.Mark( "single-instance" );
+		// macOS hands a clicked notification to a delegate that must exist before the window opens, so the shell opens the service the Notifications
+		// module shows its notifications through; a build outside Loom.app, such as a bare instance's, gets MissingIdentity and shows none.
+		app.DesktopNotifications = OperatingSystem.IsMacOS() ? Notifications.Open( new NotificationOptions() ) : null;
+		using var desktopNotifications = app.DesktopNotifications?.Service;
 
 		// Bind before startup so feature work can queue safely while the window opens.
 		app.BindDispatcher( window.Post );

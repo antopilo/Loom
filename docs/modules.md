@@ -404,7 +404,7 @@ shows. A view that needs its own modal window mounts it directly with
 A panel that is waiting for the user calls `context.RequestAttention( title, message )`,
 for example when a chat finishes or asks a question. The workspace outlines the pane
 in `Theme.Attention`, and the desktop chimes and, while Lokn is in the background,
-shows a Windows notification; clicking it opens the panel's feed entry as below. A request for the panel the
+shows a Windows or macOS notification; clicking it opens the panel's feed entry as below. A request for the panel the
 user is already looking at is acknowledged at once. Repeating a request while one is
 pending only updates its message. The request ends when the user activates the
 panel, when the panel calls `context.ClearAttention()`, or when it closes;

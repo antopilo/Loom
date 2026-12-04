@@ -362,6 +362,7 @@ internal sealed class SettingsContent( PanelContext context ) : PanelContent
 			[
 				new Text { Content = definition.Title, FontWeight = TitleWeight },
 				.. definition.Description.Length > 0 ? [new Text { Content = definition.Description, Color = theme.Muted }] : Array.Empty<Blob>(),
+				.. definition.Note?.Invoke( context.App ) is { } note ? [note] : Array.Empty<Blob>(),
 				.. BuildSource( definition, scope ) is { } source ? [source] : Array.Empty<Blob>(),
 			],
 			BuildEditor( definition, scope, settings.GetValue( definition, scope ) ), isFirst, isBelow: definition.Editor is not null );
