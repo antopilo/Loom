@@ -157,7 +157,7 @@ public sealed class ContextMenu : GuardedCell<ContextMenuInput>
 	{
 		var theme = Theme.Current;
 		var isHighlighted = action.IsEnabled && _highlight.Value == index;
-		var hint = action.Shortcut ?? action.AccessKey?.ToString() ?? "";
+		var hint = (action.Shortcut is { } shortcut ? ShortcutLabels.Format( shortcut ) : null) ?? action.AccessKey?.ToString() ?? "";
 		return new Button
 		{
 			Key = "action:" + index,

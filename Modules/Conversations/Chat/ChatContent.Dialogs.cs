@@ -329,7 +329,7 @@ public sealed partial class ChatContent
 		};
 	}
 
-	/// <summary>Builds the Ctrl+Enter shortcut as two small key caps in a color that reads on the button they sit on.</summary>
+	/// <summary>Builds the primary-modifier+Enter shortcut as two small key caps in a color that reads on the button they sit on.</summary>
 	private static Row BuildShortcut( Color color ) => new()
 	{
 		FlexShrink = 0,
@@ -337,7 +337,7 @@ public sealed partial class ChatContent
 		Gap = 3,
 		Children =
 		[
-			BuildKeyCap( new Text { Content = "Ctrl", Color = color, FontSize = ViewStyle.SmallSize - 1, TextWrap = TextWrap.NoWrap }, color ),
+			BuildKeyCap( new Text { Content = ShortcutLabels.Primary, Color = color, FontSize = ViewStyle.SmallSize - 1, TextWrap = TextWrap.NoWrap }, color ),
 			BuildKeyCap( ChatIcons.BuildIcon( ReturnGlyph, color ), color ),
 		],
 	};

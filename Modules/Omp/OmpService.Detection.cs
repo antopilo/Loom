@@ -123,14 +123,18 @@ public sealed partial class OmpService
 	/// <summary>Gets the executable Omp's login runs: the configured one, resolved like every other start.</summary>
 	private string ComputeLoginExecutable() => ResolveExecutable( settings.Get( OmpModule.Executable ) ) ?? settings.Get( OmpModule.Executable );
 
-	/// <summary>Installs Omp with its official installer into <c>%LOCALAPPDATA%\omp</c>, then checks that it runs.</summary>
+	/// <summary>Installs Omp with its official installer, into <c>%LOCALAPPDATA%\omp</c> on Windows and <c>~/.local/bin</c> on macOS, then checks that
+	/// it runs.</summary>
 	/// <param name="progress">Receives the installer's output lines.</param>
 	/// <param name="cancellationToken">Stops the install.</param>
 	public async Task InstallAsync( IProgress<string> progress, CancellationToken cancellationToken )
 	{
-		await ToolLocator.RunPowerShellAsync( "irm https://omp.sh/install.ps1 | iex", progress, cancellationToken ).ConfigureAwait( false );
+		if ( OperatingSystem.IsWindows() )
+			await ToolLocator.RunPowerShellAsync( "irm https://omp.sh/install.ps1 | iex", progress, cancellationToken ).ConfigureAwait( false );
+		else
+			await ToolLocator.RunShellAsync( "curl -fsSL https://omp.sh/install | sh", progress, cancellationToken ).ConfigureAwait( false );
 		var path = ResolveExecutable( settings.Get( OmpModule.Executable, SettingsScope.Global ) ) ?? ResolveExecutable( DefaultExecutable )
-			?? throw new InvalidOperationException( "The Omp installer finished, but omp.exe was not found." );
+			?? throw new InvalidOperationException( $"The Omp installer finished, but {(OperatingSystem.IsWindows() ? "omp.exe" : "omp")} was not found." );
 		try
 		{
 			progress.Report( (await RunCliAsync( path, ["--version"], cancellationToken ).ConfigureAwait( false )).Split( '\n' )[0].Trim() );
@@ -168,17 +172,28 @@ public sealed partial class OmpService
 		return "PATH";
 	}
 
-	/// <summary>Gets where Omp installers put omp.exe, in the order they are checked, each with the source name the user sees.</summary>
+	/// <summary>Gets where Omp installers put omp, in the order they are checked, each with the source name the user sees.</summary>
 	private static IEnumerable<(string Path, string Source)> KnownExecutables
 	{
 		get
 		{
+			var home = Environment.GetFolderPath( Environment.SpecialFolder.UserProfile );
+			if ( !OperatingSystem.IsWindows() )
+			{
+				// The official installer puts the binary in $PI_INSTALL_DIR or ~/.local/bin; bun's global installs go to ~/.bun/bin.
+				if ( Environment.GetEnvironmentVariable( "PI_INSTALL_DIR" ) is { Length: > 0 } folder )
+					yield return (Path.Combine( folder, "omp" ), "Installer");
+				yield return (Path.Combine( home, ".local", "bin", "omp" ), "Installer");
+				yield return (Path.Combine( home, ".bun", "bin", "omp" ), "Bun");
+				yield break;
+			}
+
 			var local = Environment.GetFolderPath( Environment.SpecialFolder.LocalApplicationData );
 			yield return (Path.Combine( local, "Tern", "omp", "bin", "omp.exe" ), "Tern");
 			if ( Environment.GetEnvironmentVariable( "PI_INSTALL_DIR" ) is { Length: > 0 } custom )
 				yield return (Path.Combine( custom, "omp.exe" ), "Installer");
 			yield return (Path.Combine( local, "omp", "omp.exe" ), "Installer");
-			yield return (Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.UserProfile ), ".bun", "bin", "omp.exe" ), "Bun");
+			yield return (Path.Combine( home, ".bun", "bin", "omp.exe" ), "Bun");
 		}
 	}
 

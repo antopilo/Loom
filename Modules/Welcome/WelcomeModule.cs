@@ -73,7 +73,7 @@ internal sealed class WelcomeContent( PanelContext context ) : PanelContent
 				},
 				new Text
 				{
-					Content = "Ctrl+Shift+P opens every command. Open Modules to enable or disable optional features.",
+					Content = $"{ShortcutLabels.Format( "Ctrl+Shift+P" )} opens every command. Open Modules to enable or disable optional features.",
 					Color = Theme.Current.Muted,
 				},
 				new TextEntry

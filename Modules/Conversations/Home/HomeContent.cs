@@ -84,7 +84,7 @@ internal sealed class HomeContent( PanelContext context, ConversationsModule mod
 							],
 						},
 						BuildPrompt(),
-						BuildDetail( "Enter starts a chat  ·  Ctrl+Shift+H comes back here", "home-hint" ),
+						BuildDetail( $"Enter starts a chat  ·  {ShortcutLabels.Format( "Ctrl+Shift+H" )} comes back here", "home-hint" ),
 					],
 				},
 			],

@@ -25,6 +25,10 @@ internal static class ShellBackdrop
 		{
 			Material = value == ShellSettings.AcrylicBackdrop ? WindowsBackdropMaterial.Acrylic : WindowsBackdropMaterial.Mica,
 		};
+		window.MacOSBackdrop = new MacOSBackdropOptions
+		{
+			Material = value == ShellSettings.AcrylicBackdrop ? MacOSBackdropMaterial.UnderWindowBackground : MacOSBackdropMaterial.WindowBackground,
+		};
 		window.Backdrop = isEnabled ? WindowBackdrop.Blur : WindowBackdrop.None;
 	}
 }

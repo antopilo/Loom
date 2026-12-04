@@ -147,7 +147,7 @@ internal sealed class OmpSetupContent : PanelContent
 			var actions = new List<Blob>();
 			if ( _isInstalling.Value )
 				actions.Add( new Text { Content = _installLine.Value.Length == 0 ? "Installing Omp…" : _installLine.Value, Color = theme.Accent, FontSize = SmallSize } );
-			else if ( isWindows )
+			else if ( isWindows || OperatingSystem.IsMacOS() )
 				actions.Add( BuildAction( "Install Omp", () => _ = UpdateInstallAsync() ) );
 			actions.Add( BuildAction( isWindows ? "Choose omp.exe" : "Choose omp", () => _isEditingExecutable.Value = true ) );
 			// A broken path in settings hides an install Lokn could use instead.

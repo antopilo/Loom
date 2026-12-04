@@ -95,6 +95,9 @@ internal static class Program
 		var upgrade = DataUpgrade.Prepare( dataFolder, version, canRestore: true );
 		DataBackups.DataFolder = dataFolder;
 		PerfTrace.Mark( "data-upgrade" );
+		// An app started from Finder or the Dock gets a bare PATH; the login shell's comes in the background, before modules start git or omp.
+		if ( OperatingSystem.IsMacOS() )
+			_ = Task.Run( ToolLocator.RefreshPath );
 
 		// Each bare folder is its own single instance, so several demos run side by side.
 		var applicationId = BareInstance.ComputeApplicationId( ApplicationId, bare );
@@ -166,13 +169,17 @@ internal static class Program
 			LogFile.Append( Path.Combine( LoknPaths.TempRoot, "graphics.log" ), $"OPAQUE {error.Message}" );
 			return true;
 		}
+		// On macOS setting a minimum size shrinks the window to it and centers it there, and a resize before the first frame leaves the backdrop material
+		// at the old size. So the minimum is set once the window shows, then the window grows back by the same amount on each side.
 		if ( OperatingSystem.IsMacOS() )
 		{
-			// The window opened centered at the minimum size, so it moves by half of what it grows to stay centered.
-			window.MinSize = MinimumSize;
-			window.Size = new LayoutSize( InitialWidth, InitialHeight );
-			window.X = Math.Max( 0, window.X - (InitialWidth - (int)MinimumSize.Width) / 2 );
-			window.Y = Math.Max( 0, window.Y - (InitialHeight - (int)MinimumSize.Height) / 2 );
+			window.Post( () =>
+			{
+				window.MinSize = MinimumSize;
+				window.Size = new LayoutSize( InitialWidth, InitialHeight );
+				window.X = Math.Max( 0, window.X - (InitialWidth - (int)MinimumSize.Width) / 2 );
+				window.Y = Math.Max( 0, window.Y - (InitialHeight - (int)MinimumSize.Height) / 2 );
+			} );
 		}
 		PerfTrace.Mark( "open" );
 		// The theme is part of the shell; it loads first so every module's views draw with it.

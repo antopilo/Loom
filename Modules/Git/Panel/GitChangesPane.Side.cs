@@ -567,7 +567,7 @@ internal sealed partial class GitChangesPane
 		var commitKey = new KeyBinding( Key.Enter, KeyModifiers.Primary, () => _context.Run( RunCommitBox ) );
 
 		var main = Theme.Current.BuildButton( label, () => _context.Run( RunCommitBox ), canRun );
-		main.AccessibilityName = $"{label} (Ctrl+Enter)";
+		main.AccessibilityName = $"{label} ({ShortcutLabels.Format( "Ctrl+Enter" )})";
 		main.FlexGrow = 1;
 		main.FlexShrink = 1;
 		main.MinWidth = 0;
@@ -581,7 +581,7 @@ internal sealed partial class GitChangesPane
 				AlignItems = AlignItems.Center,
 				Gap = 2,
 				FlexShrink = 0,
-				Children = [new Text { Content = "Ctrl+", Color = theme.Muted, FontSize = ViewStyle.SmallSize }, BuildInlineIcon( ReturnGlyph, theme.Muted )],
+				Children = [new Text { Content = ShortcutLabels.PrimaryPrefix, Color = theme.Muted, FontSize = ViewStyle.SmallSize }, BuildInlineIcon( ReturnGlyph, theme.Muted )],
 			},
 		];
 		if ( canRun )

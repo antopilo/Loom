@@ -204,7 +204,7 @@ public sealed partial class ChatContent
 			var choices = ListChoices( dialog, surface );
 			var quick = AddCompactOptions( body, state, choices, isToggle: false, showsTag: true );
 			body.Add( BuildCompactAnswer( dialog, state, key, EnsureOutsideEditor( surface, key, custom ), "Other answer…", 1, Submit, showsSend: true ) );
-			body.Add( BuildCompactFooter( null, JoinHints( FormatPressHint( quick.Count ), isTyped ? "Ctrl ⏎ sends your answer" : "" ), [BuildCompactSkip( id )] ) );
+			body.Add( BuildCompactFooter( null, JoinHints( FormatPressHint( quick.Count ), isTyped ? $"{ShortcutLabels.Primary} ⏎ sends your answer" : "" ), [BuildCompactSkip( id )] ) );
 			return BuildCompactCard( id, body, quick, isTyped ? Submit : choices.FirstOrDefault( choice => choice.IsPrimary )?.Answer );
 		}
 
@@ -213,7 +213,7 @@ public sealed partial class ChatContent
 		var numbered = AddCompactOptions( body, state, options, isToggle: true, showsTag: true );
 		body.Add( BuildCompactAnswer( dialog, state, key, EnsureOutsideEditor( surface, key, custom ), "Other answer…", 1, Submit, showsSend: false ) );
 		var hint = picks.Count > 0 ? $"{picks.Count.ToString( CultureInfo.InvariantCulture )} picked" : FormatPressHint( numbered.Count );
-		body.Add( BuildCompactFooter( null, hint, [BuildCompactSkip( id ), BuildCompactButton( "submit", "Submit · Ctrl ⏎", Submit, isPrimary: true )] ) );
+		body.Add( BuildCompactFooter( null, hint, [BuildCompactSkip( id ), BuildCompactButton( "submit", $"Submit · {ShortcutLabels.Primary} ⏎", Submit, isPrimary: true )] ) );
 		return BuildCompactCard( id, body, numbered, Submit );
 	}
 
@@ -246,7 +246,7 @@ public sealed partial class ChatContent
 			}
 			body.Add( new Container { Key = "review", MinWidth = 0, Padding = new Edges( 0, 0, 4, 0 ), Children = rows } );
 			var progress = $"{answered.ToString( CultureInfo.InvariantCulture )} of {count.ToString( CultureInfo.InvariantCulture )} answered";
-			body.Add( BuildCompactFooter( back, progress, [BuildCompactSkip( id ), BuildCompactButton( "send", "Send answers · Ctrl ⏎", Send, isPrimary: true )] ) );
+			body.Add( BuildCompactFooter( back, progress, [BuildCompactSkip( id ), BuildCompactButton( "send", $"Send answers · {ShortcutLabels.Primary} ⏎", Send, isPrimary: true )] ) );
 			return BuildCompactCard( id, body, jumps, Send );
 		}
 
@@ -313,8 +313,8 @@ public sealed partial class ChatContent
 
 		var buttons = new List<Blob> { BuildCompactSkip( id ) };
 		if ( send is not null )
-			buttons.Add( BuildCompactButton( "send", "Send · Ctrl ⏎", send, isPrimary: true ) );
-		body.Add( BuildCompactFooter( null, isEditor ? "Ctrl ⏎ sends" : "Enter sends", buttons ) );
+			buttons.Add( BuildCompactButton( "send", $"Send · {ShortcutLabels.Primary} ⏎", send, isPrimary: true ) );
+		body.Add( BuildCompactFooter( null, isEditor ? $"{ShortcutLabels.Primary} ⏎ sends" : "Enter sends", buttons ) );
 		return BuildCompactCard( id, body, [], send );
 	}
 
@@ -381,7 +381,7 @@ public sealed partial class ChatContent
 				sendOther = () => UpdateFormOther( dialog, field, other.Document.GetText() );
 				body.Add( BuildCompactAnswer( dialog, state, otherKey, EnsureOutsideEditor( surface, otherKey, other ), "Other answer…", 1, sendOther, showsSend: true ) );
 			}
-			body.Add( BuildCompactFooter( null, JoinHints( FormatPressHint( quick.Count ), isTyped ? "Ctrl ⏎ sends your answer" : "" ), [BuildCompactSkip( id )] ) );
+			body.Add( BuildCompactFooter( null, JoinHints( FormatPressHint( quick.Count ), isTyped ? $"{ShortcutLabels.Primary} ⏎ sends your answer" : "" ), [BuildCompactSkip( id )] ) );
 			return BuildCompactCard( id, body, quick, isTyped ? sendOther : choices.FirstOrDefault( choice => choice.IsPrimary )?.Answer );
 		}
 
@@ -447,7 +447,7 @@ public sealed partial class ChatContent
 		var hint = unready > 0 ? $"{Count( unready, "field", "fields" )} to fix" : pageFields.Count > 1 ? "Tab to move" : "";
 		var back = page > 0 ? BuildCompactBack( () => UpdateCompact( () => state.MoveTo( page - 1 ) ) ) : null;
 		body.Add( BuildCompactFooter( back, hint,
-			[BuildCompactSkip( id ), BuildCompactButton( isLast ? "send" : "next", isLast ? "Send · Ctrl ⏎" : "Next", primary, isPrimary: true, isReady: unready == 0 )] ) );
+			[BuildCompactSkip( id ), BuildCompactButton( isLast ? "send" : "next", isLast ? $"Send · {ShortcutLabels.Primary} ⏎" : "Next", primary, isPrimary: true, isReady: unready == 0 )] ) );
 		return BuildCompactCard( id, body, [], primary );
 	}
 

@@ -8,28 +8,32 @@ internal static class ShellSettings
 	/// <summary>Defines the disabled native window backdrop value.</summary>
 	internal const string NoBackdrop = "none";
 
-	/// <summary>Defines the Windows Mica window backdrop value.</summary>
+	/// <summary>Defines the Mica window backdrop value: on Windows Mica, on macOS the window material tinted by the wallpaper.</summary>
 	internal const string MicaBackdrop = "mica";
 
-	/// <summary>Defines the Windows Acrylic window backdrop value.</summary>
+	/// <summary>Defines the Acrylic window backdrop value: on Windows Acrylic, on macOS the translucent material that blurs the desktop behind.</summary>
 	internal const string AcrylicBackdrop = "acrylic";
 
-	/// <summary>Defines the native material visible through the translucent shell canvas. Linux has one material, glass, which Mica and Acrylic both select.</summary>
+	/// <summary>Defines the native material visible through the translucent shell canvas. Windows and macOS have Mica and Acrylic; Linux has one material,
+	/// glass, which both select.</summary>
 	internal static readonly Setting<string> Backdrop = new(
 		"shell.backdrop",
 		"Window backdrop",
-		OperatingSystem.IsWindows() ? "Use an opaque window, wallpaper-based Mica, or desktop-blurring Acrylic." : "Use an opaque window, or translucent glass that shows the desktop behind it.",
+		HasTwoBackdrops ? "Use an opaque window, wallpaper-based Mica, or desktop-blurring Acrylic." : "Use an opaque window, or translucent glass that shows the desktop behind it.",
 		defaultValue: MicaBackdrop,
 		category: "Appearance",
 		isValid: value => value is NoBackdrop or MicaBackdrop or AcrylicBackdrop )
 	{
-		Choices = OperatingSystem.IsWindows()
+		Choices = HasTwoBackdrops
 			? [new( NoBackdrop, "Off" ), new( MicaBackdrop, "Mica" ), new( AcrylicBackdrop, "Acrylic" )]
 			: [new( NoBackdrop, "Off" ), new( MicaBackdrop, "Glass" )],
 	};
 
+	/// <summary>Gets whether this platform has both translucent materials, Mica and Acrylic, rather than Linux's one glass.</summary>
+	internal static bool HasTwoBackdrops => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+
 	/// <summary>Gets the backdrop choices the opacity settings need, as named on this platform.</summary>
-	private static string TranslucentBackdrops => OperatingSystem.IsWindows() ? "Mica or Acrylic" : "Glass";
+	private static string TranslucentBackdrops => HasTwoBackdrops ? "Mica or Acrylic" : "Glass";
 
 	/// <summary>Defines the opacity of the window canvas, titlebar and sidebar over the native material, in percent.</summary>
 	internal static readonly Setting<int> CanvasOpacity = new(
@@ -114,7 +118,7 @@ internal static class ShellSettings
 	internal static readonly Setting<bool> ShowSidebar = new(
 		"shell.show-sidebar",
 		"Show sidebar",
-		"Projects, chats and the profile switcher. Ctrl+B toggles it. Tabs are always shown.",
+		$"Projects, chats and the profile switcher. {ShortcutLabels.Format( "Ctrl+B" )} toggles it. Tabs are always shown.",
 		defaultValue: true,
 		category: "Workspace" );
 

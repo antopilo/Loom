@@ -86,7 +86,7 @@ internal sealed partial class TitleBar
 
 	/// <summary>Builds the button that shows or hides the sidebar.</summary>
 	private Blob BuildSidebarAction( TitleBarInput input ) =>
-		BuildWorkspaceAction( "Toggle sidebar", BuildGlyph( SidebarGlyph ), "Sidebar  ·  Ctrl+B", input.ToggleSidebar );
+		BuildWorkspaceAction( "Toggle sidebar", BuildGlyph( SidebarGlyph ), $"Sidebar  ·  {ShortcutLabels.Format( "Ctrl+B" )}", input.ToggleSidebar );
 
 	/// <summary>Builds Loom's mark as a button, and the Loom menu under it while open: Settings, Search, the theme and updates, then Exit.</summary>
 	private Blob BuildLogo( TitleBarInput input )
