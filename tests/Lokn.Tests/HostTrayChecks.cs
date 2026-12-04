@@ -26,8 +26,37 @@ internal static class HostTrayChecks
 			CheckIcon();
 			Console.WriteLine( "PASS host tray icon: Loom's icon with a green, orange or red dot is an icon of the requested size at 16, 20, 24, 28, 32 and 48 pixels." );
 		}
+		else if ( OperatingSystem.IsMacOS() )
+		{
+			CheckMenuBarIcon();
+			Console.WriteLine( "PASS host tray icon: the menu bar's icon is Loom's icon with a green, orange or red dot, as straight-alpha RGBA of the requested size." );
+		}
 		else
-			Console.WriteLine( "SKIP host tray icon: the icon is drawn on Windows only." );
+			Console.WriteLine( "SKIP host tray icon: the icon is drawn on Windows and macOS only." );
+	}
+
+	/// <summary>Checks the menu bar icon's pixels: the requested size, the state's dot colour at the dot's centre, and Loom's icon away from the dot.</summary>
+	[SupportedOSPlatform( "macos" )]
+	private static void CheckMenuBarIcon()
+	{
+		using var stream = typeof( HostRunner ).Assembly.GetManifestResourceStream( "Loom.png" ) ?? throw new InvalidOperationException( "Loom's icon is not embedded." );
+		using var image = Goo.ImageSource.Decode( stream );
+		var basePixels = new byte[image.Width * image.Height * 4];
+		image.CopyPixels( basePixels );
+		foreach ( var size in (int[])[18, 36] )
+		{
+			foreach ( var state in Enum.GetValues<HostState>() )
+			{
+				var rgba = HostTrayIcon.ComposeRgba( basePixels, image.Width, image.Height, size, state );
+				CoreChecks.Check( rgba.Length == size * size * 4, $"The {state} icon is {size} pixels square." );
+				var (x, y, _) = HostTrayIcon.ComputeDot( size );
+				var offset = ((int)y * size + (int)x) * 4;
+				var dot = (uint)rgba[offset + 3] << 24 | (uint)rgba[offset] << 16 | (uint)rgba[offset + 1] << 8 | rgba[offset + 2];
+				CoreChecks.Check( dot == HostTrayIcon.ComputeColor( state ), $"The {state} icon at {size} pixels has its dot colour {HostTrayIcon.ComputeColor( state ):X8} at the dot's centre, not {dot:X8}." );
+				var upper = Enumerable.Range( 0, size * (size / 2) ).Count( pixel => rgba[pixel * 4 + 3] > 0 );
+				CoreChecks.Check( upper > size, $"The {state} icon at {size} pixels draws Loom's icon in its upper half." );
+			}
+		}
 	}
 
 	/// <summary>Saves <c>remote.tray</c> in an application's Global settings, registering the setting under the Remote module's id the way it would.</summary>
@@ -157,12 +186,18 @@ internal static class HostTrayChecks
 
 	/// <summary>Starts a bare daemon with the tray on, checks its icon is in the notification area, turns <c>remote.tray</c> off and on in its settings
 	/// file, stops it with <c>--stop</c> and checks the icon was removed and the process ended.</summary>
-	/// <returns>False when the check was skipped: not Windows, or no interactive session with a taskbar.</returns>
+	/// <returns>False when the check was skipped: not Windows or macOS, or no interactive session with a taskbar.</returns>
 	internal static bool RunDaemonIcon()
 	{
+		if ( OperatingSystem.IsMacOS() )
+		{
+			CheckMenuBarDaemon();
+			Console.WriteLine( "PASS host tray daemon: Loom --host --bare registers its icon in the menu bar, removes and adds it as remote.tray changes, and removes it when --stop ends it." );
+			return true;
+		}
 		if ( !OperatingSystem.IsWindows() )
 		{
-			Console.WriteLine( "SKIP host tray daemon: the daemon runs on Windows only." );
+			Console.WriteLine( "SKIP host tray daemon: the daemon runs on Windows and macOS only." );
 			return false;
 		}
 		if ( !Environment.UserInteractive || FindTaskbar() == 0 )
@@ -174,6 +209,41 @@ internal static class HostTrayChecks
 		CheckDaemonIcon();
 		Console.WriteLine( "PASS host tray daemon: Loom.exe --host --bare adds its icon near the clock, removes and adds it as remote.tray changes, and removes it when --stop ends it." );
 		return true;
+	}
+
+	/// <summary>Runs a bare daemon with the tray on and follows its icon in the macOS menu bar through its log, where Goo's registration status shows.</summary>
+	[SupportedOSPlatform( "macos" )]
+	private static void CheckMenuBarDaemon()
+	{
+		var loom = RemoteGatewayChecks.FindLoom() ?? throw new InvalidOperationException( "No built Loom under the repository's bin folder or next to the checks; run the build first." );
+		var bare = Path.Combine( Path.GetTempPath(), "lokn-tray-" + Guid.NewGuid().ToString( "N" ) );
+		Directory.CreateDirectory( bare );
+		var settings = new LoknApplication( Path.Combine( bare, "settings.json" ) );
+		SaveTray( settings, isShown: true );
+
+		using var daemon = RemoteGatewayChecks.StartLoom( loom, "--host", "--bare", bare );
+		try
+		{
+			CoreChecks.Check( WaitUntil( () => CountLog( bare, "TRAY added" ) == 1 && CountLog( bare, "TRAY status Registered" ) == 1 ),
+				"The bare daemon registers its icon in the menu bar. " + RemoteGatewayChecks.ReadLog( bare ) );
+			SaveTray( settings, isShown: false );
+			CoreChecks.Check( WaitUntil( () => CountLog( bare, "TRAY removed" ) == 1 ), "Turning remote.tray off removes the icon while the daemon runs. " + RemoteGatewayChecks.ReadLog( bare ) );
+			SaveTray( settings, isShown: true );
+			CoreChecks.Check( WaitUntil( () => CountLog( bare, "TRAY added" ) == 2 ), "Turning it on again adds the icon again. " + RemoteGatewayChecks.ReadLog( bare ) );
+
+			using ( var stop = RemoteGatewayChecks.StartLoom( loom, "--host", "--stop", "--bare", bare ) )
+				stop.WaitForExit( (int)StepTimeout.TotalMilliseconds );
+			var hasExited = daemon.WaitForExit( (int)StepTimeout.TotalMilliseconds );
+			CoreChecks.Check( hasExited, "Loom --host --stop ends the bare daemon. " + RemoteGatewayChecks.ReadLog( bare ) );
+			CoreChecks.Check( CountLog( bare, "TRAY removed" ) == 2, "Stopping the daemon removes its icon before it exits. " + RemoteGatewayChecks.ReadLog( bare ) );
+		}
+		finally
+		{
+			settings.Shutdown();
+			if ( !daemon.HasExited )
+				daemon.Kill( entireProcessTree: true );
+			RemoteGatewayChecks.TryDelete( bare );
+		}
 	}
 
 	/// <summary>Runs the bare daemon of <see cref="RunDaemonIcon"/> and checks its icon.</summary>

@@ -786,9 +786,9 @@ internal static class RemoteGatewayChecks
 	/// <returns>False when the check was skipped because the daemon runs on Windows only.</returns>
 	private static async Task<bool> CheckDaemonProcessAsync()
 	{
-		if ( !OperatingSystem.IsWindows() )
+		if ( !DaemonControl.IsSupported )
 		{
-			Console.WriteLine( "SKIP remote daemon process: the daemon runs on Windows only." );
+			Console.WriteLine( "SKIP remote daemon process: the daemon runs on Windows and macOS only." );
 			return false;
 		}
 		var loom = FindLoom() ?? throw new InvalidOperationException( "No built Loom.exe under the repository's bin folder or next to the checks; run scripts/build.ps1 first." );
@@ -896,9 +896,15 @@ internal static class RemoteGatewayChecks
 	private static void LoadOmp( LoknApplication app )
 	{
 		CoreChecks.Check( app.Load( new OmpModule() ), "Omp loads with the fixture." );
-		app.Settings.Set( OmpModule.Executable, SettingsScope.Global, Path.Combine( AppContext.BaseDirectory, "Lokn.Tests.exe" ) );
+		app.Settings.Set( OmpModule.Executable, SettingsScope.Global, FixtureExecutable );
 		app.Settings.Set( OmpModule.Model, SettingsScope.Global, "fixture/one" );
 	}
+
+	/// <summary>Gets the checks' own executable, which plays Omp: <c>Lokn.Tests.exe</c>, or <c>Lokn.Tests</c> on macOS.</summary>
+	internal static string FixtureExecutable => Path.Combine( AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Lokn.Tests.exe" : "Lokn.Tests" );
+
+	/// <summary>Gets the built application's file name: <c>Loom.exe</c>, or <c>Loom</c> on macOS.</summary>
+	private static string LoomFileName => OperatingSystem.IsWindows() ? "Loom.exe" : "Loom";
 
 	/// <summary>Runs every queued action.</summary>
 	private static void Pump( List<Action> queue )
@@ -954,7 +960,7 @@ internal static class RemoteGatewayChecks
 			if ( !File.Exists( Path.Combine( directory.FullName, "Lokn.csproj" ) ) )
 				continue;
 
-			foreach ( var candidate in new[] { configuration, configuration == "Debug" ? "Release" : "Debug" }.Select( name => Path.Combine( directory.FullName, "bin", name, "net10.0", "Loom.exe" ) ) )
+			foreach ( var candidate in new[] { configuration, configuration == "Debug" ? "Release" : "Debug" }.Select( name => Path.Combine( directory.FullName, "bin", name, "net10.0", LoomFileName ) ) )
 			{
 				if ( File.Exists( candidate ) )
 					return candidate;
@@ -962,7 +968,7 @@ internal static class RemoteGatewayChecks
 			break;
 		}
 
-		var beside = Path.Combine( baseDirectory, "Loom.exe" );
+		var beside = Path.Combine( baseDirectory, LoomFileName );
 		return File.Exists( beside ) && Directory.Exists( Path.Combine( baseDirectory, "modules" ) ) ? beside : null;
 	}
 

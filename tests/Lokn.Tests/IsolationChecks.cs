@@ -23,9 +23,17 @@ internal static class IsolationChecks
 	/// <summary>Defines the variable Goo reads its Vulkan pipeline cache folder from.</summary>
 	private const string PipelineCacheVariable = "GOO_VK_PIPELINE_CACHE_DIR";
 
-	/// <summary>Runs the checks on Windows, where the daemon, the Run key and the protocols exist.</summary>
+	/// <summary>Runs the checks on Windows, where the daemon, the Run key and the protocols exist, and the daemon's on macOS.</summary>
 	internal static void Run()
 	{
+		if ( OperatingSystem.IsMacOS() )
+		{
+			CoreChecks.Check( !LoknPaths.IsCustom, "The isolation checks start on the user's data folder." );
+			CheckMacDaemon();
+			CheckBareProcess();
+			Console.WriteLine( "PASS bare isolation: a bare daemon's mutex, socket, process file and command are its folder's, it writes no LaunchAgent, and the user's LaunchAgent starts --host once at sign-in." );
+			return;
+		}
 		if ( !OperatingSystem.IsWindows() )
 			return;
 
@@ -34,6 +42,57 @@ internal static class IsolationChecks
 		CheckBare();
 		CheckBareProcess();
 		Console.WriteLine( "PASS bare isolation: a bare instance's data, logs, temporary files, Goo cache, app ID, daemon mutex, stop event, pipe and daemon command are its folder's, it writes no Run key, protocol or shortcut, and Loom.exe --bare skips Velopack." );
+	}
+
+	/// <summary>Checks the daemon's names on macOS for the user and a bare folder, and the user's LaunchAgent, which is computed and linted but never installed.</summary>
+	[SupportedOSPlatform( "macos" )]
+	private static void CheckMacDaemon()
+	{
+		var userPipe = DaemonControl.PipeName;
+		CoreChecks.Check( userPipe == Path.Combine( LoknPaths.DefaultDataRoot, "host.sock" ) && DaemonControl.MutexObjectName == @"Local\LoomHost"
+			&& DaemonControl.ComputeUserName( DaemonControl.MutexObjectName ) == "LoomHost" && HostRunner.ComputeUserName( HostRunner.ComputeMutexName( null ) ) == "LoomHost"
+			&& DaemonControl.BuildArguments().SequenceEqual( ["--host"] ) && DaemonControl.CanChangeLoginItem,
+			"The user's Loom names and starts the user's daemon, on the socket in the user's data folder." );
+		CoreChecks.Check( DaemonControl.LaunchAgentPath == Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.UserProfile ), "Library", "LaunchAgents", "dev.lokn.desktop.host.plist" ),
+			"The user's sign-in entry is a per-user LaunchAgent." );
+
+		var plist = Path.Combine( Path.GetTempPath(), "lokn-agent-" + Guid.NewGuid().ToString( "N" ) + ".plist" );
+		try
+		{
+			var text = DaemonControl.BuildLaunchAgent( "/Applications/Loom & Co.app/Contents/MacOS/Loom", "/var/folders/x/T/" );
+			File.WriteAllText( plist, text );
+			using var lint = Process.Start( new ProcessStartInfo( "/usr/bin/plutil", ["-lint", plist] ) { RedirectStandardOutput = true, UseShellExecute = false } )!;
+			lint.WaitForExit( 10000 );
+			CoreChecks.Check( lint.ExitCode == 0 && text.Contains( "<string>/Applications/Loom &amp; Co.app/Contents/MacOS/Loom</string>\n\t\t<string>--host</string>\n\t</array>", StringComparison.Ordinal )
+				&& text.Contains( "<key>RunAtLoad</key>\n\t<true/>", StringComparison.Ordinal ) && text.Contains( "<key>KeepAlive</key>\n\t<false/>", StringComparison.Ordinal )
+				&& !text.Contains( "--bare", StringComparison.Ordinal ), "The LaunchAgent is a valid plist that starts Loom --host once at sign-in, with the path escaped." );
+		}
+		finally
+		{
+			File.Delete( plist );
+		}
+
+		var userRoot = LoknPaths.DataRoot;
+		var userCache = Environment.GetEnvironmentVariable( PipelineCacheVariable );
+		var bare = Path.Combine( "/tmp", "lokn-isolation-" + Guid.NewGuid().ToString( "N" )[..8] );
+		try
+		{
+			BareInstance.Enter( bare );
+			var hash = HostRunner.ComputeBareHash( bare );
+			CoreChecks.Check( hash == PipeHost.ComputeBareHash( bare ) && DaemonControl.MutexObjectName == HostRunner.ComputeMutexName( bare )
+				&& DaemonControl.MutexObjectName == $@"Local\LoomHost.{hash}" && DaemonControl.ComputeUserName( DaemonControl.MutexObjectName ) == $"LoomHost.{hash}",
+				"A bare window, its daemon and the Remote module name the bare daemon's mutex alike, never the user's." );
+			CoreChecks.Check( DaemonControl.PipeName == Path.Combine( bare, "host.sock" ) && DaemonControl.PipeName != userPipe, "A bare window links only with its own daemon's socket." );
+			CoreChecks.Check( DaemonControl.BuildArguments().SequenceEqual( ["--host", "--bare", bare] ) && !DaemonControl.CanChangeLoginItem,
+				"A bare window starts its daemon with --host --bare <folder> and never writes the LaunchAgent." );
+		}
+		finally
+		{
+			LoknPaths.UseDataRoot( userRoot );
+			Environment.SetEnvironmentVariable( PipelineCacheVariable, userCache );
+			RemoteGatewayChecks.TryDelete( bare );
+		}
+		CoreChecks.Check( !LoknPaths.IsCustom && DaemonControl.PipeName == userPipe, "The checks return to the user's data folder." );
 	}
 
 	/// <summary>Checks the names, files and commands of the user's own Loom.</summary>
@@ -118,6 +177,7 @@ internal static class IsolationChecks
 	/// shows <c>Main</c> moved it there first, and Velopack, which logs every run to <c>%LOCALAPPDATA%\velopack\velopack.log</c> under its process ID,
 	/// does not run. Other Velopack apps and checks may write the shared log meanwhile, so only this process's lines count.</summary>
 	[SupportedOSPlatform( "windows" )]
+	[SupportedOSPlatform( "macos" )]
 	private static void CheckBareProcess()
 	{
 		var loom = RemoteGatewayChecks.FindLoom() ?? throw new InvalidOperationException( "No built Loom.exe under the repository's bin folder or next to the checks; run scripts/build.ps1 first." );

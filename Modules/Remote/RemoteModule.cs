@@ -76,9 +76,10 @@ public sealed partial class RemoteModule : ILoknModule
 		IsHidden = true,
 	};
 
-	/// <summary>Defines whether the daemon shows its icon in the notification area while it runs.</summary>
+	/// <summary>Defines whether the daemon shows its icon in the notification area, or the macOS menu bar, while it runs.</summary>
 	public static readonly Setting<bool> Tray = new(
-		"remote.tray", "Show the daemon in the notification area", "An icon near the clock while the daemon runs: open Loom, see its agents, or stop it.",
+		"remote.tray", OperatingSystem.IsMacOS() ? "Show the daemon in the menu bar" : "Show the daemon in the notification area",
+		(OperatingSystem.IsMacOS() ? "An icon in the menu bar" : "An icon near the clock") + " while the daemon runs: open Loom, see its agents, or stop it.",
 		true, "Remote" )
 	{
 		IsHidden = true,
@@ -271,12 +272,14 @@ public sealed partial class RemoteModule : ILoknModule
 	/// <summary>Gets whether this process holds the data folder's single-writer lock, and so writes This PC's chats.</summary>
 	internal bool IsWriter => _dataLock is not null;
 
-	/// <summary>Gets whether this module starts and stops this PC's real daemon: on Windows, unless a check supplies no <see cref="RemoteHooks.DaemonExecutable"/>.</summary>
+	/// <summary>Gets whether this module starts and stops this PC's real daemon: on Windows and macOS, unless a check supplies no
+	/// <see cref="RemoteHooks.DaemonExecutable"/>.</summary>
 	[SupportedOSPlatformGuard( "windows" )]
-	private bool UsesDaemonControl => OperatingSystem.IsWindows() && (_hooks is null || _hooks.DaemonExecutable is not null);
+	[SupportedOSPlatformGuard( "macos" )]
+	private bool UsesDaemonControl => DaemonControl.IsSupported && (_hooks is null || _hooks.DaemonExecutable is not null);
 
 	/// <summary>Reports whether this PC can run the daemon, including when a check supplies a replacement.</summary>
-	internal bool SupportsDaemon => OperatingSystem.IsWindows() || _hooks is not null;
+	internal bool SupportsDaemon => DaemonControl.IsSupported || _hooks is not null;
 
 	/// <summary>Registers the remote settings, the Remote access panel, the window stream panel, the status bar's connection dot, the pairing answers',
 	/// reconnect and role routes, the handler of <c>loom://pair#…</c> links, and the daemon's sign-in switch for its notification-area menu.</summary>
@@ -324,7 +327,7 @@ public sealed partial class RemoteModule : ILoknModule
 			_dataLock = DataLock.TryTake( dataFolder )
 				?? throw new InvalidOperationException( "Loom on this PC runs its chats itself (\u201cThis Loom\u201d in Remote access), so the daemon does not start. Choose the daemon there to use it." );
 			var pipeName = _hooks?.PipeName;
-			if ( _hooks is null && OperatingSystem.IsWindows() )
+			if ( _hooks is null && DaemonControl.IsSupported )
 				pipeName = DaemonControl.PipeName;
 			try
 			{
@@ -835,7 +838,7 @@ public sealed partial class RemoteModule : ILoknModule
 		Daemon?.StopDaemon();
 		_ = Task.Run( () =>
 		{
-			var isStopped = !usesControl || !OperatingSystem.IsWindows() || DaemonControl.StopAndWait( DaemonStopTimeout );
+			var isStopped = !usesControl || !DaemonControl.IsSupported || DaemonControl.StopAndWait( DaemonStopTimeout );
 			context.Post( () => TakeChatsBack( pending, isStopped ) );
 		} );
 	}
@@ -943,7 +946,7 @@ public sealed partial class RemoteModule : ILoknModule
 	/// it through the setting.</summary>
 	private void UpdateLoginItem()
 	{
-		if ( _context is not { } context || !OperatingSystem.IsWindows() )
+		if ( _context is not { } context || !DaemonControl.IsSupported )
 			return;
 
 		var settings = context.App.Settings;
