@@ -73,8 +73,8 @@ internal sealed partial class ShellView
 			_panelHandles.Remove( panelId );
 
 		var isSplit = maximized is null && panels.Root is DockSplit;
-		// With the titlebar in the sidebar, the pane in the workspace's top-right corner holds the window controls.
-		_controlsPaneId = IsSidebarShown ? FindTopRightPane( maximized ?? panels.Root ).Id : null;
+		// With the titlebar in the sidebar, the pane in the workspace's top-right corner holds the window controls; on macOS the native frame holds them.
+		_controlsPaneId = IsSidebarShown && !WindowControls.AreNative ? FindTopRightPane( maximized ?? panels.Root ).Id : null;
 		var hasHeaders = HasPaneHeaders;
 		var bodies = new Dictionary<Guid, ElementHandle>();
 

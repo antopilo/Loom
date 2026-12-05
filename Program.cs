@@ -122,13 +122,16 @@ internal static class Program
 		{
 			Title = bare is null ? "Loom" : "Loom (bare)",
 			IconPng = ReadIcon(),
-			Decorated = false,
+			// Windows and Linux get Loom's own frame and window controls; macOS keeps its native frame, with its rounded corners and traffic lights over
+			// Loom's content.
+			Decorated = WindowControls.AreNative,
+			ContentUnderTitlebar = WindowControls.AreNative,
 			// Transparency is fixed at native-window creation; the shell setting can then switch its material live.
 			Transparent = ShellBackdrop.IsSupported,
 			Background = Theme.Current.Canvas,
 			Foreground = Theme.Current.Text,
 			Size = new LayoutSize( InitialWidth, InitialHeight ),
-			// On macOS setting a minimum size also shrinks the window to it, so the minimum is set once the window is open and the size again after it.
+			// On macOS a minimum size set before the window shows shrinks the window to it, so it is set once the window shows, below.
 			MinSize = OperatingSystem.IsMacOS() ? default : MinimumSize,
 			// Chat composers accept files dragged in from Explorer.
 			NativeFileDropEnabled = true,

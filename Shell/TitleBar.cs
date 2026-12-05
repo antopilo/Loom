@@ -54,7 +54,7 @@ internal sealed partial class TitleBar : GuardedCell<TitleBarInput>
 			Height = BarHeight,
 			FlexShrink = 0,
 			AlignItems = AlignItems.Center,
-			Padding = input.IsInSidebar ? new Edges( 0, ActionInset, 0, 0 ) : new Edges( 0 ),
+			Padding = new Edges( 0, input.IsInSidebar ? ActionInset : 0, 0, WindowControls.AreNative ? WindowControls.NativeInset : 0 ),
 			Color = Host.IsFocused ? Theme.Current.Text : Theme.Current.Inactive,
 			BorderWidth = input.IsInSidebar ? new Edges( 0 ) : new Edges( 0, 0, DividerWidth, 0 ),
 			BorderColor = Theme.Current.Divider,

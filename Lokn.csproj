@@ -79,12 +79,5 @@
 		<!-- Module project references do not inherit the application's runtime identifier. -->
 		<ProjectReference Update="Modules\**\*.csproj" AdditionalProperties="LoknWindowsFeatures=$(RuntimeIdentifier.StartsWith('win'))" />
 	</ItemGroup>
-	<!-- Goo loads MoltenVK and SDL by file name, which macOS finds beside the executable. A build for a runtime identifier puts them there itself;
-	     a plain build leaves them under runtimes/osx-arm64/native, so they are copied up. -->
-	<Target Name="CopyMacNativeLibraries" AfterTargets="Build" Condition="'$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">
-		<ItemGroup>
-			<MacNativeLibrary Include="$(OutDir)runtimes/osx-arm64/native/*.dylib" />
-		</ItemGroup>
-		<Copy SourceFiles="@(MacNativeLibrary)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
-	</Target>
+	<Import Project="MacNatives.targets" />
 </Project>

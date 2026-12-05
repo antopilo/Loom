@@ -93,6 +93,17 @@ public static partial class SystemFonts
 		return FontSource.FromPath( family, weight, italic, path, 0, isVariable ? [new( "wght", weight )] : [] );
 	}
 
+	/// <summary>Registers the first face of a font file in the macOS system font folder under a family name, in regular weight.</summary>
+	/// <param name="family">The family name views use.</param>
+	/// <param name="file">The file name in <c>/System/Library/Fonts</c>, such as <c>Hiragino Sans GB.ttc</c>.</param>
+	/// <returns>The registered font source.</returns>
+	internal static FontSource RegisterMacSystemFont( string family, string file )
+	{
+		var font = FontSource.FromPath( family, 400, false, Path.Combine( MacSystemFonts, file ) );
+		font.Register();
+		return font;
+	}
+
 	/// <summary>Loads the face fontconfig matches for a family list, weight and slant.</summary>
 	private static FontSource Match( string family, int weight, bool italic, string families )
 	{
