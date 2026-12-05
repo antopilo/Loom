@@ -179,7 +179,7 @@ internal sealed partial class ShellView : Cell
 				.. _app.Slots.Get( ShellSlots.StatusRight ).Select( BuildStatusSlot ),
 				new Text
 				{
-					Content = "Drag a pane's top grip to dock  ·  Ctrl+K search",
+					Content = $"Drag a pane's top grip to dock  ·  {ShortcutLabels.Format( "Ctrl+K" )} search",
 					MinWidth = 0,
 					TextWrap = TextWrap.NoWrap,
 					TextTrimming = TextTrimming.Ellipsis,

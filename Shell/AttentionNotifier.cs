@@ -11,7 +11,8 @@ namespace Lokn;
 /// Lokn, which hands it to the running window; it opens the panel's newest feed entry where the panel belongs, else activates the panel. A launch
 /// with <c>--open-link &lt;uri&gt;</c>, such as Remote access from the daemon's notification-area menu or a <c>loom://</c> link a browser hands to
 /// Loom, opens it as a followed link (<see cref="LoknApplication.OpenLink"/>) in this window or the running one it is forwarded to, so the module
-/// that handles it decides. It subscribes before the single-instance election, so a click that starts Lokn is not missed.
+/// that handles it decides. On macOS a browser hands the link of a scheme <c>Loom.app</c> registers to the running Loom as an open-URL request
+/// instead, which opens the same way. It subscribes before the single-instance election, so a click that starts Lokn is not missed.
 /// </remarks>
 internal sealed class AttentionNotifier : IDisposable
 {
@@ -67,7 +68,7 @@ internal sealed class AttentionNotifier : IDisposable
 			else
 				_app.Panels.Activate( _app.Panels.ResolvePanelId( panelId ) );
 		}
-		else if ( ReadLink( activation.Arguments ) is { } link && Uri.TryCreate( link, UriKind.Absolute, out var uri ) )
+		else if ( ReadLink( activation ) is { } uri )
 			_app.OpenLink( uri );
 		else if ( activation.IsInitial )
 			return;
@@ -84,5 +85,14 @@ internal sealed class AttentionNotifier : IDisposable
 				return arguments[index + 1];
 		}
 		return null;
+	}
+
+	/// <summary>Reads the link an activation asks to open: the target of an open-URL request, or the link after <see cref="OpenLinkArgument"/>.</summary>
+	private static Uri? ReadLink( ApplicationActivation activation )
+	{
+		if ( activation.Kind == ApplicationActivationKind.OpenUri )
+			return activation.Target;
+
+		return ReadLink( activation.Arguments ) is { } link && Uri.TryCreate( link, UriKind.Absolute, out var uri ) ? uri : null;
 	}
 }

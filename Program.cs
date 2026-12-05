@@ -18,7 +18,7 @@ internal static class Program
 	private static readonly LayoutSize MinimumSize = new( 640, 400 );
 
 	/// <summary>Defines the app ID Windows groups Lokn's windows and notifications under.</summary>
-	private const string ApplicationId = "dev.lokn.desktop";
+	internal const string ApplicationId = "dev.lokn.desktop";
 
 	/// <summary>Names the marker file in the data folder that makes Loom open an opaque window, written when no GPU could present a transparent one.</summary>
 	private const string OpaqueWindowMarker = "opaque-window";
@@ -36,9 +36,9 @@ internal static class Program
 		var bare = BareInstance.Parse( args );
 		if ( bare is not null )
 			BareInstance.Enter( bare );
-		// --host runs the headless daemon (docs/remote.md). Velopack still locates the install, so the daemon takes module updates, but the daemon never
-		// applies a downloaded app update itself; the installer never passes --host, so its hook arguments still reach the desktop path below.
-		var isHost = OperatingSystem.IsWindows() && args.Contains( "--host" );
+		// --host runs the headless daemon (docs/remote.md), on Windows and macOS. Velopack still locates the install, so the daemon takes module updates, but
+		// the daemon never applies a downloaded app update itself; the installer never passes --host, so its hook arguments still reach the desktop path below.
+		var isHost = (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && args.Contains( "--host" );
 		// The installer starts Loom with a hook argument and expects it to exit at once, before any window or single-instance election.
 		// An update or uninstall first stops the user's daemon gracefully, so it saves its chats and releases the installed files; after an update the
 		// daemon starts again from the new build when it ran before the update or its sign-in entry is on, and uninstalling removes that entry, which
@@ -67,9 +67,17 @@ internal static class Program
 					Installation.RemoveRegistration();
 				} ).Run();
 		}
+		// Velopack runs no hooks on macOS: Loom.app is replaced whole. AppUpdater.Restart stops the daemon before the update and leaves the marker, so
+		// the new build starts the daemon again here.
+		else if ( OperatingSystem.IsMacOS() && bare is null )
+		{
+			VelopackApp.Build().SetArgs( args ).SetAutoApplyOnStartup( !isHost && !HostRunner.IsRunning( null ) ).Run();
+			if ( !isHost && File.Exists( HostRunner.UpdateMarkerPath ) && Environment.ProcessPath is { } executable )
+				HostRunner.StartAfterUpdate( executable );
+		}
 		PerfTrace.Mark( "installer-hooks" );
 
-		if ( isHost && OperatingSystem.IsWindows() )
+		if ( isHost && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) )
 		{
 			HostRunner.Run( bare, isStop: args.Contains( "--stop" ) );
 			return;
@@ -88,13 +96,16 @@ internal static class Program
 		var version = typeof( Program ).Assembly.GetName().Version?.ToString( 3 ) ?? "1.0.0";
 		var dataFolder = LoknPaths.DataRoot;
 		// A restore the user asked for replaces the chats, so the daemon that holds them stops first and saves.
-		if ( OperatingSystem.IsWindows() && DataUpgrade.ReadPendingRestore( dataFolder ) is not null )
+		if ( (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && DataUpgrade.ReadPendingRestore( dataFolder ) is not null )
 			HostRunner.Stop( bare );
 		// Before anything reads or writes the data: copy a restore the user asked for back, and back the data up when a newer Loom first runs on it.
 		// The daemon does the same under the same mutex, so whichever starts first backs up once.
 		var upgrade = DataUpgrade.Prepare( dataFolder, version, canRestore: true );
 		DataBackups.DataFolder = dataFolder;
 		PerfTrace.Mark( "data-upgrade" );
+		// An app started from Finder or the Dock gets a bare PATH; the login shell's comes in the background, before modules start git or omp.
+		if ( OperatingSystem.IsMacOS() )
+			_ = Task.Run( ToolLocator.RefreshPath );
 
 		// Each bare folder is its own single instance, so several demos run side by side.
 		var applicationId = BareInstance.ComputeApplicationId( ApplicationId, bare );
@@ -116,13 +127,17 @@ internal static class Program
 		{
 			Title = bare is null ? "Loom" : "Loom (bare)",
 			IconPng = ReadIcon(),
-			Decorated = false,
+			// Windows and Linux get Loom's own frame and window controls; macOS keeps its native frame, with its rounded corners and traffic lights over
+			// Loom's content.
+			Decorated = WindowControls.AreNative,
+			ContentUnderTitlebar = WindowControls.AreNative,
 			// Transparency is fixed at native-window creation; the shell setting can then switch its material live.
 			Transparent = ShellBackdrop.IsSupported,
 			Background = Theme.Current.Canvas,
 			Foreground = Theme.Current.Text,
 			Size = new LayoutSize( InitialWidth, InitialHeight ),
-			MinSize = MinimumSize,
+			// On macOS a minimum size set before the window shows shrinks the window to it, so it is set once the window shows, below.
+			MinSize = OperatingSystem.IsMacOS() ? default : MinimumSize,
 			// Chat composers accept files dragged in from Explorer.
 			NativeFileDropEnabled = true,
 			Root = new ShellView( app ),
@@ -139,6 +154,10 @@ internal static class Program
 
 		using var lease = instance.Lease;
 		PerfTrace.Mark( "single-instance" );
+		// macOS hands a clicked notification to a delegate that must exist before the window opens, so the shell opens the service the Notifications
+		// module shows its notifications through; a build outside Loom.app, such as a bare instance's, gets MissingIdentity and shows none.
+		app.DesktopNotifications = OperatingSystem.IsMacOS() ? Notifications.Open( new NotificationOptions() ) : null;
+		using var desktopNotifications = app.DesktopNotifications?.Service;
 
 		// Bind before startup so feature work can queue safely while the window opens.
 		app.BindDispatcher( window.Post );
@@ -164,6 +183,19 @@ internal static class Program
 			File.WriteAllText( opaqueMarker, error.Message );
 			LogFile.Append( Path.Combine( LoknPaths.TempRoot, "graphics.log" ), $"OPAQUE {error.Message}" );
 			return true;
+		}
+		// On macOS setting a minimum size shrinks the window to it and centers it there, and a resize before the first frame leaves the backdrop material
+		// at the old size. So the minimum is set once the window shows, then the window grows back by the same amount on each side.
+		if ( OperatingSystem.IsMacOS() )
+		{
+			window.Post( () =>
+			{
+				window.MinSize = MinimumSize;
+				window.Size = new LayoutSize( InitialWidth, InitialHeight );
+				window.X = Math.Max( 0, window.X - (InitialWidth - (int)MinimumSize.Width) / 2 );
+				window.Y = Math.Max( 0, window.Y - (InitialHeight - (int)MinimumSize.Height) / 2 );
+			} );
+			MacFullRedraw.Attach( window );
 		}
 		PerfTrace.Mark( "open" );
 		// The theme is part of the shell; it loads first so every module's views draw with it.

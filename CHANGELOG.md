@@ -5,6 +5,9 @@ version being packed. Write for users: what changed for them, not how.
 
 ## 0.4.42
 
+- **Loom for Mac.** Loom now runs on Macs with Apple silicon and macOS 14 or later: download `Loom-osx.dmg` and drag Loom to
+  Applications, or run `Loom-osx-Setup.pkg`. It updates itself like Loom on Windows, and a background daemon stops before an update
+  and starts again on the new version. On a Mac the window backdrops are named **Tinted** and **Translucent**.
 - **Loom on your phone looks like Loom.** The web page now shows the same sidebar as Loom on your PC: project cards with their
   icons, chats with their emoji grouped by worktree, Scratch, and each chat's helpers with how long they ran. Chats read as they do
   on the PC too: steps along a line, file chips, diffs, command boxes with how long they took, the change card after a turn, and

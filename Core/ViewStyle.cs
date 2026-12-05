@@ -60,6 +60,14 @@ public static class ViewStyle
 	/// <summary>Retains the icon face used by icon buttons: installed Segoe Fluent Icons, or off Windows the bundled icons when it is missing.</summary>
 	private static readonly FontSource IconFont = BuildFont( "Lokn Icons", "SegoeIcons.ttf", RegularWeight, italic: false );
 
+	/// <summary>Retains the macOS faces for Chinese, Japanese and Korean text, which San Francisco and SF Mono lack; none on other systems.</summary>
+	private static readonly FontSource[] CjkFonts = OperatingSystem.IsMacOS()
+		? [SystemFonts.RegisterMacSystemFont( "Lokn CJK", "Hiragino Sans GB.ttc" ), SystemFonts.RegisterMacSystemFont( "Lokn Hangul", "AppleSDGothicNeo.ttc" )]
+		: [];
+
+	/// <summary>Gets the CJK fallback families to append to a family list, each after a comma; empty off macOS.</summary>
+	private static string CjkFamilies => string.Concat( CjkFonts.Select( font => ", " + font.Family ) );
+
 	/// <summary>Gets the app's UI face, the theme's or the one Settings picks, with emoji and symbol fallback families.</summary>
 	public static string FontFamily => Theme.Current.FontFamily;
 
@@ -67,13 +75,13 @@ public static class ViewStyle
 	/// <remarks>The emoji face comes before the symbol face: Goo takes a character from the first face that has it, and the symbol face holds
 	/// monochrome copies of most emoji, so they drew without color. A few symbols the emoji face also has, such as ▶ ✔ ⚠, draw in color too.
 	/// Code keeps the symbol face first, so diagrams in code blocks stay one color.</remarks>
-	internal static string DefaultFontFamily => $"{(OperatingSystem.IsWindows() ? "Segoe UI" : UiFonts[0].Family)}, {EmojiFont.Family}, {SymbolFont.Family}";
+	internal static string DefaultFontFamily => $"{(OperatingSystem.IsWindows() ? "Segoe UI" : UiFonts[0].Family)}, {EmojiFont.Family}, {SymbolFont.Family}{CjkFamilies}";
 
 	/// <summary>Gets the code face, the one Settings picks or Loom's own, with Unicode fallback families, in every weight and slant.</summary>
 	public static string CodeFontFamily => Theme.Current.CodeFont is { Length: > 0 } picked ? $"{picked}, {DefaultCodeFontFamily}" : DefaultCodeFontFamily;
 
 	/// <summary>Gets Loom's own monospace face with Unicode fallback families.</summary>
-	private static string DefaultCodeFontFamily => $"{CodeFont.Family}, {SymbolFont.Family}, {EmojiFont.Family}";
+	private static string DefaultCodeFontFamily => $"{CodeFont.Family}, {SymbolFont.Family}, {EmojiFont.Family}{CjkFamilies}";
 
 	/// <summary>Gets the registered symbol face's family, for markers that must not fall back to an unregistered font.</summary>
 	public static string SymbolFontFamily => SymbolFont.Family;

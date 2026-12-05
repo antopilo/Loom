@@ -43,7 +43,10 @@ internal static class UpgradeChecks
 		CheckBackups();
 		if ( !OperatingSystem.IsWindows() )
 		{
-			Console.WriteLine( "SKIP upgrade: the daemon and the fixture's modules run on Windows only." );
+			// The update hooks' daemon restart is the app's own, so it runs wherever the daemon does; the fixtures' modules are Windows builds.
+			if ( OperatingSystem.IsMacOS() )
+				await CheckDaemonUpdateAsync();
+			Console.WriteLine( "SKIP upgrade: the fixture's modules run on Windows only." );
 			return;
 		}
 		CheckDefaults();
@@ -304,6 +307,7 @@ internal static class UpgradeChecks
 	/// <summary>Checks the app update's daemon hooks with a bare daemon: stopping for the update records that it ran, and it starts again afterwards
 	/// without a sign-in entry; with no record it stays stopped.</summary>
 	[SupportedOSPlatform( "windows" )]
+	[SupportedOSPlatform( "macos" )]
 	private static async Task CheckDaemonUpdateAsync()
 	{
 		if ( RemoteGatewayChecks.FindLoom() is not { } loom )

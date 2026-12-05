@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using Goo;
 using Lokn.Core;
@@ -15,20 +16,25 @@ internal static class NotificationSettings
 		defaultValue: true,
 		category: "Alerts" );
 
-	/// <summary>Defines whether a Windows notification appears when a panel starts waiting while Lokn is in the background.</summary>
+	/// <summary>Defines whether a Windows or macOS notification appears when a panel starts waiting while Lokn is in the background.</summary>
 	internal static readonly Setting<bool> Desktop = new(
 		"notifications.desktop",
-		"Windows notifications",
-		"Show a Windows notification when Lokn is in the background.",
+		OperatingSystem.IsMacOS() ? "macOS notifications" : "Windows notifications",
+		OperatingSystem.IsMacOS() ? "Show a macOS notification when Loom is in the background." : "Show a Windows notification when Lokn is in the background.",
 		defaultValue: true,
-		category: "Alerts" );
+		category: "Alerts" )
+	{
+		// macOS can turn Loom's notifications off itself, or give a build outside Loom.app none; the row says so.
+		Note = OperatingSystem.IsMacOS() ? app => app.GetModule<NotificationsModule>().BuildDesktopNote() : null,
+	};
 }
 
-/// <summary>Records panels that wait for the user in the feed, chimes, and shows Windows notifications while Lokn is in the background.</summary>
+/// <summary>Records panels that wait for the user in the feed, chimes, and shows Windows or macOS notifications while Lokn is in the background.</summary>
 /// <remarks>
-/// A request the user cannot see goes into the feed, a soft chime plays, and while Lokn is in the background a silent Windows notification
-/// appears; the shell opens the clicked notification. Acknowledging the request marks its feed entries read and removes its Windows
-/// notification. Notifications posted straight to the feed, such as GitHub updates, chime once per burst.
+/// A request the user cannot see goes into the feed, a soft chime plays, and while Lokn is in the background a silent Windows or macOS notification
+/// appears; the shell opens the clicked notification. Acknowledging the request marks its feed entries read and removes its notification. Notifications
+/// posted straight to the feed, such as GitHub updates, chime once per burst. macOS asks the user to allow Loom's notifications the first time Loom has
+/// one to show, or when the user turns them on in Settings.
 /// </remarks>
 internal sealed class NotificationAlerts
 {
@@ -41,8 +47,20 @@ internal sealed class NotificationAlerts
 	/// <summary>Stores the application whose panels are watched.</summary>
 	private readonly LoknApplication _app;
 
-	/// <summary>Tracks panels whose Windows notification may still be in the notification center.</summary>
+	/// <summary>Tracks panels whose Windows or macOS notification may still be in the notification center.</summary>
 	private readonly HashSet<Guid> _notified = [];
+
+	/// <summary>Stores the macOS notification service the shell opened; null on other platforms, or where macOS gave Loom none.</summary>
+	private readonly NotificationService? _service;
+
+	/// <summary>Holds what macOS last reported about Loom's notifications, which the Settings row shows.</summary>
+	private readonly State<NotificationPermission> _permission = new( NotificationPermission.Unknown );
+
+	/// <summary>Reports whether macOS is asking the user to allow Loom's notifications, so the question is asked once at a time.</summary>
+	private bool _isAsking;
+
+	/// <summary>Stores the Desktop setting as last read, so turning it on can be told apart from other setting changes.</summary>
+	private bool _isDesktop;
 
 	/// <summary>Chains native notification work on worker threads so it runs in order and off the UI thread.</summary>
 	private Task _work = Task.CompletedTask;
@@ -53,7 +71,7 @@ internal sealed class NotificationAlerts
 	/// <summary>Stores when the last chime for a feed post played.</summary>
 	private DateTimeOffset _lastChime;
 
-	/// <summary>Starts watching panel requests and the feed, and registers for Windows notifications when they are on.</summary>
+	/// <summary>Starts watching panel requests and the feed, and registers for Windows notifications or reads macOS's permission when they are on.</summary>
 	internal NotificationAlerts( ModuleContext context )
 	{
 		_context = context;
@@ -66,6 +84,16 @@ internal sealed class NotificationAlerts
 		// nothing and shows no Windows notification, since the shortcut and protocol belong to the user's own Loom.
 		if ( OperatingSystem.IsWindows() && app.ApplicationId.Length > 0 && NotificationIdentity.CanInstall && app.Settings.Get( NotificationSettings.Desktop ) )
 			UpdateRegistration();
+		if ( OperatingSystem.IsMacOS() && app.DesktopNotifications is { Status: NotificationStatus.Success, Service: { } service } )
+		{
+			_service = service;
+			_isDesktop = app.Settings.Get( NotificationSettings.Desktop );
+			app.Settings.Changed += UpdateSettings;
+			// The user may change Loom's notifications in System Settings meanwhile, so returning to Loom reads them again.
+			if ( app.Window is { } window )
+				window.FocusChanged += UpdateFocus;
+			UpdatePermission();
+		}
 	}
 
 	/// <summary>Stops watching.</summary>
@@ -74,6 +102,40 @@ internal sealed class NotificationAlerts
 		_app.Panels.AttentionRequested -= UpdateRequested;
 		_app.Panels.AttentionCleared -= UpdateCleared;
 		_app.Notifications.Posted -= UpdatePosted;
+		if ( _service is null )
+			return;
+
+		_app.Settings.Changed -= UpdateSettings;
+		if ( _app.Window is { } window )
+			window.FocusChanged -= UpdateFocus;
+	}
+
+	/// <summary>Builds the Settings row's note about macOS notifications: why macOS shows none, with the way to change that; null when they work.</summary>
+	internal Blob? BuildDesktopNote()
+	{
+		var theme = Theme.Current;
+		var status = _app.DesktopNotifications?.Status;
+		if ( status is null || status == NotificationStatus.Success && (_permission.Value is not (NotificationPermission.Denied or NotificationPermission.Disabled)
+			|| !_app.Settings.Get( NotificationSettings.Desktop )) )
+			return null;
+
+		var text = new Text
+		{
+			Content = status switch
+			{
+				NotificationStatus.Success => "macOS has notifications for Loom turned off.",
+				NotificationStatus.MissingIdentity => "macOS shows notifications only for Loom.app, not for a bare instance or a build run from its folder.",
+				_ => $"macOS notifications are unavailable: {_app.DesktopNotifications?.Error}",
+			},
+			Color = theme.Accent,
+			FontSize = theme.FontSize - 1,
+		};
+		if ( status != NotificationStatus.Success )
+			return text;
+
+		var button = theme.BuildButton( "Open System Settings", () => OpenSystemSettings( _app.ApplicationId ) );
+		button.AccessibilityName = "Open Loom's notification settings in System Settings";
+		return new Row { AlignItems = AlignItems.Center, FlexWrap = FlexWrap.Wrap, Gap = theme.Spacing, Children = [text, button] };
 	}
 
 	/// <summary>Records, chimes and, in the background, notifies for a panel that started waiting out of the user's sight.</summary>
@@ -96,6 +158,8 @@ internal sealed class NotificationAlerts
 			AttentionChime.Play();
 		if ( !isFocused && _app.ApplicationId.Length > 0 && OperatingSystem.IsWindows() && _app.Settings.Get( NotificationSettings.Desktop ) && NotificationIdentity.CanInstall )
 			UpdateNotification( panel.Id, attention );
+		else if ( !isFocused && _service is not null && OperatingSystem.IsMacOS() && _app.Settings.Get( NotificationSettings.Desktop ) )
+			UpdateMacNotification( _service, panel.Id, attention );
 	}
 
 	/// <summary>Chimes for a notification posted straight to the feed; panel requests already chimed when they were recorded.</summary>
@@ -121,12 +185,105 @@ internal sealed class NotificationAlerts
 		Enqueue( () => WindowsToast.Show( identifier, tag, content ), isReported: true );
 	}
 
-	/// <summary>Marks the feed entries of a panel the user acknowledged read, and removes its Windows notification.</summary>
+	/// <summary>Shows a silent macOS notification for a waiting panel, first asking the user to allow Loom's notifications if macOS has not yet.</summary>
+	[SupportedOSPlatform( "macos" )]
+	private void UpdateMacNotification( NotificationService service, Guid panelId, PanelAttention attention )
+	{
+		var tag = panelId.ToString( "N" );
+		var message = new NotificationMessage { Id = tag, Title = attention.Title, Body = attention.Message, Payload = tag, Silent = true };
+		_notified.Add( panelId );
+		Observe( service.ShowAsync( message ), result =>
+		{
+			_permission.Value = result.Permission;
+			if ( result.Status == NotificationStatus.PermissionRequired )
+			{
+				// The first notification is the moment the question makes sense; once allowed, it shows unless the user has looked at the panel meanwhile.
+				UpdateAsking( service, () =>
+				{
+					if ( _notified.Contains( panelId ) && _app.Window?.IsFocused != true )
+						UpdateMacNotification( service, panelId, attention );
+				} );
+			}
+			else if ( result.Status == NotificationStatus.Failed )
+				ReportFailure( new InvalidOperationException( $"macOS did not show a notification: {result.Error}" ) );
+			else if ( result.Status == NotificationStatus.Accepted && !_notified.Contains( panelId ) )
+			{
+				// The user looked at the panel while macOS was still taking the notification, whose removal came too early.
+				_ = service.RemoveAsync( tag );
+			}
+		} );
+	}
+
+	/// <summary>Asks the user to allow Loom's notifications, unless macOS is asking already, and runs an action once they are allowed.</summary>
+	[SupportedOSPlatform( "macos" )]
+	private void UpdateAsking( NotificationService service, Action? allowed )
+	{
+		if ( _isAsking )
+			return;
+
+		_isAsking = true;
+		Observe( service.RequestPermissionAsync(), result =>
+		{
+			_isAsking = false;
+			_permission.Value = result.Permission;
+			if ( result.Status == NotificationStatus.Failed )
+				ReportFailure( new InvalidOperationException( $"macOS could not ask to allow notifications: {result.Error}" ) );
+			else if ( result.Permission == NotificationPermission.Granted )
+				allowed?.Invoke();
+		} );
+	}
+
+	/// <summary>Reads whether macOS allows Loom's notifications, for the Settings row.</summary>
+	private void UpdatePermission()
+	{
+		if ( _service is { } service && OperatingSystem.IsMacOS() )
+			Observe( service.GetPermissionAsync(), result => _permission.Value = result.Permission );
+	}
+
+	/// <summary>Reads macOS's permission again when the user returns to Loom, which they may have changed in System Settings.</summary>
+	private void UpdateFocus( bool isFocused )
+	{
+		if ( isFocused )
+			UpdatePermission();
+	}
+
+	/// <summary>Asks to allow macOS notifications when the user turns them on in Settings and macOS has not asked yet.</summary>
+	private void UpdateSettings()
+	{
+		var isDesktop = _app.Settings.Get( NotificationSettings.Desktop );
+		var isTurnedOn = isDesktop && !_isDesktop;
+		_isDesktop = isDesktop;
+		if ( isTurnedOn && _service is { } service && OperatingSystem.IsMacOS() && _permission.Value == NotificationPermission.NotDetermined )
+			UpdateAsking( service, null );
+	}
+
+	/// <summary>Runs a handler on the UI thread with the result of a macOS notification call, whose completion arrives on a native thread.</summary>
+	private void Observe( Task<NotificationResult> task, Action<NotificationResult> handle ) => task.ContinueWith( done => _context.Post( () =>
+	{
+		if ( done.Exception is { } error )
+			ReportFailure( error.GetBaseException() );
+		else
+			handle( done.Result );
+	} ), TaskScheduler.Default );
+
+	/// <summary>Opens Loom's page of System Settings › Notifications.</summary>
+	private static void OpenSystemSettings( string identifier ) =>
+		Process.Start( new ProcessStartInfo( $"x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={Uri.EscapeDataString( identifier )}" )
+		{
+			UseShellExecute = true,
+		} )?.Dispose();
+
+	/// <summary>Marks the feed entries of a panel the user acknowledged read, and removes its Windows or macOS notification.</summary>
 	private void UpdateCleared( Guid panelId )
 	{
 		_app.Notifications.MarkPanelRead( panelId );
-		if ( _notified.Remove( panelId ) && OperatingSystem.IsWindows() )
+		if ( !_notified.Remove( panelId ) )
+			return;
+
+		if ( OperatingSystem.IsWindows() )
 			UpdateRemoval( panelId.ToString( "N" ) );
+		else if ( _service is { } service && OperatingSystem.IsMacOS() )
+			Observe( service.RemoveAsync( panelId.ToString( "N" ) ), _ => { } );
 	}
 
 	/// <summary>Removes a notification from the notification center.</summary>

@@ -84,7 +84,7 @@ public sealed class OmpModule : ILoknModule, IAgentService
 				Order = 20,
 				CheckAsync = CheckInstallAsync,
 				FixLabel = "Install",
-				FixAsync = OperatingSystem.IsWindows() ? ( progress, cancellationToken ) => Service.InstallAsync( progress, cancellationToken ) : null,
+				FixAsync = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? ( progress, cancellationToken ) => Service.InstallAsync( progress, cancellationToken ) : null,
 			} )
 			.Contribute( SetupItem.Point, new SetupItem
 			{

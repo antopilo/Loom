@@ -167,7 +167,8 @@ as a normal workspace panel, with the titlebar, sidebar, and pane navigation sti
 available. **Open Settings** in the command palette opens the same panel.
 
 **Window backdrop** under Settings › Shell › Appearance chooses an opaque window,
-wallpaper-based **Mica**, or desktop-blurring **Acrylic**. Mica is the default.
+wallpaper-based **Mica**, or desktop-blurring **Acrylic**. Mica is the default. On a Mac
+the same two choices are named **Tinted** and **Translucent**, and on Linux there is one, **Glass**.
 The titlebar, sidebar, status bar, and space around opaque content panels reveal the
 material; unsupported system compositors use the theme's normal canvas color.
 
@@ -361,6 +362,14 @@ exit leaves the output and Enter restarts it. Terminals reopen after a restart i
 the directory the shell last reported (OSC 7 or OSC 9;9). ANSI colors are the
 `Ansi*` tokens in `theme.json`.
 
+On macOS the shell runs in a pseudoterminal. Blank, the **Terminal shell** setting starts
+your login shell (`$SHELL`, usually zsh) as a login shell, as Terminal does, so your
+profile sets PATH; **Terminal: new zsh**, **bash** and others appear for the shells
+installed. Cmd+C copies a selection, Cmd+V pastes, and Cmd shortcuts stay with Loom;
+Ctrl+C always interrupts and Ctrl+V reaches the program. Option is Meta, so Option+B and
+Option+F move by words, except for keys your keyboard layout needs Option for, such as
+@ or [ on many European layouts and accents such as Option+E, which type as usual.
+
 ## Conversations and accounts
 
 The Conversations panel groups tasks under projects, with a working directory for
@@ -526,13 +535,16 @@ description in a client.
 
 When a chat finishes its turn or asks you a question, its pane gets a calm blue
 outline until you click into it. If you are in another pane, a soft two-note chime
-plays; if Loom is in the background, a silent Windows notification also appears, and
+plays; if Loom is in the background, a silent Windows or macOS notification also appears, and
 clicking it brings Loom forward on that chat. Nothing plays for the chat you are
 already looking at. **Chime when a panel needs you** and **Notify when a panel needs
 you** under Settings › Notifications (the Notifications module's tab) turn each off. Windows only shows notifications
 for apps in the Start menu, so Loom keeps a `Loom` shortcut there and a per-user
 `lokn-notification:` protocol for the click, both pointing at the executable you
-last ran. Loom runs as a single instance: launching it again brings the open window
+last ran. macOS asks whether to allow Loom's notifications the first time Loom has one
+to show, or when you turn them on in Settings; if they are off in System Settings ›
+Notifications, the setting says so and opens that page. Only `Loom.app` shows macOS
+notifications, not a bare instance. Loom runs as a single instance: launching it again brings the open window
 forward.
 
 Each of those requests is also kept in the notification feed. **Notifications**, under

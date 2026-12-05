@@ -5,13 +5,15 @@ using Lokn.Core;
 namespace Lokn;
 
 /// <summary>Draws the daemon's icon in the notification area: Loom's icon from an executable's icon resource at the size asked for, with a dot in
-/// its bottom-right corner whose colour tells the daemon's state, green running, orange needs you, red error.</summary>
+/// its bottom-right corner whose colour tells the daemon's state, green running, orange needs you, red error. On macOS the same icon and dot become
+/// the pixels of the menu bar's status item (<see cref="ComposeRgba"/>).</summary>
 /// <remarks>
 /// Without GDI+ the icon is composed in managed memory: the base icon's frame nearest above the size is read as 32-bit straight-alpha pixels,
 /// box-filtered down to the size, cut out around the dot so it reads on any taskbar, and the anti-aliased dot drawn over it. The pixels become an
 /// icon through a 32-bit DIB section. The caller destroys the returned icon with <see cref="DestroyIcon"/>.
 /// </remarks>
 [SupportedOSPlatform( "windows" )]
+[SupportedOSPlatform( "macos" )]
 internal static unsafe class HostTrayIcon
 {
 	/// <summary>Defines the icon group the C# compiler gives an application icon, <c>IDI_APPLICATION</c>'s number.</summary>
@@ -55,6 +57,7 @@ internal static unsafe class HostTrayIcon
 	/// <param name="size">The width and height in pixels.</param>
 	/// <param name="state">The state the dot shows.</param>
 	/// <returns>The icon, or 0 when it could not be created.</returns>
+	[SupportedOSPlatform( "windows" )]
 	internal static nint Create( nint module, int size, HostState state )
 	{
 		var pixels = LoadBase( module, size ) ?? new uint[size * size];
@@ -62,8 +65,37 @@ internal static unsafe class HostTrayIcon
 		return CreateIcon( pixels, size );
 	}
 
+	/// <summary>Composes the icon for a state at a size from premultiplied RGBA base pixels, such as Loom's decoded PNG, as straight-alpha RGBA bytes.</summary>
+	/// <param name="basePixels">The base image's premultiplied RGBA bytes, top row first.</param>
+	/// <param name="width">The base image's width.</param>
+	/// <param name="height">The base image's height.</param>
+	/// <param name="size">The width and height of the icon in pixels.</param>
+	/// <param name="state">The state the dot shows.</param>
+	internal static byte[] ComposeRgba( ReadOnlySpan<byte> basePixels, int width, int height, int size, HostState state )
+	{
+		var source = new uint[width * height];
+		for ( var index = 0; index < source.Length; index++ )
+		{
+			var alpha = basePixels[index * 4 + 3];
+			source[index] = alpha == 0 ? 0 : Pack( alpha / 255.0, basePixels[index * 4] * 255.0 / alpha, basePixels[index * 4 + 1] * 255.0 / alpha, basePixels[index * 4 + 2] * 255.0 / alpha );
+		}
+		var pixels = Resample( source, width, height, size );
+		DrawDot( pixels, size, ComputeColor( state ) );
+		var rgba = new byte[size * size * 4];
+		for ( var index = 0; index < pixels.Length; index++ )
+		{
+			var pixel = pixels[index];
+			rgba[index * 4] = (byte)(pixel >> 16);
+			rgba[index * 4 + 1] = (byte)(pixel >> 8);
+			rgba[index * 4 + 2] = (byte)pixel;
+			rgba[index * 4 + 3] = (byte)(pixel >> 24);
+		}
+		return rgba;
+	}
+
 	/// <summary>Reads an icon's pixels as straight-alpha <c>0xAARRGGBB</c>, top row first.</summary>
 	/// <returns>The pixels and the icon's size, or null for an icon without a colour bitmap.</returns>
+	[SupportedOSPlatform( "windows" )]
 	internal static (uint[] Pixels, int Width, int Height)? ReadPixels( nint icon )
 	{
 		IconInfo info;
@@ -106,11 +138,13 @@ internal static unsafe class HostTrayIcon
 	}
 
 	/// <summary>Destroys an icon this class created.</summary>
+	[SupportedOSPlatform( "windows" )]
 	[DllImport( "user32.dll" )]
 	internal static extern int DestroyIcon( nint icon );
 
 	/// <summary>Reads the base icon at a size from the module's icon group: the smallest frame not smaller than the size, else the largest, scaled down.</summary>
 	/// <returns>The pixels, or null when the module has no such icon.</returns>
+	[SupportedOSPlatform( "windows" )]
 	private static uint[]? LoadBase( nint module, int size )
 	{
 		var group = ReadResource( module, IconGroupId, IconGroupResourceType );

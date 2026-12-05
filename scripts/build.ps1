@@ -16,11 +16,11 @@ param(
 	[string] $Configuration
 )
 
-. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot/common.ps1"
 
 $Configuration = Resolve-Configuration $Configuration
 Write-Host "Building Lokn ($Configuration)..."
-dotnet build "$RepoRoot\tests\Lokn.Tests" -c $Configuration -nologo -v q
+dotnet build "$RepoRoot/tests/Lokn.Tests" -c $Configuration -nologo -v q
 if ( $LASTEXITCODE -ne 0 )
 {
 	Write-Host "BUILD FAILED ($Configuration)"

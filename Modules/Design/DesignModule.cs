@@ -39,6 +39,9 @@ public sealed partial class DesignModule : ILoknModule
 		"folder": { "type": "string", "description": "The project folder the design belongs to; defaults to your chat's working folder." }
 		""";
 
+	/// <summary>Gets whether Loom has a browser to show the studio in: WebView2 on Windows, WebKit on macOS.</summary>
+	private static bool HasBrowser => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+
 	/// <summary>Stores the server once a tool started it, or null.</summary>
 	private DesignServer? _server;
 
@@ -51,10 +54,10 @@ public sealed partial class DesignModule : ILoknModule
 	/// <summary>Gets the Conversations module, which knows the folder each chat works in, and Browser, whose tools show the studio and take snapshots.</summary>
 	public IReadOnlyList<string> Dependencies => ["conversations", "browser"];
 
-	/// <summary>Registers the design tools.</summary>
+	/// <summary>Registers the design tools; the studio tools where Loom has a browser, on Windows and macOS.</summary>
 	public void Register( ModuleBuilder builder )
 	{
-		if ( OperatingSystem.IsWindows() )
+		if ( HasBrowser )
 			RegisterStudioTools( builder );
 
 		RegisterFileTools( builder );
@@ -170,7 +173,7 @@ public sealed partial class DesignModule : ILoknModule
 	/// <summary>Follows the chats on this PC, so a design opens as soon as an agent works on it.</summary>
 	public void Start( ModuleContext context )
 	{
-		if ( !OperatingSystem.IsWindows() )
+		if ( !HasBrowser )
 			return;
 
 		LoadKnown();

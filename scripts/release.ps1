@@ -5,11 +5,14 @@ Publishes a Loom release to GitHub: the app, and the modules whose version is ne
 .DESCRIPTION
 Builds the installer with scripts/installer.ps1 and uploads it as the GitHub release v<Version>,
 where installed copies of Loom find it through Velopack. The latest earlier release is downloaded
-first, so vpk also builds a small delta package from it.
+first, so vpk also builds a small delta package from it. On a Mac it builds and uploads the macOS
+packages (Velopack's osx channel) and the disk image Loom-osx.dmg into the same release, beside the
+Windows ones, whichever platform released first.
 
 Then every module whose <Version> is not in the feed yet is published as a module update: its DLL
 and an updated modules.json go to the pre-release tagged 'modules'. Velopack reads stable releases
-only, so it ignores that release.
+only, so it ignores that release. A Mac publishes its own builds of the modules, <name>-<version>-osx.dll,
+listed in modules-osx.json, since a module can build differently per platform.
 
 -ModulesOnly publishes module updates alone, built from the current source. An installed Loom loads
 a module update only when every type and member the module uses exists in that Loom; elsewhere the
@@ -54,13 +57,18 @@ param(
 	[switch] $DryRun
 )
 
-. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot/common.ps1"
 
-$Version = ( [xml]( Get-Content "$RepoRoot\Lokn.csproj" -Raw ) ).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+$Version = Get-LoknVersion
 $slug = ( [uri]$Repository ).AbsolutePath.Trim( '/' ) -replace '\.git$', ''
 $api = "https://api.github.com/repos/$slug"
-$output = "$RepoRoot\artifacts\release"
-$modules = "$RepoRoot\artifacts\publish\win-x64\modules"
+$output = "$RepoRoot/artifacts/release"
+# Each platform's app releases are a Velopack channel, and its module updates have their own index and file names.
+$runtime = Get-LoknRuntime
+$channel = if ( $IsMacOS ) { 'osx' } else { 'win' }
+$modules = if ( $IsMacOS ) { "$RepoRoot/artifacts/publish/$runtime/Loom.app/Contents/MacOS/modules" } else { "$RepoRoot\artifacts\publish\win-x64\modules" }
+$indexName = if ( $IsMacOS ) { 'modules-osx.json' } else { 'modules.json' }
+$moduleSuffix = if ( $IsMacOS ) { '-osx' } else { '' }
 
 function Stop-Release( [string] $Reason )
 {
@@ -160,7 +168,9 @@ try
 	# The app: build the installer next to the latest earlier release, so vpk adds a delta package, then upload it as v<Version>.
 	if ( -not $ModulesOnly )
 	{
-		if ( $Token -and ( Invoke-GitHub Get "$api/releases/tags/v$Version" ) )
+		# The other platform may have released this version already; its release takes this platform's packages too.
+		$existing = if ( $Token ) { Invoke-GitHub Get "$api/releases/tags/v$Version" }
+		if ( $existing -and ( @( $existing.assets.name ) -contains "releases.$channel.json" ) )
 		{
 			# A release made on a PC pushes its tag, which starts the workflow again; that run has nothing to do.
 			if ( $isCi -and $env:GITHUB_REF_TYPE -eq 'tag' )
@@ -187,7 +197,7 @@ try
 			}
 		}
 
-		& "$PSScriptRoot\installer.ps1" -Version $Version -Output $output
+		& "$PSScriptRoot/installer.ps1" -Version $Version -Output $output
 		if ( $LASTEXITCODE -ne 0 )
 		{
 			Stop-Release 'the installer build failed'
@@ -195,16 +205,24 @@ try
 
 		if ( -not $DryRun )
 		{
-			dotnet vpk upload github --repoUrl $Repository --token $Token --outputDir $output --publish --releaseName "Loom $Version" --tag "v$Version" --targetCommitish ( git -C $RepoRoot rev-parse HEAD )
+			dotnet vpk upload github --repoUrl $Repository --token $Token --outputDir $output --merge --publish --releaseName "Loom $Version" --tag "v$Version" --targetCommitish ( git -C $RepoRoot rev-parse HEAD )
 			if ( $LASTEXITCODE -ne 0 )
 			{
 				Stop-Release 'vpk upload failed'
+			}
+
+			# vpk uploads Velopack's packages only; the disk image goes beside them.
+			if ( $IsMacOS )
+			{
+				$appRelease = Invoke-GitHub Get "$api/releases/tags/v$Version"
+				$imageUpload = $appRelease.upload_url -replace '\{.*\}$', ''
+				Invoke-RestMethod -Method Post -Uri "$( $imageUpload )?name=Loom-osx.dmg" -Headers $script:headers -InFile "$output/Loom-osx.dmg" -ContentType 'application/octet-stream' | Out-Null
 			}
 		}
 	}
 	else
 	{
-		& "$PSScriptRoot\publish.ps1"
+		& "$PSScriptRoot/publish.ps1"
 		if ( $LASTEXITCODE -ne 0 )
 		{
 			Stop-Release 'the publish failed'
@@ -229,7 +247,7 @@ finally
 
 # The modules: read the published index, then add every module whose version it lacks.
 $release = if ( $Token ) { Invoke-GitHub Get "$api/releases/tags/modules" }
-$indexAsset = $release.assets | Where-Object name -EQ 'modules.json'
+$indexAsset = $release.assets | Where-Object name -EQ $indexName
 $published = @()
 if ( $indexAsset )
 {
@@ -253,7 +271,7 @@ $new = @( Get-ChildItem $modules -Filter 'Lokn.Modules.*.dll' | ForEach-Object {
 	$same = $published | Where-Object { $_.name -eq $name -and $_.version -eq $moduleVersion }
 	if ( -not $same )
 	{
-		[pscustomobject]@{ name = $name; version = $moduleVersion; file = "$name-$moduleVersion.dll"; sha256 = $hash; app = $Version; path = $_.FullName }
+		[pscustomobject]@{ name = $name; version = $moduleVersion; file = "$name-$moduleVersion$moduleSuffix.dll"; sha256 = $hash; app = $Version; path = $_.FullName }
 	}
 	else
 	{
@@ -277,7 +295,7 @@ if ( $new.Count -gt 0 -and -not $DryRun )
 			tag_name = 'modules'
 			name = 'Module updates'
 			prerelease = $true
-			body = "Module DLLs and modules.json for Loom's module updates. Installed copies of Loom read this release; do not delete it."
+			body = "Module DLLs and modules.json (modules-osx.json on macOS) for Loom's module updates. Installed copies of Loom read this release; do not delete it."
 		}
 	}
 
@@ -295,7 +313,7 @@ if ( $new.Count -gt 0 -and -not $DryRun )
 		Invoke-RestMethod -Method Delete -Uri $indexAsset.url -Headers $script:headers | Out-Null
 	}
 
-	Invoke-RestMethod -Method Post -Uri "$( $upload )?name=modules.json" -Headers $script:headers -InFile $index -ContentType 'application/json' | Out-Null
+	Invoke-RestMethod -Method Post -Uri "$( $upload )?name=$indexName" -Headers $script:headers -InFile $index -ContentType 'application/json' | Out-Null
 	Remove-Item $index
 }
 

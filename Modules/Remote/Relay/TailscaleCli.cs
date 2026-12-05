@@ -19,10 +19,12 @@ public static partial class TailscaleCli
 	/// <summary>How long one command may run; Serve and Funnel wait without end when the tailnet has not enabled HTTPS certificates or Funnel.</summary>
 	private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds( 60 );
 
-	/// <summary>Finds <c>tailscale.exe</c> in Tailscale's install folder or on PATH, or null when Tailscale is not installed.</summary>
+	/// <summary>Finds <c>tailscale.exe</c> in Tailscale's install folder or on PATH, or null when Tailscale is not installed. On macOS the app's own
+	/// executable doubles as the command line, and Homebrew's folders count too, since an app opened from the Finder has a short PATH.</summary>
 	public static string? FindExecutable()
 	{
-		string[] installed = OperatingSystem.IsWindows() ? [Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.ProgramFiles ), "Tailscale", "tailscale.exe" )] : [];
+		string[] installed = OperatingSystem.IsWindows() ? [Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.ProgramFiles ), "Tailscale", "tailscale.exe" )]
+			: OperatingSystem.IsMacOS() ? ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"] : [];
 		return ToolLocator.Find( "tailscale", installed );
 	}
 
@@ -155,12 +157,15 @@ public static partial class TailscaleCli
 	internal static string? DescribeProblem( TailscaleStatus status ) => status.BackendState switch
 	{
 		"Running" => null,
-		"NeedsLogin" => "Tailscale is not signed in. Sign in from the Tailscale icon in the taskbar" + ( status.AuthUrl is { } url ? " or at " + url : "" ) + ", then try again.",
+		"NeedsLogin" => $"Tailscale is not signed in. Sign in from the Tailscale icon in the {TrayName}" + ( status.AuthUrl is { } url ? " or at " + url : "" ) + ", then try again.",
 		"NeedsMachineAuth" => "This PC waits for a tailnet admin to approve it in the Tailscale admin console.",
-		"Stopped" => "Tailscale is disconnected. Connect it from the Tailscale icon in the taskbar, then try again.",
+		"Stopped" => $"Tailscale is disconnected. Connect it from the Tailscale icon in the {TrayName}, then try again.",
 		"Starting" or "NoState" or "" => "Tailscale is still starting; try again in a moment.",
 		_ => $"Tailscale is not connected (state {status.BackendState}).",
 	};
+
+	/// <summary>Gets where Tailscale's icon lives: the taskbar, or the macOS menu bar.</summary>
+	private static string TrayName => OperatingSystem.IsMacOS() ? "menu bar" : "taskbar";
 
 	/// <summary>Turns the HTTPS proxy of <paramref name="port"/> on, with or without Funnel.</summary>
 	private static async Task ApplyAsync( int port, bool funnel, CancellationToken cancellationToken )

@@ -1,18 +1,19 @@
 using System.Collections;
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Lokn.Core;
 
-/// <summary>Runs one Linux terminal session and delivers output before its exit callback.</summary>
-internal sealed partial class LinuxWorkspacePty : IWorkspacePty
+/// <summary>Runs one Linux or macOS terminal session and delivers output before its exit callback.</summary>
+internal sealed partial class UnixWorkspacePty : IWorkspacePty
 {
 	/// <summary>Defines the errno reported when a signal interrupts the operation.</summary>
 	private const int Interrupted = 4;
 
-	/// <summary>Defines the terminal driver request that sets the window size.</summary>
-	private const nuint SetWindowSize = 0x5414;
+	/// <summary>Defines the errno reported for a process that is gone.</summary>
+	private const int NoSuchProcess = 3;
 
 	/// <summary>Defines the signal that ends the terminal session.</summary>
 	private const int HangupSignal = 1;
@@ -20,8 +21,21 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 	/// <summary>Defines the pidfd_open system call number, the same on every Linux architecture .NET runs on.</summary>
 	private const nint PidFdOpenCall = 434;
 
-	/// <summary>Stores the terminal master, input wakeup and child exit descriptors.</summary>
-	private readonly int _master, _wakeup, _process;
+	/// <summary>Defines the file descriptor flag request, F_SETFD, the same on Linux and macOS.</summary>
+	private const int SetDescriptorFlags = 2;
+
+	/// <summary>Defines the file status flag request, F_SETFL, the same on Linux and macOS.</summary>
+	private const int SetStatusFlags = 4;
+
+	/// <summary>Defines the descriptor flag that closes it in programs this process starts, FD_CLOEXEC.</summary>
+	private const int CloseOnExec = 1;
+
+	/// <summary>Defines the open mode for reading and writing, O_RDWR.</summary>
+	private const int ReadWrite = 2;
+
+	/// <summary>Stores the terminal master, the wakeup read end, the wakeup write end (the same eventfd on Linux) and the child exit descriptor, -1 when
+	/// the child ended before it could be watched.</summary>
+	private readonly int _master, _wakeup, _wakeupWriter, _process;
 
 	/// <summary>Stores the session leader to signal and reap.</summary>
 	private readonly int _pid;
@@ -45,42 +59,54 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 	private bool _closed;
 
 	/// <summary>Starts the terminal thread with the open descriptors.</summary>
-	private LinuxWorkspacePty( int master, int wakeup, int process, int pid, Action<string> output, Action<int> exited )
+	private UnixWorkspacePty( int master, (int Read, int Write) wakeup, int process, int pid, Action<string> output, Action<int> exited )
 	{
-		(_master, _wakeup, _process, _pid) = (master, wakeup, process, pid);
+		(_master, _wakeup, _wakeupWriter, _process, _pid) = (master, wakeup.Read, wakeup.Write, process, pid);
 		(_onOutput, _onExited) = (output, exited);
 		new Thread( Run ) { IsBackground = true, Name = "Terminal I/O" }.Start();
 	}
 
+	/// <summary>Gets the terminal driver request that sets the window size, TIOCSWINSZ.</summary>
+	private static nuint SetWindowSize => OperatingSystem.IsMacOS() ? 0x80087467 : 0x5414;
+
+	/// <summary>Gets the open flag that keeps a terminal from becoming the opener's controlling terminal, O_NOCTTY.</summary>
+	private static int NoControllingTerminal => OperatingSystem.IsMacOS() ? 0x20000 : 0x100;
+
+	/// <summary>Gets the status flag for reads and writes that never wait, O_NONBLOCK.</summary>
+	private static int NonBlocking => OperatingSystem.IsMacOS() ? 0x4 : 0x800;
+
+	/// <summary>Gets whether variadic C arguments go on the stack rather than in registers, as on Apple silicon.</summary>
+	private static bool HasStackVariadics => OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+
 	/// <summary>Starts a program with its own session and controlling terminal.</summary>
-	internal static unsafe LinuxWorkspacePty Start( string file, IReadOnlyList<string> arguments, string? directory, int columns, int rows,
+	internal static unsafe UnixWorkspacePty Start( string file, IReadOnlyList<string> arguments, string? directory, int columns, int rows,
 		IReadOnlyDictionary<string, string>? environment, Action<string> output, Action<int> exited )
 	{
-		if ( !OperatingSystem.IsLinux() )
-			throw new PlatformNotSupportedException( "Local Unix terminals require Linux." );
+		if ( !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS() )
+			throw new PlatformNotSupportedException( "Local Unix terminals require Linux or macOS." );
 
 		ArgumentException.ThrowIfNullOrWhiteSpace( file );
-		const int ReadWrite = 2, NoControllingTerminal = 0x100;
 		var name = stackalloc byte[128];
 		var master = CheckErrno( PosixOpenPt( ReadWrite | NoControllingTerminal ), "posix_openpt" );
 		var slave = -1;
-		var wakeup = -1;
+		(int Read, int Write) wakeup = (-1, -1);
 		var process = -1;
 		var pid = 0;
 		try
 		{
 			CheckErrno( GrantPt( master ), "grantpt" );
 			CheckErrno( UnlockPt( master ), "unlockpt" );
-			Check( PtsName( master, name, 128 ), "ptsname_r" );
+			// glibc returns the error number; macOS returns -1 and sets errno.
+			var named = PtsName( master, name, 128 );
+			Check( named < 0 ? Marshal.GetLastPInvokeError() : named, "ptsname_r" );
 			slave = CheckErrno( Open( name, ReadWrite | NoControllingTerminal ), "open" );
-			Ioctl( master, SetWindowSize, GetSize( columns, rows ) );
-			const int SetDescriptorFlags = 2, CloseOnExec = 1, SetStatusFlags = 4, NonBlocking = 0x800, EventCloseOnExec = 0x80000;
+			ApplySize( master, columns, rows );
 			CheckErrno( Fcntl( master, SetDescriptorFlags, CloseOnExec ), "fcntl" );
 			CheckErrno( Fcntl( slave, SetDescriptorFlags, CloseOnExec ), "fcntl" );
 			CheckErrno( Fcntl( master, SetStatusFlags, NonBlocking ), "fcntl" );
-			wakeup = CheckErrno( EventFd( 0, EventCloseOnExec | NonBlocking ), "eventfd" );
+			wakeup = OpenWakeup();
 			pid = Spawn( file, arguments, directory, environment, master, slave, name );
-			process = CheckErrno( (int)PidFdOpen( PidFdOpenCall, pid, 0 ), "pidfd_open" );
+			process = WatchExit( pid );
 			return new( master, wakeup, process, pid, output, exited );
 		}
 		catch
@@ -90,8 +116,7 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 			Close( master );
 			if ( process >= 0 )
 				Close( process );
-			if ( wakeup >= 0 )
-				Close( wakeup );
+			CloseWakeup( wakeup );
 			if ( pid != 0 )
 				_ = Task.Run( () => Reap( pid ) );
 			throw;
@@ -122,7 +147,7 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 		lock ( _gate )
 		{
 			if ( !_closed && !_stopping )
-				Ioctl( _master, SetWindowSize, GetSize( columns, rows ) );
+				ApplySize( _master, columns, rows );
 		}
 	}
 
@@ -141,27 +166,33 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 	}
 
 	/// <summary>Signals the terminal thread while the descriptor is still open.</summary>
+	/// <remarks>An eventfd takes an 8-byte count; a pipe takes the same bytes as a message. A full pipe already has the thread awake, so a failed write
+	/// loses nothing.</remarks>
 	private unsafe void Wake()
 	{
 		ulong increment = 1;
-		while ( WriteFd( _wakeup, &increment, sizeof( ulong ) ) < 0 && Marshal.GetLastPInvokeError() == Interrupted ) { }
+		while ( WriteFd( _wakeupWriter, &increment, sizeof( ulong ) ) < 0 && Marshal.GetLastPInvokeError() == Interrupted ) { }
 	}
 
 	/// <summary>Transfers terminal data until the child exits or the session is disposed.</summary>
 	private unsafe void Run()
 	{
 		var descriptors = stackalloc PollDescriptor[3] { new( _master, PollEvents.Input ), new( _wakeup, PollEvents.Input ), new( _process, PollEvents.Input ) };
+		// Several wakeups wait in a pipe at once; an eventfd hands back one count.
+		var wakeups = stackalloc ulong[8];
 		var bytes = new byte[64 * 1024];
 		var characters = new char[Encoding.UTF8.GetMaxCharCount( bytes.Length )];
 		var decoder = Encoding.UTF8.GetDecoder();
 		byte[]? pending = null;
 		var offset = 0;
+		var exited = _process < 0;
 		try
 		{
 			while ( true )
 			{
 				descriptors[0].Events = PollEvents.Input | (pending is not null ? PollEvents.Output : 0);
-				if ( Poll( descriptors, 3, -1 ) < 0 )
+				// A child that ended before it was watched leaves only its output to read.
+				if ( Poll( descriptors, 3, exited ? 0 : -1 ) < 0 )
 				{
 					if ( Marshal.GetLastPInvokeError() == Interrupted )
 						continue;
@@ -170,15 +201,13 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 
 				var wake = descriptors[1].Ready != 0;
 				if ( wake )
-				{
-					ulong value;
-					ReadFd( _wakeup, &value, sizeof( ulong ) );
-				}
+					ReadFd( _wakeup, wakeups, 8 * sizeof( ulong ) );
 
 				bool stopping;
 				lock ( _gate )
 					stopping = _stopping;
-				var finished = stopping || descriptors[2].Ready != 0;
+				exited |= descriptors[2].Ready != 0;
+				var finished = stopping || exited;
 				var events = descriptors[0].Ready;
 				if ( finished || (events & (PollEvents.Input | PollEvents.End)) != 0 )
 				{
@@ -219,13 +248,14 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 		{
 			lock ( _gate )
 			{
-				if ( !_stopping && descriptors[2].Ready == 0 )
+				if ( !_stopping && !exited )
 					HangUp( _pid );
 				_closed = true;
 				_writes.Clear();
 				Close( _master );
-				Close( _wakeup );
-				Close( _process );
+				CloseWakeup( (_wakeup, _wakeupWriter) );
+				if ( _process >= 0 )
+					Close( _process );
 			}
 			_onExited( Reap( _pid ) );
 		}
@@ -261,6 +291,68 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 		}
 	}
 
+	/// <summary>Opens the descriptor pair that wakes the terminal thread: an eventfd on Linux, a pipe on macOS, which has no eventfd. Both ends never block
+	/// and close in started programs.</summary>
+	private static unsafe (int Read, int Write) OpenWakeup()
+	{
+		if ( !OperatingSystem.IsMacOS() )
+		{
+			const int EventCloseOnExec = 0x80000;
+			var counter = CheckErrno( EventFd( 0, EventCloseOnExec | NonBlocking ), "eventfd" );
+			return (counter, counter);
+		}
+
+		var ends = stackalloc int[2];
+		CheckErrno( Pipe( ends ), "pipe" );
+		try
+		{
+			for ( var index = 0; index < 2; index++ )
+			{
+				CheckErrno( Fcntl( ends[index], SetDescriptorFlags, CloseOnExec ), "fcntl" );
+				CheckErrno( Fcntl( ends[index], SetStatusFlags, NonBlocking ), "fcntl" );
+			}
+			return (ends[0], ends[1]);
+		}
+		catch
+		{
+			CloseWakeup( (ends[0], ends[1]) );
+			throw;
+		}
+	}
+
+	/// <summary>Closes the wakeup descriptors once, whether they are one eventfd or a pipe's two ends.</summary>
+	private static void CloseWakeup( (int Read, int Write) wakeup )
+	{
+		if ( wakeup.Read >= 0 )
+			Close( wakeup.Read );
+		if ( wakeup.Write >= 0 && wakeup.Write != wakeup.Read )
+			Close( wakeup.Write );
+	}
+
+	/// <summary>Opens a pollable descriptor that becomes readable when the child exits: a pidfd on Linux, a kqueue watching the process on macOS, which
+	/// has no pidfd. Returns -1 when the child already exited, which macOS reports instead of watching it.</summary>
+	private static unsafe int WatchExit( int pid )
+	{
+		if ( !OperatingSystem.IsMacOS() )
+			return CheckErrno( (int)PidFdOpen( PidFdOpenCall, pid, 0 ), "pidfd_open" );
+
+		const short ProcessFilter = -5;
+		const ushort Add = 0x1;
+		const uint ExitNote = 0x80000000;
+		var queue = CheckErrno( KQueue(), "kqueue" );
+		var change = new KernelEvent { Ident = (nuint)pid, Filter = ProcessFilter, Flags = Add, FilterFlags = ExitNote };
+		if ( KEvent( queue, &change, 1, null, 0, null ) >= 0 )
+			return queue;
+
+		var error = Marshal.GetLastPInvokeError();
+		Close( queue );
+		if ( error == NoSuchProcess )
+			return -1;
+
+		Check( error, "kevent" );
+		return -1;
+	}
+
 	/// <summary>Sends SIGHUP to the session leader before reaping it.</summary>
 	private static void HangUp( int pid ) => Kill( pid, HangupSignal );
 
@@ -280,21 +372,23 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 	private static unsafe int Spawn( string file, IReadOnlyList<string> arguments, string? directory, IReadOnlyDictionary<string, string>? extra,
 		int master, int slave, byte* name )
 	{
-		// glibc reserves 336 bytes for attributes and up to 80 for file actions on supported Linux architectures.
+		// glibc reserves 336 bytes for attributes and up to 80 for file actions on supported Linux architectures; on macOS each is a pointer that the init
+		// call sets to storage it allocates.
 		var attributes = stackalloc nint[336 / sizeof( nint )];
 		var actions = stackalloc nint[80 / sizeof( nint )];
 		Check( SpawnAttributesInit( attributes ), "posix_spawnattr_init" );
 		try
 		{
-			const short SetSession = 0x80;
-			Check( SpawnAttributesSetFlags( attributes, SetSession ), "posix_spawnattr_setflags" );
+			// macOS keeps only the descriptors the file actions set up, so none of the application's leak into the shell.
+			const short MacSetSession = 0x400, MacCloseOtherDescriptors = 0x4000, LinuxSetSession = 0x80;
+			Check( SpawnAttributesSetFlags( attributes, (short)(OperatingSystem.IsMacOS() ? MacSetSession | MacCloseOtherDescriptors : LinuxSetSession) ), "posix_spawnattr_setflags" );
 			Check( SpawnActionsInit( actions ), "posix_spawn_file_actions_init" );
 			try
 			{
 				Check( SpawnActionsClose( actions, master ), "posix_spawn_file_actions_addclose" );
 				Check( SpawnActionsClose( actions, slave ), "posix_spawn_file_actions_addclose" );
 				// Opening without O_NOCTTY in the new session makes the slave its controlling terminal.
-				Check( SpawnActionsOpen( actions, 0, name, 2, 0 ), "posix_spawn_file_actions_addopen" );
+				Check( SpawnActionsOpen( actions, 0, name, ReadWrite, 0 ), "posix_spawn_file_actions_addopen" );
 				Check( SpawnActionsDup( actions, 0, 1 ), "posix_spawn_file_actions_adddup2" );
 				Check( SpawnActionsDup( actions, 0, 2 ), "posix_spawn_file_actions_adddup2" );
 				if ( directory is not null )
@@ -307,6 +401,8 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 				var variables = Environment.GetEnvironmentVariables();
 				variables["TERM"] = "xterm-256color";
 				variables["COLORTERM"] = "truecolor";
+				if ( OperatingSystem.IsMacOS() )
+					AddLocale( variables );
 				if ( extra is not null )
 				{
 					foreach ( var (key, value) in extra )
@@ -340,6 +436,17 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 		}
 	}
 
+	/// <summary>Sets LANG from the user's region when no locale variable is set, as Terminal does: an application started from the Finder gets none, and
+	/// without one shells and programs treat typed and printed UTF-8 as single bytes.</summary>
+	private static void AddLocale( IDictionary variables )
+	{
+		if ( variables["LANG"] is string { Length: > 0 } || variables["LC_ALL"] is string { Length: > 0 } || variables["LC_CTYPE"] is string { Length: > 0 } )
+			return;
+
+		var locale = CultureInfo.CurrentCulture.Name.Replace( '-', '_' ) + ".UTF-8";
+		variables["LANG"] = Directory.Exists( Path.Combine( "/usr/share/locale", locale ) ) ? locale : "en_US.UTF-8";
+	}
+
 	/// <summary>Counts the UTF-8 bytes and null terminators for a native string vector.</summary>
 	private static int GetVectorSize( string[] values )
 	{
@@ -360,8 +467,19 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 		}
 	}
 
-	/// <summary>Clamps a cell size to the range accepted by the terminal driver.</summary>
-	private static WindowSize GetSize( int columns, int rows ) => new( (ushort)Math.Clamp( rows, 1, ushort.MaxValue ), (ushort)Math.Clamp( columns, 1, ushort.MaxValue ), 0, 0 );
+	/// <summary>Sets the terminal size, clamped to the range the terminal driver accepts.</summary>
+	private static unsafe void ApplySize( int fd, int columns, int rows )
+	{
+		var size = new WindowSize( (ushort)Math.Clamp( rows, 1, ushort.MaxValue ), (ushort)Math.Clamp( columns, 1, ushort.MaxValue ), 0, 0 );
+		if ( HasStackVariadics )
+			IoctlStacked( fd, SetWindowSize, 0, 0, 0, 0, 0, 0, &size );
+		else
+			Ioctl( fd, SetWindowSize, &size );
+	}
+
+	/// <summary>Sets a descriptor or status flag through <c>fcntl</c>, whose value is a variadic argument.</summary>
+	private static int Fcntl( int fd, int command, int value ) =>
+		HasStackVariadics ? FcntlStacked( fd, command, 0, 0, 0, 0, 0, 0, value ) : FcntlDirect( fd, command, value );
 
 	/// <summary>Checks a native return value that reports failure through errno.</summary>
 	private static int CheckErrno( int result, string operation )
@@ -378,9 +496,32 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 			throw new Win32Exception( error, $"{operation}: {new Win32Exception( error ).Message}" );
 	}
 
-	/// <summary>Defines the size passed to the Linux terminal driver.</summary>
+	/// <summary>Defines the size passed to the terminal driver, the same on Linux and macOS.</summary>
 	[StructLayout( LayoutKind.Sequential )]
 	private readonly record struct WindowSize( ushort Rows, ushort Columns, ushort PixelWidth, ushort PixelHeight );
+
+	/// <summary>Defines one change or event of a macOS kqueue, <c>struct kevent</c>.</summary>
+	[StructLayout( LayoutKind.Sequential )]
+	private struct KernelEvent
+	{
+		/// <summary>Names what the filter watches; a process ID for the process filter.</summary>
+		public nuint Ident;
+
+		/// <summary>Names the filter.</summary>
+		public short Filter;
+
+		/// <summary>Names the actions, such as adding the watch.</summary>
+		public ushort Flags;
+
+		/// <summary>Names the filter's events, such as the process exit.</summary>
+		public uint FilterFlags;
+
+		/// <summary>Receives the filter's data.</summary>
+		public nint Data;
+
+		/// <summary>Passes through an opaque caller value.</summary>
+		public nint UserData;
+	}
 
 	/// <summary>Defines one entry in the native poll array.</summary>
 	[StructLayout( LayoutKind.Sequential )]
@@ -396,7 +537,7 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 		public PollEvents Ready = 0;
 	}
 
-	/// <summary>Names Linux poll event flags.</summary>
+	/// <summary>Names poll event flags, the same on Linux and macOS.</summary>
 	[Flags]
 	private enum PollEvents : short
 	{
@@ -422,29 +563,50 @@ internal sealed partial class LinuxWorkspacePty : IWorkspacePty
 	[LibraryImport( "libc", EntryPoint = "unlockpt", SetLastError = true )]
 	private static partial int UnlockPt( int master );
 
-	/// <summary>Writes the PTY slave path and returns an error number, or 0 on success.</summary>
-	[LibraryImport( "libc", EntryPoint = "ptsname_r" )]
+	/// <summary>Writes the PTY slave path; returns 0 on success, else an error number on Linux and -1 with errno on macOS.</summary>
+	[LibraryImport( "libc", EntryPoint = "ptsname_r", SetLastError = true )]
 	private static unsafe partial int PtsName( int master, byte* name, nuint length );
 
 	/// <summary>Opens a path.</summary>
 	[LibraryImport( "libc", EntryPoint = "open", SetLastError = true )]
 	private static unsafe partial int Open( byte* path, int flags );
 
-	/// <summary>Sets flags on a file descriptor.</summary>
+	/// <summary>Sets flags on a file descriptor where variadic arguments go in registers.</summary>
 	[LibraryImport( "libc", EntryPoint = "fcntl", SetLastError = true )]
-	private static partial int Fcntl( int fd, int command, int flags );
+	private static partial int FcntlDirect( int fd, int command, int flags );
 
-	/// <summary>Sends a control request to the terminal driver.</summary>
+	/// <summary>Sets flags on a file descriptor on Apple silicon: six unused register arguments push the value to the stack, where a variadic argument
+	/// goes.</summary>
+	[LibraryImport( "libc", EntryPoint = "fcntl", SetLastError = true )]
+	private static partial int FcntlStacked( int fd, int command, nint x2, nint x3, nint x4, nint x5, nint x6, nint x7, nint flags );
+
+	/// <summary>Sends a control request to the terminal driver where variadic arguments go in registers.</summary>
 	[LibraryImport( "libc", EntryPoint = "ioctl" )]
-	private static partial int Ioctl( int fd, nuint request, in WindowSize size );
+	private static unsafe partial int Ioctl( int fd, nuint request, WindowSize* size );
 
-	/// <summary>Creates a pollable wakeup counter.</summary>
+	/// <summary>Sends a control request to the terminal driver on Apple silicon, with the argument pushed to the stack as for <see cref="FcntlStacked"/>.</summary>
+	[LibraryImport( "libc", EntryPoint = "ioctl" )]
+	private static unsafe partial int IoctlStacked( int fd, nuint request, nint x2, nint x3, nint x4, nint x5, nint x6, nint x7, WindowSize* size );
+
+	/// <summary>Creates a pollable wakeup counter on Linux.</summary>
 	[LibraryImport( "libc", EntryPoint = "eventfd", SetLastError = true )]
 	private static partial int EventFd( uint value, int flags );
+
+	/// <summary>Creates a pipe, the macOS wakeup.</summary>
+	[LibraryImport( "libc", EntryPoint = "pipe", SetLastError = true )]
+	private static unsafe partial int Pipe( int* ends );
 
 	/// <summary>Opens a pollable descriptor for child exit through <c>syscall</c>, since glibc exports <c>pidfd_open</c> only from 2.36.</summary>
 	[LibraryImport( "libc", EntryPoint = "syscall", SetLastError = true )]
 	private static partial nint PidFdOpen( nint number, int pid, uint flags );
+
+	/// <summary>Creates a macOS kernel event queue.</summary>
+	[LibraryImport( "libc", EntryPoint = "kqueue", SetLastError = true )]
+	private static partial int KQueue();
+
+	/// <summary>Registers changes with a macOS kernel event queue, or reads its events.</summary>
+	[LibraryImport( "libc", EntryPoint = "kevent", SetLastError = true )]
+	private static unsafe partial int KEvent( int queue, KernelEvent* changes, int changeCount, KernelEvent* events, int eventCount, void* timeout );
 
 	/// <summary>Waits for descriptor events.</summary>
 	[LibraryImport( "libc", EntryPoint = "poll", SetLastError = true )]

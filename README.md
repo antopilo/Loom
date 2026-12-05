@@ -5,7 +5,7 @@
 <h1 align="center">Loom</h1>
 
 <p align="center">
-	A native Windows and Linux workspace for AI coding agents.<br>
+	A native Windows, macOS and Linux workspace for AI coding agents.<br>
 	Chats, terminals, Git, a browser and your own tools, docked side by side.
 </p>
 
@@ -28,7 +28,7 @@ from inside the app.
   worktrees, file tree, editor, WebView2 browser, GitHub pull requests and checks.
 - **Agents can use the app.** Agents open panels, enter worktrees, drive the browser and show
   HTML reports through Loom's tools.
-- **Notifications.** A feed, banners and Windows notifications when a chat finishes or asks
+- **Notifications.** A feed, banners and Windows or macOS notifications when a chat finishes or asks
   a question. You can answer from the banner.
 - **Work and Personal profiles.** Separate settings, history and Omp accounts.
 - **Themes.** Loom's own theme and the whole Tern theme catalog, with a live preview.
@@ -48,9 +48,18 @@ uninstall. Loom updates itself and its modules in the background and asks before
 an update. On Linux there is no installer yet: build Loom from source. Its data is in
 `~/.local/share/Lokn`, and the browser and Windows notifications are not available there.
 
-**Requirements:** Windows 11 x64 or Linux x64, a GPU with Vulkan 1.3 and current drivers, and
-[Omp](https://github.com/can1357/oh-my-pi) for chats (Loom's **Get started** panel helps you
-set it up). Git is optional and enables the Git, worktree and change features.
+On a Mac, download `Loom-osx.dmg` and drag Loom to Applications, or run `Loom-osx-Setup.pkg`,
+which installs Loom to Applications and starts it. Loom updates itself there as on Windows. Its
+data is in `~/Library/Application Support/Lokn`; to remove Loom, move it to the Trash. Releases are
+not signed with an Apple Developer ID yet, so the first time macOS says it cannot check Loom:
+open **System Settings › Privacy & Security** and choose **Open Anyway**. macOS asks again before
+Loom first uses the screen (Remote access window streams), the camera or microphone (pages in the
+browser), or controls another app; each asks once per version.
+
+**Requirements:** Windows 11 x64, macOS 14 or later on Apple silicon, or Linux x64, a GPU with
+Vulkan 1.3 and current drivers (on a Mac, any), and [Omp](https://github.com/can1357/oh-my-pi)
+for chats (Loom's **Get started** panel helps you set it up). Git is optional and enables the
+Git, worktree and change features.
 
 ## Build from source
 
@@ -63,6 +72,10 @@ pwsh scripts/run.ps1          # build and start Loom
 pwsh scripts/check.ps1        # build and run the default checks
 pwsh scripts/installer.ps1    # build artifacts\installer\Loom-win-Setup.exe
 ```
+
+The same scripts work on a Mac: `installer.ps1` builds `Loom-osx-Setup.pkg`, `Loom-osx.dmg` and
+`Loom-osx-Portable.zip` there, and `publish.ps1` builds `artifacts/publish/osx-arm64/Loom.app`,
+signed ad hoc. To sign and notarize them with a Developer ID, see `Get-Help scripts/installer.ps1`.
 
 On Linux, `dotnet build Lokn.csproj -c Release` builds Loom and its modules, and
 `bin/Release/net10.0/Loom` starts it.
@@ -77,13 +90,14 @@ Each script prints a final status line and exits non-zero when it fails. Run
 |`check.ps1`|Runs check suites: `-Suite worktrees,hotload`, `-Ui` for window checks|
 |`reload-module.ps1`|Rebuilds one built-in module and swaps it into the running Loom|
 |`new-module.ps1`, `check-module.ps1`|Creates and compile-checks a source module|
-|`publish.ps1`|Self-contained build in `artifacts\publish\win-x64`|
-|`installer.ps1`|Windows installer in `artifacts\installer`|
+|`publish.ps1`|Self-contained build in `artifacts\publish\win-x64`, or `Loom.app` in `artifacts/publish/osx-arm64` on a Mac|
+|`installer.ps1`|Windows installer, or the Mac installer package and disk image, in `artifacts\installer`|
 |`release.ps1`|Publishes the app and new module versions to GitHub; `-DryRun` only shows what it would publish|
 
-GitHub Actions runs the build and the headless checks on every push and pull request
-(`.github/workflows/ci.yml`). Pushing a `v<Version>` tag, or running the **Release** workflow,
-publishes a release with `release.ps1` (`.github/workflows/release.yml`).
+GitHub Actions runs the build and the headless checks on every push and pull request, and builds
+`Loom.app` on a Mac (`.github/workflows/ci.yml`). Pushing a `v<Version>` tag, or running the
+**Release** workflow, publishes a release for Windows and then for macOS with `release.ps1`
+(`.github/workflows/release.yml`).
 
 ## How it is built
 

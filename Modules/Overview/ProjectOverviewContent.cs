@@ -345,7 +345,7 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 					Handle = _promptBar,
 					Value = _prompt.Value,
 					Controlled = true,
-					Placeholder = "Ask anything…   Enter: chat   Ctrl+Enter: task",
+					Placeholder = $"Ask anything…   Enter: chat   {ShortcutLabels.Format( "Ctrl+Enter" )}: task",
 					PlaceholderColor = paper.Ink3,
 					AccessibilityName = $"Start a chat in {project.Name}",
 					Width = Length.Percent( 100 ),

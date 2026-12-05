@@ -74,7 +74,9 @@ public sealed class GitModule : ILoknModule
 			Order = 10,
 			CheckAsync = CheckGitAsync,
 			FixLabel = "Install",
-			FixAsync = OperatingSystem.IsWindows() ? ( progress, cancellationToken ) => ToolLocator.InstallWingetAsync( "Git.Git", progress, cancellationToken ) : null,
+			FixAsync = OperatingSystem.IsWindows() ? ( progress, cancellationToken ) => ToolLocator.InstallWingetAsync( "Git.Git", progress, cancellationToken )
+				: OperatingSystem.IsMacOS() ? ( progress, cancellationToken ) => ToolLocator.InstallMacAsync( "git", progress, cancellationToken )
+				: null,
 		} );
 
 	/// <summary>Checks that git runs on this PC, where the Install fix puts it, reporting its version and path.</summary>

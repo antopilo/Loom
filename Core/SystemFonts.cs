@@ -4,8 +4,9 @@ using Goo;
 namespace Lokn.Core;
 
 /// <summary>Registers fonts under Loom's family names on every platform.</summary>
-/// <remarks>Windows loads fonts from its Fonts folder. Other platforms use fontconfig for installed fonts
-/// and use the bundled icon font when Segoe Fluent Icons is not installed.</remarks>
+/// <remarks>Windows loads fonts from its Fonts folder. macOS uses the Windows family when the user installed it, else the system's own San Francisco,
+/// Apple Symbols and Apple Color Emoji faces. Linux uses fontconfig for installed fonts. Off Windows the bundled icon font stands in when Segoe Fluent
+/// Icons is not installed.</remarks>
 public static partial class SystemFonts
 {
 	/// <summary>Defines the icon family that requires an exact fontconfig match.</summary>
@@ -35,6 +36,24 @@ public static partial class SystemFonts
 		["consolaz.ttf"] = "Consolas,monospace",
 	};
 
+	/// <summary>Maps each Windows font file to the macOS system face in <c>/System/Library/Fonts</c> drawn when its Windows family is not installed;
+	/// Segoe Fluent Icons has none, so the bundled icon font stands in for it.</summary>
+	private static readonly Dictionary<string, string> MacFiles = new( StringComparer.OrdinalIgnoreCase )
+	{
+		["segoeui.ttf"] = "SFNS.ttf",
+		["seguisb.ttf"] = "SFNS.ttf",
+		["segoeuib.ttf"] = "SFNS.ttf",
+		["segoeuii.ttf"] = "SFNSItalic.ttf",
+		["seguisbi.ttf"] = "SFNSItalic.ttf",
+		["segoeuiz.ttf"] = "SFNSItalic.ttf",
+		["seguisym.ttf"] = "Apple Symbols.ttf",
+		["seguiemj.ttf"] = "Apple Color Emoji.ttc",
+		["consola.ttf"] = "SFNSMono.ttf",
+		["consolab.ttf"] = "SFNSMono.ttf",
+		["consolai.ttf"] = "SFNSMonoItalic.ttf",
+		["consolaz.ttf"] = "SFNSMonoItalic.ttf",
+	};
+
 	/// <summary>Registers a font face under a family name.</summary>
 	/// <param name="family">The family name views use.</param>
 	/// <param name="weight">The weight on the OpenType scale.</param>
@@ -46,7 +65,41 @@ public static partial class SystemFonts
 	{
 		var font = OperatingSystem.IsWindows()
 			? FontSource.FromPath( family, weight, italic, Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.Fonts ), windowsFile ) )
-			: Match( family, weight, italic, Families[windowsFile] );
+			: OperatingSystem.IsMacOS()
+				? MatchMac( family, weight, italic, windowsFile )
+				: Match( family, weight, italic, Families[windowsFile] );
+		font.Register();
+		return font;
+	}
+
+	/// <summary>Loads the macOS face for a Windows font file: the Windows family's nearest face when the user installed it, else the system face.</summary>
+	private static FontSource MatchMac( string family, int weight, bool italic, string windowsFile )
+	{
+		var families = Families[windowsFile];
+		var windowsFamily = families.Split( ',' )[0];
+		// The system folders never hold Microsoft's families, so only the folders a user installs fonts into are searched.
+		var installed = FindFaces( windowsFamily, [MacUserFonts, MacLocalFonts] )
+			.Where( face => face.Italic == italic )
+			.OrderBy( face => face.IsVariable ? 0 : Math.Abs( face.Weight - weight ) )
+			.FirstOrDefault();
+		if ( installed.Path is not null )
+			return FontSource.FromPath( family, weight, italic, installed.Path, installed.Index, installed.IsVariable ? [new( "wght", weight )] : [] );
+		if ( !MacFiles.TryGetValue( windowsFile, out var file ) )
+			return new FontSource( family, weight, italic, FallbackIconBytes.Value, 0, [] );
+
+		var path = Path.Combine( MacSystemFonts, file );
+		// San Francisco is one variable face per slant, drawn here at the weight asked for.
+		var isVariable = ReadFaces( path ) is [{ IsVariable: true }, ..];
+		return FontSource.FromPath( family, weight, italic, path, 0, isVariable ? [new( "wght", weight )] : [] );
+	}
+
+	/// <summary>Registers the first face of a font file in the macOS system font folder under a family name, in regular weight.</summary>
+	/// <param name="family">The family name views use.</param>
+	/// <param name="file">The file name in <c>/System/Library/Fonts</c>, such as <c>Hiragino Sans GB.ttc</c>.</param>
+	/// <returns>The registered font source.</returns>
+	internal static FontSource RegisterMacSystemFont( string family, string file )
+	{
+		var font = FontSource.FromPath( family, 400, false, Path.Combine( MacSystemFonts, file ) );
 		font.Register();
 		return font;
 	}

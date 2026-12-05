@@ -21,7 +21,10 @@ internal static class RemoteWorkspaceChecks
 			await CheckFilesAsync( folder );
 			await CheckRunAsync( folder );
 			await CheckWatchAsync( folder );
-			await CheckPtyAsync( folder );
+			if ( HasLocalPty( folder ) )
+				await CheckPtyAsync( folder );
+			else
+				Console.WriteLine( "SKIP remote pty: this PC has no local terminals yet, so the host cannot open one." );
 			await CheckViewOnlyAsync( folder );
 			await CheckGuardAsync( folder );
 			await CheckCloseAsync( folder );
@@ -48,6 +51,26 @@ internal static class RemoteWorkspaceChecks
 			{
 				await Task.Delay( 100 );
 			}
+		}
+	}
+
+	/// <summary>Gets the shell the checks run: <c>cmd.exe</c>, or <c>/bin/sh</c> on macOS and Linux.</summary>
+	private static string Shell => OperatingSystem.IsWindows() ? Path.Combine( Environment.SystemDirectory, "cmd.exe" ) : "/bin/sh";
+
+	/// <summary>Gets the shell's arguments for an interactive session in a terminal.</summary>
+	private static string[] InteractiveArguments => OperatingSystem.IsWindows() ? ["/d", "/q", "/k"] : [];
+
+	/// <summary>Reports whether This PC opens local terminals, which the host's pty frames use.</summary>
+	private static bool HasLocalPty( string folder )
+	{
+		try
+		{
+			LocalWorkspaceHost.Shared.OpenPty( Shell, OperatingSystem.IsWindows() ? ["/d", "/c", "exit 0"] : ["-c", "exit 0"], folder, 80, 24, null, _ => { }, _ => { } ).Dispose();
+			return true;
+		}
+		catch ( PlatformNotSupportedException )
+		{
+			return false;
 		}
 	}
 
@@ -136,13 +159,15 @@ internal static class RemoteWorkspaceChecks
 		using var timeout = new CancellationTokenSource( Patience );
 		var token = timeout.Token;
 
-		var shell = Path.Combine( Environment.SystemDirectory, "cmd.exe" );
-		var result = await workspace.RunAsync( shell, ["/d", "/c", "echo %LOKN_REMOTE%& exit /b 3"], folder, null, new Dictionary<string, string> { ["LOKN_REMOTE"] = "remote-value" }, token );
+		var result = await workspace.RunAsync( Shell, OperatingSystem.IsWindows() ? ["/d", "/c", "echo %LOKN_REMOTE%& exit /b 3"] : ["-c", "echo \"$LOKN_REMOTE\"; exit 3"], folder, null,
+			new Dictionary<string, string> { ["LOKN_REMOTE"] = "remote-value" }, token );
 		CoreChecks.Check( result.Output.Trim() == "remote-value", "proc.run passes the environment and returns the output." );
 		CoreChecks.Check( result.Code == 3, "proc.run returns the exit code." );
 
-		var findstr = Path.Combine( Environment.GetEnvironmentVariable( "SystemRoot" ) ?? @"C:\Windows", "System32", "findstr.exe" );
-		var echoed = await workspace.RunAsync( findstr, ["/r", "."], folder, "from stdin\n", null, token );
+		var (reader, readerArguments) = OperatingSystem.IsWindows()
+			? (Path.Combine( Environment.GetEnvironmentVariable( "SystemRoot" ) ?? @"C:\Windows", "System32", "findstr.exe" ), new[] { "/r", "." })
+			: ("/bin/cat", Array.Empty<string>());
+		var echoed = await workspace.RunAsync( reader, readerArguments, folder, "from stdin\n", null, token );
 		CoreChecks.Check( echoed.Output.Trim() == "from stdin" && echoed.Code == 0, "proc.run writes the input to standard input." );
 
 		var refused = false;
@@ -196,8 +221,7 @@ internal static class RemoteWorkspaceChecks
 		var output = new StringBuilder();
 		var echoed = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
 		var exited = new TaskCompletionSource<int>( TaskCreationOptions.RunContinuationsAsynchronously );
-		var shell = Path.Combine( Environment.SystemDirectory, "cmd.exe" );
-		using var pty = workspace.OpenPty( shell, ["/d", "/q", "/k"], folder, 100, 30, null, text =>
+		using var pty = workspace.OpenPty( Shell, InteractiveArguments, folder, 100, 30, null, text =>
 		{
 			lock ( output )
 			{
@@ -258,7 +282,7 @@ internal static class RemoteWorkspaceChecks
 		CoreChecks.Check( denied && !File.Exists( Path.Combine( folder, "denied.txt" ) ), "The client reports the scope error as UnauthorizedAccessException and nothing is written." );
 
 		var exited = new TaskCompletionSource<int>( TaskCreationOptions.RunContinuationsAsynchronously );
-		using var pty = workspace.OpenPty( Path.Combine( Environment.SystemDirectory, "cmd.exe" ), [], folder, 80, 24, null, _ => { }, code => exited.TrySetResult( code ) );
+		using var pty = workspace.OpenPty( Shell, [], folder, 80, 24, null, _ => { }, code => exited.TrySetResult( code ) );
 		CoreChecks.Check( await Task.WhenAny( exited.Task, Task.Delay( Patience ) ) == exited.Task && exited.Task.Result == -1, "A terminal a view-only device opens exits with -1." );
 	}
 
@@ -314,8 +338,7 @@ internal static class RemoteWorkspaceChecks
 		var output = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
 		var exited = new TaskCompletionSource<int>( TaskCreationOptions.RunContinuationsAsynchronously );
 		var lost = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
-		var shell = Path.Combine( Environment.SystemDirectory, "cmd.exe" );
-		using var pty = workspace.OpenPty( shell, ["/d", "/q", "/k"], folder, 80, 24, null, _ => output.TrySetResult(), code => exited.TrySetResult( code ) );
+		using var pty = workspace.OpenPty( Shell, InteractiveArguments, folder, 80, 24, null, _ => output.TrySetResult(), code => exited.TrySetResult( code ) );
 		using var watch = workspace.Watch( folder, false, ( _, kind ) =>
 		{
 			if ( kind == WorkspaceChange.Lost )

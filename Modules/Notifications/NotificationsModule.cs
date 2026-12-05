@@ -30,7 +30,7 @@ public sealed class NotificationsModule : ILoknModule
 	public void Register( ModuleBuilder builder )
 	{
 		builder.Setting( NotificationSettings.Sound );
-		if ( OperatingSystem.IsWindows() )
+		if ( OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() )
 			builder.Setting( NotificationSettings.Desktop );
 		builder
 			.ExtensionPoint<NotificationKind>( "kinds" )
@@ -54,8 +54,11 @@ public sealed class NotificationsModule : ILoknModule
 			.Route( "feed", request => OpenFeed( request.App ) );
 	}
 
-	/// <summary>Starts the chime and Windows notifications for panels that wait for the user.</summary>
+	/// <summary>Starts the chime and Windows or macOS notifications for panels that wait for the user.</summary>
 	public void Start( ModuleContext context ) => _alerts = new( context );
+
+	/// <summary>Builds the note the Settings row of <see cref="NotificationSettings.Desktop"/> shows while macOS shows no notifications; null otherwise.</summary>
+	internal Goo.Blob? BuildDesktopNote() => _alerts?.BuildDesktopNote();
 
 	/// <summary>Stops the alerts.</summary>
 	public void Stop()

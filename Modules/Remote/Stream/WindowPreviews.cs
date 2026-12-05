@@ -38,12 +38,13 @@ public static class WindowPreviews
 	/// <param name="cancellation">Cancels the read.</param>
 	public static async Task<WindowPreview> ReadAsync( long window, bool withIcon, Func<long, IWindowCapturer> open, Func<BgraFrame, double, CancellationToken, Task<byte[]>>? encode, CancellationToken cancellation )
 	{
-		if ( !OperatingSystem.IsWindows() )
+		if ( !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() )
 			return new( null, false, null );
 
 		var isScreen = ScreenCatalog.IsScreen( window );
-		var icon = withIcon && !isScreen ? ReadIcon( (nint)window ) : null;
-		if ( !isScreen && StreamNative.IsIconic( (nint)window ) )
+		// macOS gives a window no icon of its own; the picker shows its preview alone.
+		var icon = withIcon && !isScreen && OperatingSystem.IsWindows() ? ReadIcon( (nint)window ) : null;
+		if ( !isScreen && (OperatingSystem.IsMacOS() ? MacDesktop.FindWindow( window ) is { IsOnscreen: false } : StreamNative.IsIconic( (nint)window )) )
 			return new( null, true, icon );
 
 		BgraFrame? frame;

@@ -19,8 +19,13 @@ namespace Lokn;
 /// ends, or when the process exits, and exits on its own when its Remote module does not start or a shutdown hangs. While the Remote module's
 /// status asks for it (<c>remote.tray</c>), <see cref="HostTray"/> shows the daemon's icon near the clock. It logs to <c>%TEMP%\Lokn\host.log</c>,
 /// or <c>host.log</c> in the bare folder.
+/// On macOS the mutex is visible to every login session of the user, the main thread belongs to AppKit (<see cref="HostMainThread"/>), where
+/// <see cref="HostMenuBar"/> shows the icon in the menu bar, and the loop runs on its own thread. macOS has no named events: a stop is
+/// <c>SIGTERM</c> to the process <c>host.pid</c> in the data folder names, which the daemon writes once it holds the mutex and handles the signal.
+/// The sign-in entry is the LaunchAgent <c>~/Library/LaunchAgents/dev.lokn.desktop.host.plist</c> instead of the Run value.
 /// </remarks>
 [SupportedOSPlatform( "windows" )]
+[SupportedOSPlatform( "macos" )]
 internal sealed class HostRunner
 {
 	/// <summary>Defines the daemon's single-instance mutex name, before the bare folder's hash.</summary>
@@ -40,6 +45,18 @@ internal sealed class HostRunner
 
 	/// <summary>Defines the module the daemon exists for: without it there is no pipe.</summary>
 	private const string RemoteModuleId = "remote";
+
+	/// <summary>Defines the LaunchAgent's label on macOS, also its file name; the same as <c>DaemonControl</c> in Modules/Remote, which writes it.</summary>
+	private const string LaunchAgentLabel = "dev.lokn.desktop.host";
+
+	/// <summary>Defines the file in the data folder that names the running daemon's process on macOS; the same as <c>DaemonControl</c> in Modules/Remote.</summary>
+	private const string PidFileName = "host.pid";
+
+	/// <summary>Defines the variable with which Loom tells the daemon it started that it runs detached; the same as <c>DaemonControl</c> in Modules/Remote.</summary>
+	private const string DetachVariable = "LOKN_HOST_DETACHED";
+
+	/// <summary>Defines <c>SIGTERM</c>.</summary>
+	private const int TerminateSignal = 15;
 
 	/// <summary>Defines the environment variable with which checks make a bare daemon fail at once: an integer there is its exit code.</summary>
 	private const string TestExitVariable = "LOKN_TEST_HOST_EXIT";
@@ -82,7 +99,12 @@ internal sealed class HostRunner
 	private EventWaitHandle? _stopEvent;
 
 	/// <summary>Stores the icon in the notification area once the status asked for it; on the loop thread.</summary>
+	[SupportedOSPlatform( "windows" )]
 	private HostTray? _tray;
+
+	/// <summary>Stores the icon in the macOS menu bar once the status asked for it; on the loop thread.</summary>
+	[SupportedOSPlatform( "macos" )]
+	private HostMenuBar? _menuBar;
 
 	/// <summary>Creates a daemon for the data folder <see cref="LoknPaths.DataRoot"/> names: the user's, or a bare folder.</summary>
 	/// <param name="bare">The bare folder, or null for the user's data.</param>
@@ -112,20 +134,60 @@ internal sealed class HostRunner
 			Environment.Exit( exitCode );
 		}
 
-		new HostRunner( bare ).Serve();
+		if ( OperatingSystem.IsMacOS() )
+			ServeOnMac( bare );
+		else
+			new HostRunner( bare ).Serve();
+	}
+
+	/// <summary>Runs the daemon's loop on its own thread while the main thread serves AppKit, which the menu bar's icon needs, until the daemon stopped.
+	/// A daemon Loom started leaves Loom's session first, so it has no terminal and outlives one Loom was started from, as on Windows.</summary>
+	[SupportedOSPlatform( "macos" )]
+	private static void ServeOnMac( string? bare )
+	{
+		if ( Environment.GetEnvironmentVariable( DetachVariable ) == "1" )
+		{
+			// The agents' processes inherit the environment; they are no daemon.
+			Environment.SetEnvironmentVariable( DetachVariable, null );
+			_ = CreateSession();
+		}
+
+		var runner = new HostRunner( bare );
+		var loop = new Thread( () =>
+		{
+			try
+			{
+				runner.Serve();
+			}
+			finally
+			{
+				HostMainThread.Complete();
+			}
+		} ) { Name = "Loom daemon" };
+		loop.Start();
+		HostMainThread.Run( runner.Log );
+		loop.Join();
 	}
 
 	/// <summary>Asks the running daemon of the user or of a bare folder to stop, and waits a while for it to exit; does nothing when none runs.</summary>
 	/// <param name="bare">The bare folder, or null for the user's daemon.</param>
 	internal static void Stop( string? bare )
 	{
-		if ( !EventWaitHandle.TryOpenExisting( ComputeStopEventName( bare ), out var stop ) )
-			return;
+		if ( OperatingSystem.IsMacOS() )
+		{
+			if ( !SignalStop( bare ) )
+				return;
+		}
+		else if ( OperatingSystem.IsWindows() )
+		{
+			if ( !EventWaitHandle.TryOpenExisting( ComputeStopEventName( bare ), out var stop ) )
+				return;
 
-		using ( stop )
-			stop.Set();
+			using ( stop )
+				stop.Set();
+		}
 
-		if ( !Mutex.TryOpenExisting( ComputeMutexName( bare ), out var mutex ) )
+		if ( !TryOpenMutex( bare, out var mutex ) )
 			return;
 
 		// The mutex is free once the daemon shut down, so taking it waits for the daemon rather than for a fixed time.
@@ -143,9 +205,55 @@ internal sealed class HostRunner
 		}
 	}
 
-	/// <summary>Removes the daemon's sign-in entry, <c>LoomHost</c> in the user's Run key, as uninstalling does; the Remote module writes it.</summary>
+	/// <summary>Sends <c>SIGTERM</c> to the running daemon on macOS, waiting a while for it to name its process when it only just started.</summary>
+	/// <returns>Whether a daemon got the signal.</returns>
+	[SupportedOSPlatform( "macos" )]
+	private static bool SignalStop( string? bare )
+	{
+		var pidFile = Path.Combine( bare ?? LoknPaths.DefaultDataRoot, PidFileName );
+		var deadline = Environment.TickCount64 + StopTimeoutMilliseconds;
+		while ( IsRunning( bare ) )
+		{
+			if ( ReadDaemonProcess( pidFile ) is { } id )
+				return Kill( id, TerminateSignal ) == 0;
+			if ( Environment.TickCount64 >= deadline )
+				return false;
+			Thread.Sleep( 50 );
+		}
+		return false;
+	}
+
+	/// <summary>Reads the daemon's process from its <c>host.pid</c>: only a running Loom process that started before the file was written, so a file a
+	/// crashed daemon left behind never names another process.</summary>
+	/// <returns>The process id, or null.</returns>
+	[SupportedOSPlatform( "macos" )]
+	private static int? ReadDaemonProcess( string pidFile )
+	{
+		try
+		{
+			var written = File.GetLastWriteTimeUtc( pidFile );
+			if ( !int.TryParse( File.ReadAllText( pidFile ).Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id ) )
+				return null;
+
+			using var process = Process.GetProcessById( id );
+			return process.ProcessName == "Loom" && process.StartTime.ToUniversalTime() <= written.AddSeconds( 1 ) ? id : null;
+		}
+		catch ( Exception exception ) when ( exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException )
+		{
+			return null;
+		}
+	}
+
+	/// <summary>Removes the daemon's sign-in entry, <c>LoomHost</c> in the user's Run key or on macOS the LaunchAgent, as uninstalling does; the Remote
+	/// module writes it.</summary>
 	internal static void RemoveLoginItem()
 	{
+		if ( OperatingSystem.IsMacOS() )
+		{
+			File.Delete( LaunchAgentPath );
+			return;
+		}
+
 		using var key = Registry.CurrentUser.OpenSubKey( RunKey, writable: true );
 		if ( key?.GetValue( RunValue ) is not null )
 			key.DeleteValue( RunValue );
@@ -154,15 +262,37 @@ internal sealed class HostRunner
 	/// <summary>Gets the file that records, between an app update's two hooks, that the user's daemon ran before the update.</summary>
 	internal static string UpdateMarkerPath => LoknPaths.Combine( "daemon-update.flag" );
 
+	/// <summary>Gets the LaunchAgent that starts the user's daemon at sign-in on macOS.</summary>
+	private static string LaunchAgentPath =>
+		Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.UserProfile ), "Library", "LaunchAgents", LaunchAgentLabel + ".plist" );
+
 	/// <summary>Gets whether the daemon of the user or of a bare folder runs, which holds its mutex.</summary>
 	/// <param name="bare">The bare folder, or null for the user's daemon.</param>
 	internal static bool IsRunning( string? bare )
 	{
-		if ( !Mutex.TryOpenExisting( ComputeMutexName( bare ), out var mutex ) )
+		if ( !TryOpenMutex( bare, out var mutex ) )
 			return false;
 		mutex.Dispose();
 		return true;
 	}
+
+	/// <summary>Opens the daemon's mutex when it exists.</summary>
+	private static bool TryOpenMutex( string? bare, out Mutex mutex )
+	{
+		Mutex? opened;
+		var isOpen = OperatingSystem.IsMacOS()
+			? Mutex.TryOpenExisting( ComputeUserName( ComputeMutexName( bare ) ), UserWideOptions, out opened )
+			: Mutex.TryOpenExisting( ComputeMutexName( bare ), out opened );
+		mutex = opened!;
+		return isOpen;
+	}
+
+	/// <summary>Gets the options that make the daemon's mutex on macOS visible to every login session of the user, and to nobody else: launchd starts the
+	/// daemon at sign-in in another session than the Loom the Dock opens.</summary>
+	private static NamedWaitHandleOptions UserWideOptions => new() { CurrentUserOnly = true, CurrentSessionOnly = false };
+
+	/// <summary>Drops the <c>Local\</c> prefix of a name that <see cref="UserWideOptions"/> scope instead; the same as <c>DaemonControl</c> in Modules/Remote.</summary>
+	internal static string ComputeUserName( string name ) => name[(name.IndexOf( '\\' ) + 1)..];
 
 	/// <summary>Before an app update replaces the files: records whether the daemon runs, then stops it gracefully, so it saves its chats and lets go
 	/// of the installed files; <see cref="StartAfterUpdate"/> starts it again from the new build.</summary>
@@ -223,9 +353,12 @@ internal sealed class HostRunner
 	/// <summary>Decides whether the daemon starts again after an app update: when it ran before it, or its sign-in entry is on.</summary>
 	internal static bool ShouldStartAfterUpdate( bool wasRunning, bool isLoginItem ) => wasRunning || isLoginItem;
 
-	/// <summary>Reads whether the daemon's sign-in entry, <c>LoomHost</c> in the user's Run key, exists.</summary>
+	/// <summary>Reads whether the daemon's sign-in entry, <c>LoomHost</c> in the user's Run key or on macOS the LaunchAgent, exists.</summary>
 	internal static bool IsLoginItem()
 	{
+		if ( OperatingSystem.IsMacOS() )
+			return File.Exists( LaunchAgentPath );
+
 		using var key = Registry.CurrentUser.OpenSubKey( RunKey );
 		return key?.GetValue( RunValue ) is not null;
 	}
@@ -249,11 +382,12 @@ internal sealed class HostRunner
 
 	/// <summary>Takes the single-instance mutex and runs the daemon while holding it.</summary>
 	/// <remarks>The stop event exists before the mutex is taken: <see cref="IsRunning"/> reads the mutex, so a stop asked for as soon as the daemon
-	/// reads as running must find the event, and an auto-reset event set before the daemon waits on it stays set until it does.</remarks>
+	/// reads as running must find the event, and an auto-reset event set before the daemon waits on it stays set until it does. On macOS, without
+	/// events, <see cref="Stop"/> waits for <c>host.pid</c> instead, which the daemon writes once it handles <c>SIGTERM</c>.</remarks>
 	private void Serve()
 	{
-		using var stopEvent = new EventWaitHandle( false, EventResetMode.AutoReset, ComputeStopEventName( _bare ) );
-		using var mutex = new Mutex( false, ComputeMutexName( _bare ) );
+		using var stopEvent = OperatingSystem.IsMacOS() ? null : new EventWaitHandle( false, EventResetMode.AutoReset, ComputeStopEventName( _bare ) );
+		using var mutex = OperatingSystem.IsMacOS() ? new Mutex( false, ComputeUserName( ComputeMutexName( _bare ) ), UserWideOptions ) : new Mutex( false, ComputeMutexName( _bare ) );
 		try
 		{
 			if ( !mutex.WaitOne( 0 ) )
@@ -275,8 +409,8 @@ internal sealed class HostRunner
 	}
 
 	/// <summary>Starts the modules, runs the loop until a stop request shut the application down, then reports it stopped.</summary>
-	/// <param name="stopEvent">The stop event, which <see cref="Stop"/> sets.</param>
-	private void ServeOwned( EventWaitHandle stopEvent )
+	/// <param name="stopEvent">The stop event, which <see cref="Stop"/> sets; null on macOS, where <see cref="Stop"/> sends <c>SIGTERM</c>.</param>
+	private void ServeOwned( EventWaitHandle? stopEvent )
 	{
 		Log( $"START Loom {typeof( HostRunner ).Assembly.GetName().Version?.ToString( 3 )}, process {Environment.ProcessId}{( _bare is null ? "" : $", bare {_bare}" )}" );
 		AppDomain.CurrentDomain.UnhandledException += ( _, failure ) => Log( $"CRASH {failure.ExceptionObject}" );
@@ -284,13 +418,17 @@ internal sealed class HostRunner
 		AppDomain.CurrentDomain.ProcessExit += ( _, _ ) => StopAtExit();
 
 		_stopEvent = stopEvent;
-		var stopWait = ThreadPool.RegisterWaitForSingleObject( stopEvent, ( _, _ ) => RequestStop( "stop event" ), null, Timeout.Infinite, executeOnlyOnce: true );
-		// Without a console these never fire; a daemon started from one stops cleanly on Ctrl+C, Ctrl+Break or closing it.
+		var stopWait = stopEvent is null ? null : ThreadPool.RegisterWaitForSingleObject( stopEvent, ( _, _ ) => RequestStop( "stop event" ), null, Timeout.Infinite, executeOnlyOnce: true );
+		// Without a console these never fire; a daemon started from one stops cleanly on Ctrl+C, Ctrl+Break or closing it. On macOS SIGTERM is also how
+		// --host --stop, Loom and logging out stop the daemon.
 		using var interrupt = PosixSignalRegistration.Create( PosixSignal.SIGINT, HandleSignal );
 		using var quit = PosixSignalRegistration.Create( PosixSignal.SIGQUIT, HandleSignal );
 		using var terminate = PosixSignalRegistration.Create( PosixSignal.SIGTERM, HandleSignal );
 		using var hangUp = PosixSignalRegistration.Create( PosixSignal.SIGHUP, HandleSignal );
-		SessionEndWatcher.Start( () => StopAndWait( "session end" ) );
+		if ( OperatingSystem.IsWindows() )
+			SessionEndWatcher.Start( () => StopAndWait( "session end" ) );
+		else if ( OperatingSystem.IsMacOS() )
+			WriteProcessFile();
 
 		_loopThread = Environment.CurrentManagedThreadId;
 		SynchronizationContext.SetSynchronizationContext( new LoopContext( this ) );
@@ -307,10 +445,40 @@ internal sealed class HostRunner
 		foreach ( var action in _queue.GetConsumingEnumerable() )
 			Execute( action );
 
-		stopWait.Unregister( null );
+		stopWait?.Unregister( null );
 		Log( "STOPPED" );
+		if ( OperatingSystem.IsMacOS() )
+			DeleteProcessFile();
 		_stopped.Set();
 		_forceExit?.Dispose();
+	}
+
+	/// <summary>Names this process in <c>host.pid</c> in the data folder, now that it holds the mutex and handles <c>SIGTERM</c>, so a stop can reach it.</summary>
+	[SupportedOSPlatform( "macos" )]
+	private void WriteProcessFile()
+	{
+		try
+		{
+			Directory.CreateDirectory( LoknPaths.DataRoot );
+			File.WriteAllText( LoknPaths.Combine( PidFileName ), Environment.ProcessId.ToString( System.Globalization.CultureInfo.InvariantCulture ) );
+		}
+		catch ( Exception error ) when ( error is IOException or UnauthorizedAccessException )
+		{
+			Log( $"FAILED {PidFileName}: {error.Message}; Loom cannot stop this daemon, only its menu or ending the process can" );
+		}
+	}
+
+	/// <summary>Deletes <c>host.pid</c> once the daemon stopped.</summary>
+	[SupportedOSPlatform( "macos" )]
+	private static void DeleteProcessFile()
+	{
+		try
+		{
+			File.Delete( LoknPaths.Combine( PidFileName ) );
+		}
+		catch ( Exception error ) when ( error is IOException or UnauthorizedAccessException )
+		{
+		}
 	}
 
 	/// <summary>Creates the application on the loop thread, binds its dispatchers to the loop and loads the allowed modules; a daemon whose Remote
@@ -355,12 +523,24 @@ internal sealed class HostRunner
 		UpdateTray();
 	}
 
-	/// <summary>Shows, changes or removes the icon in the notification area for the status the Remote module published; on the loop thread.
-	/// The icon's thread starts the first time the status asks for the icon and runs until the daemon shuts down.</summary>
+	/// <summary>Shows, changes or removes the icon in the notification area, or the macOS menu bar, for the status the Remote module published; on the loop
+	/// thread. The icon's thread, or on macOS its hidden window, starts the first time the status asks for the icon and runs until the daemon shuts down.</summary>
 	private void UpdateTray()
 	{
 		var status = _app?.HostStatus;
-		if ( _tray is null && status is { IsTrayShown: true } && Volatile.Read( ref _isStopping ) == 0 )
+		var isWanted = status is { IsTrayShown: true } && Volatile.Read( ref _isStopping ) == 0;
+		if ( OperatingSystem.IsMacOS() )
+		{
+			if ( _menuBar is null && isWanted )
+				_menuBar = new HostMenuBar( new( OpenLoom, () => _bare is null && IsLoginItem(), SetStartAtLogin, () => RequestStop( "stop event" ), Log ),
+					_bare is null ? LaunchAgentLabel : $"{LaunchAgentLabel}.{ComputeBareHash( _bare )}", BareInstance.ComputeApplicationId( Program.ApplicationId, _bare ) );
+			_menuBar?.Update( status );
+			return;
+		}
+
+		if ( !OperatingSystem.IsWindows() )
+			return;
+		if ( _tray is null && isWanted )
 			_tray = new HostTray( new( OpenLoom, () => _bare is null && IsLoginItem(), SetStartAtLogin, () => _stopEvent?.Set(), Log ) );
 		_tray?.Update( status );
 	}
@@ -501,8 +681,16 @@ internal sealed class HostRunner
 	private void ShutDown()
 	{
 		_app?.HostStatusChanged -= UpdateTray;
-		_tray?.Dispose();
-		_tray = null;
+		if ( OperatingSystem.IsMacOS() )
+		{
+			_menuBar?.Dispose();
+			_menuBar = null;
+		}
+		else if ( OperatingSystem.IsWindows() )
+		{
+			_tray?.Dispose();
+			_tray = null;
+		}
 		_settingsWatch?.Dispose();
 		_modules?.Stop();
 		_app?.Shutdown();
@@ -546,6 +734,16 @@ internal sealed class HostRunner
 
 	/// <summary>Appends one timestamped line to the log; a logging failure never stops the daemon.</summary>
 	private void Log( string line ) => LogFile.Append( _logPath, line );
+
+	/// <summary>Sends a signal to a process.</summary>
+	[SupportedOSPlatform( "macos" )]
+	[DllImport( "libc", EntryPoint = "kill", SetLastError = true )]
+	private static extern int Kill( int process, int signal );
+
+	/// <summary>Starts a new session with this process as its leader, without a controlling terminal.</summary>
+	[SupportedOSPlatform( "macos" )]
+	[DllImport( "libc", EntryPoint = "setsid", SetLastError = true )]
+	private static extern int CreateSession();
 
 	/// <summary>Brings awaits and posted callbacks back to the daemon's loop thread.</summary>
 	/// <param name="host">The daemon whose loop runs the callbacks.</param>

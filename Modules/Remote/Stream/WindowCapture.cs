@@ -26,9 +26,10 @@ public interface IWindowCapturer : IDisposable
 /// <summary>Opens the best capturer for a window or a screen.</summary>
 public static class WindowCapturers
 {
-	/// <summary>Opens Windows Graphics Capture, else a <see cref="WindowCapture"/> for a window it refuses.</summary>
+	/// <summary>Opens Windows Graphics Capture, else a <see cref="WindowCapture"/> for a window it refuses; on macOS a Core Graphics capture.</summary>
 	/// <param name="window">The window, or a screen's negative id (<see cref="ScreenCatalog"/>).</param>
-	/// <exception cref="NotSupportedException">Windows Graphics Capture is unavailable for a screen, or capture is unavailable on this platform.</exception>
+	/// <exception cref="NotSupportedException">Windows Graphics Capture is unavailable for a screen, capture is unavailable on this platform, or macOS does
+	/// not let Loom capture the screen.</exception>
 	public static IWindowCapturer Open( nint window )
 	{
 #if LOKN_WINDOWS
@@ -51,7 +52,9 @@ public static class WindowCapturers
 
 		return new WindowCapture( window );
 #else
-		throw new PlatformNotSupportedException( "Window capture is only supported on Windows." );
+		if ( OperatingSystem.IsMacOS() )
+			return new MacWindowCapture( window );
+		throw new PlatformNotSupportedException( "Window capture is only supported on Windows and macOS." );
 #endif
 	}
 }

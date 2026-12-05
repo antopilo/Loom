@@ -40,4 +40,5 @@
 		<!-- Data folders written by released versions, for the upgrade and downgrade checks. -->
 		<None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
+	<Import Project="..\..\MacNatives.targets" />
 </Project>

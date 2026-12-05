@@ -177,7 +177,7 @@ internal sealed partial class GitChangesPane
 		var entries = new List<MenuEntry>
 		{
 			new MenuAction( "Open", () => _context.Run( () => OpenFiles( files ) ) ) { AccessKey = Key.O, IsEnabled = isLocal && files.Any( file => file.Status != 'D' ) },
-			new MenuAction( OperatingSystem.IsWindows() ? "Show in File Explorer" : "Show in File Manager", () => _context.Run( () => ShowInFileManager( first ) ) ) { AccessKey = Key.E, IsEnabled = isLocal },
+			new MenuAction( $"Show in {FileManager.Name}", () => _context.Run( () => ShowInFileManager( first ) ) ) { AccessKey = Key.E, IsEnabled = isLocal },
 			new MenuSeparator(),
 			new MenuAction( staged ? "Unstage" : "Stage", () => _context.Run( () => UpdateStage( files, staged ) ) ) { Shortcut = "Enter" },
 			new MenuAction( "Discard changes…", () => _context.Run( () => BeginDiscard( files ) ) ) { Shortcut = "Delete", IsDestructive = true },

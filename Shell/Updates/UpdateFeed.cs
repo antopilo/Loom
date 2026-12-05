@@ -8,14 +8,15 @@ namespace Lokn;
 /// The feed holds Velopack's application releases and a <c>modules.json</c> index with module DLLs beside it. On GitHub the application
 /// releases are the repository's releases and the module files are assets of the pre-release tagged <c>modules</c>, which Velopack skips
 /// because it reads stable releases only. A web address or a folder holds the application releases at its root and the module files in
-/// its <c>modules</c> folder; <c>scripts/release.ps1</c> writes both layouts.
+/// its <c>modules</c> folder; <c>scripts/release.ps1</c> writes both layouts. A Loom on macOS reads <c>modules-osx.json</c> instead, which
+/// lists modules built for macOS: a module can build differently per platform, such as Remote with its Windows window capture.
 /// </remarks>
 /// <param name="App">The source Velopack reads application releases from.</param>
 /// <param name="ReadModuleFile">Reads a file of the module feed, such as <c>modules.json</c> or a module DLL, by name.</param>
 internal sealed record UpdateFeed( IUpdateSource App, Func<string, CancellationToken, Task<byte[]>> ReadModuleFile )
 {
-	/// <summary>Defines the module index file name.</summary>
-	internal const string IndexFile = "modules.json";
+	/// <summary>Gets the module index file name: <c>modules.json</c>, or <c>modules-osx.json</c> on macOS.</summary>
+	internal static string IndexFile { get; } = OperatingSystem.IsMacOS() ? "modules-osx.json" : "modules.json";
 
 	/// <summary>Defines the tag of the GitHub release holding the module files.</summary>
 	internal const string ModulesTag = "modules";

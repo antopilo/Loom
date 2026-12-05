@@ -468,7 +468,7 @@ internal sealed partial class ShellView
 				BuildSearchHint( "Change type", "← →" ),
 				BuildSearchHint( "Filters", "/" ),
 				new Spacer(),
-				BuildSearchHint( "Actions", "Alt ↵" ),
+				BuildSearchHint( "Actions", $"{ShortcutLabels.Alt} ↵" ),
 			],
 		};
 	}
@@ -637,15 +637,5 @@ internal sealed partial class ShellView
 	}
 
 	/// <summary>Formats a command's optional keyboard shortcut for display.</summary>
-	internal static string ComputeShortcutLabel( CommandShortcut? shortcut )
-	{
-		if ( shortcut is not { } value )
-			return "";
-
-		var modifiers = value.Modifiers;
-		return (modifiers.Ctrl ? "Ctrl+" : "")
-			+ (modifiers.Shift ? "Shift+" : "")
-			+ (modifiers.Alt ? "Alt+" : "")
-			+ (value.Key == Key.BackSlash ? "\\" : value.Key.ToString());
-	}
+	internal static string ComputeShortcutLabel( CommandShortcut? shortcut ) => shortcut is { } value ? ShortcutLabels.Format( value.Key, value.Modifiers ) : "";
 }

@@ -262,10 +262,11 @@ public sealed class RemoteClient
 	/// <summary>Gets whether <see cref="Stop"/> ran, after which nothing posted late changes the host's mirrors or state.</summary>
 	private bool IsStopped => _stopping.IsCancellationRequested;
 
-	/// <summary>Gets whether this link starts and stops this PC's real daemon: the daemon link on Windows without a check's dialer, so a check's link
-	/// never touches the user's daemon.</summary>
+	/// <summary>Gets whether this link starts and stops this PC's real daemon: the daemon link on Windows and macOS without a check's dialer, so a check's
+	/// link never touches the user's daemon.</summary>
 	[SupportedOSPlatformGuard( "windows" )]
-	private bool UsesDaemonControl => Kind == HostLinkKind.Daemon && _dial is null && OperatingSystem.IsWindows();
+	[SupportedOSPlatformGuard( "macos" )]
+	private bool UsesDaemonControl => Kind == HostLinkKind.Daemon && _dial is null && DaemonControl.IsSupported;
 
 	/// <summary>Turns the host's stores and browser tabs into mirrors that forward their changes, supplies its chat sessions, installs an offline
 	/// workspace, the browser's tunnel to the host's loopback and the upload of browser files for a paired host, follows the tools this Loom lends the
@@ -349,7 +350,7 @@ public sealed class RemoteClient
 		UpdateStatus( ClientState.Connecting, "Restarting the daemon…" );
 		_ = Task.Run( () =>
 		{
-			var isStopped = OperatingSystem.IsWindows() && DaemonControl.StopAndWait( DaemonStopTimeout );
+			var isStopped = DaemonControl.IsSupported && DaemonControl.StopAndWait( DaemonStopTimeout );
 			_post( () =>
 			{
 				if ( isStopped )
@@ -1215,8 +1216,8 @@ public sealed class RemoteClient
 	{
 		if ( Kind == HostLinkKind.Daemon )
 		{
-			if ( !OperatingSystem.IsWindows() )
-				throw new PlatformNotSupportedException( "The daemon runs on Windows only." );
+			if ( !DaemonControl.IsSupported )
+				throw new PlatformNotSupportedException( "The daemon runs on Windows and macOS only." );
 
 			var pipeName = DaemonControl.PipeName;
 			if ( await PipeDialer.ConnectAsync( pipeName, TimeSpan.FromSeconds( 1 ), cancellationToken ).ConfigureAwait( false ) is { } connection )

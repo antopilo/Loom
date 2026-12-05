@@ -3,12 +3,11 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
-using Microsoft.Web.WebView2.Core;
 
 namespace Lokn.Modules.Browser;
 
 /// <summary>Holds the Share button a page made by Loom shows in the address bar, such as a report: it saves the page as a PDF in Downloads and shows it
-/// in Explorer, copies the whole page as an image, and, with a Loom account (<see cref="IArtifactSharing"/>), shares it as a link.</summary>
+/// in Explorer (Finder on macOS), copies the whole page as an image, and, with a Loom account (<see cref="IArtifactSharing"/>), shares it as a link.</summary>
 internal sealed partial class BrowserContent
 {
 	/// <summary>Defines the largest image, in pixels, a page is copied as at twice its size; a longer page is copied at its own size.</summary>
@@ -39,7 +38,7 @@ internal sealed partial class BrowserContent
 	private Button BuildShare( Theme theme, BrowserTab tab )
 	{
 		var status = _shareStatus.Value;
-		var button = BuildButton( theme, status.Length > 0 ? "\uE73E" : "\uE72D", status.Length > 0 ? status : "Share", tab.Controller is not null,
+		var button = BuildButton( theme, status.Length > 0 ? "\uE73E" : "\uE72D", status.Length > 0 ? status : "Share", tab.Page is not null,
 			() => UpdateShareMenu( !_isShareOpen.Value ) );
 		button.Handle = _shareButton;
 		if ( !_isShareOpen.Value )
@@ -176,17 +175,17 @@ internal sealed partial class BrowserContent
 	/// <param name="tab">The tab whose page is exported.</param>
 	/// <param name="export">Exports the page and returns the status to show.</param>
 	/// <param name="failure">Starts the status shown when the export fails.</param>
-	private async void Share( BrowserTab tab, Func<CoreWebView2, string, Task<string>> export, string failure = "Could not export" )
+	private async void Share( BrowserTab tab, Func<BrowserPage, string, Task<string>> export, string failure = "Could not export" )
 	{
 		UpdateShareMenu( false );
-		if ( tab.Controller?.CoreWebView2 is not { } web )
+		if ( tab.Page is not { } page )
 			return;
 
 		var count = ++_shareCount;
 		string status;
 		try
 		{
-			status = await export( web, tab.LoomName ?? tab.Title );
+			status = await export( page, tab.LoomName ?? tab.Title );
 		}
 		catch ( Exception error ) when ( error is COMException or InvalidOperationException or IOException or UnauthorizedAccessException or JsonException or FormatException
 			or SharingException or HttpRequestException or TaskCanceledException )
@@ -203,56 +202,41 @@ internal sealed partial class BrowserContent
 		} );
 	}
 
-	/// <summary>Saves the page as a PDF in Downloads, with its backgrounds and without the browser's header and footer, and shows it in Explorer.</summary>
-	private static async Task<string> ExportPdfAsync( CoreWebView2 web, string name )
+	/// <summary>Saves the page as a PDF in Downloads, with its backgrounds and without the browser's header and footer, and shows it in Explorer (Finder on macOS).</summary>
+	private static async Task<string> ExportPdfAsync( BrowserPage page, string name )
 	{
 		var path = ComputeExportPath( ReadDownloadsPath(), name, ".pdf" );
-		var settings = web.Environment.CreatePrintSettings();
-		settings.ShouldPrintBackgrounds = true;
-		settings.ShouldPrintHeaderAndFooter = false;
-		// Use standard print margins (0.5 inches) so content is not cut off and page breaks work properly.
-		const double margin = 0.5;
-		settings.MarginTop = margin;
-		settings.MarginBottom = margin;
-		settings.MarginLeft = margin;
-		settings.MarginRight = margin;
-		if ( !await web.PrintToPdfAsync( path, settings ) )
+		if ( !await page.PrintToPdfAsync( path ) )
 			return "Could not save the PDF";
 
-		Process.Start( new ProcessStartInfo( "explorer.exe", $"/select,\"{path}\"" ) { UseShellExecute = true } );
+		Process.Start( OperatingSystem.IsMacOS()
+			? new ProcessStartInfo( "open", ["-R", path] )
+			: new ProcessStartInfo( "explorer.exe", $"/select,\"{path}\"" ) { UseShellExecute = true } );
 		return "Saved to Downloads";
 	}
 
 	/// <summary>Copies the whole page as a PNG image, sharp at twice its size unless it is very long, without Loom's own controls on it; the image is
 	/// also kept in Loom's temporary folder, so apps that paste files get it too.</summary>
-	private async Task<string> CopyImageAsync( CoreWebView2 web, string name )
+	private async Task<string> CopyImageAsync( BrowserPage page, string name )
 	{
 		if ( _context.App.Window?.Clipboard is not { } clipboard )
 			return "Could not copy: no clipboard";
 
-		using var metrics = JsonDocument.Parse( await web.CallDevToolsProtocolMethodAsync( "Page.getLayoutMetrics", "{}" ) );
-		var size = metrics.RootElement.GetProperty( "cssContentSize" );
-		var width = Math.Ceiling( size.GetProperty( "width" ).GetDouble() );
-		var height = Math.Ceiling( size.GetProperty( "height" ).GetDouble() );
+		var size = await page.ReadContentSizeAsync();
+		var width = Math.Ceiling( size.Width );
+		var height = Math.Ceiling( size.Height );
 		var scale = width * height * 4 <= SharpImageLimit ? 2 : 1;
-		string shot;
-		await web.ExecuteScriptAsync( "document.documentElement.classList.add( 'loom-capturing' )" );
+		byte[] bytes;
+		await page.ExecuteScriptAsync( "document.documentElement.classList.add( 'loom-capturing' )" );
 		try
 		{
-			shot = await web.CallDevToolsProtocolMethodAsync( "Page.captureScreenshot", JsonSerializer.Serialize( new
-			{
-				format = "png",
-				captureBeyondViewport = true,
-				clip = new { x = 0, y = 0, width, height, scale },
-			} ) );
+			bytes = await page.CaptureAsync( new( 0, 0, width, height, scale ), restoresView: false );
 		}
 		finally
 		{
-			await web.ExecuteScriptAsync( "document.documentElement.classList.remove( 'loom-capturing' )" );
+			await page.ExecuteScriptAsync( "document.documentElement.classList.remove( 'loom-capturing' )" );
 		}
 
-		using var result = JsonDocument.Parse( shot );
-		var bytes = Convert.FromBase64String( result.RootElement.GetProperty( "data" ).GetString() ?? "" );
 		var folder = Path.Combine( LoknPaths.TempRoot, "exports" );
 		Directory.CreateDirectory( folder );
 		var path = ComputeExportPath( folder, name, ".png" );
@@ -280,7 +264,7 @@ internal sealed partial class BrowserContent
 	private static string ReadDownloadsPath()
 	{
 		var downloads = new Guid( "374DE290-123F-4565-9164-39C4925E467B" );
-		if ( SHGetKnownFolderPath( downloads, 0, 0, out var path ) == 0 )
+		if ( OperatingSystem.IsWindows() && SHGetKnownFolderPath( downloads, 0, 0, out var path ) == 0 )
 			return path;
 
 		var fallback = Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.UserProfile ), "Downloads" );

@@ -2,11 +2,10 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
-using Microsoft.Web.WebView2.Core;
 
 namespace Lokn.Modules.Browser;
 
-/// <summary>Shows one session tab in a browser panel with this window's own WebView2 page: loads the tab's address, follows navigations other windows
+/// <summary>Shows one session tab in a browser panel with this window's own page (<see cref="BrowserPage"/>): loads the tab's address, follows navigations other windows
 /// report, and reports its own address, title, progress, failure and history back to the session (<see cref="BrowserTabs"/>).</summary>
 /// <remarks>
 /// The page is created the first time the tab is shown and stays alive, hidden, while another tab is selected. Its address, title and loading state come
@@ -89,7 +88,7 @@ internal sealed partial class BrowserTab
 	internal string Title => Info?.Title ?? "";
 
 	/// <summary>Gets whether history allows going back and forward, and whether a page is loading: this page's own once it runs, else the session's.</summary>
-	internal (bool Back, bool Forward, bool Loading) Navigation => Controller is null && Info is { } info ? (info.CanGoBack, info.CanGoForward, info.Loading) : _navigation.Value;
+	internal (bool Back, bool Forward, bool Loading) Navigation => Page is null && Info is { } info ? (info.CanGoBack, info.CanGoForward, info.Loading) : _navigation.Value;
 
 	/// <summary>Gets a failure to start the page, or an empty string.</summary>
 	internal string Failure => _failure.Value;
@@ -146,8 +145,8 @@ internal sealed partial class BrowserTab
 	/// <summary>Gets a task that completes once the page finished its first load, failed to start, or the tab closed.</summary>
 	internal Task FirstLoad => _firstLoad.Task;
 
-	/// <summary>Gets the page's controller once created.</summary>
-	internal CoreWebView2Controller? Controller { get; private set; }
+	/// <summary>Gets the page once created.</summary>
+	internal BrowserPage? Page { get; private set; }
 
 	/// <summary>Gets or sets whether the user is editing the address bar for this tab, which stops the session from overwriting it.</summary>
 	internal bool IsEditing { get; set; }
@@ -159,7 +158,7 @@ internal sealed partial class BrowserTab
 	internal string Source => Info?.Url ?? "";
 
 	/// <summary>Gets the address this page shows, or the session's address before the page runs.</summary>
-	internal string PageSource => Controller?.CoreWebView2 is { } web ? web.Source : Source;
+	internal string PageSource => Page is { } page ? page.Source : Source;
 
 	/// <summary>Gets the session's tabs: the panel's host's.</summary>
 	private BrowserTabs Tabs => _owner.Session;
@@ -178,21 +177,14 @@ internal sealed partial class BrowserTab
 	}
 
 	/// <summary>Shows the page at a placement in Lokn's window pixels, or hides it with null, creating the page the first time it is shown once the session has the tab.</summary>
-	/// <remarks>Hiding a page that holds the keyboard gives it back to Lokn's window: Windows leaves it on the hidden page, where typing goes nowhere.</remarks>
+	/// <remarks>Hiding a page that holds the keyboard gives it back to Lokn's window: the system leaves it on the hidden page, where typing goes nowhere.</remarks>
 	internal void Place( nint parent, System.Drawing.Rectangle? placement )
 	{
-		if ( Controller is { } controller )
+		if ( Page is { } page )
 		{
-			if ( placement is { } bounds )
-			{
-				controller.Bounds = bounds;
-				controller.IsVisible = true;
-			}
-			else
-			{
-				controller.IsVisible = false;
-				BrowserKeys.Release( parent, _hasFocus );
-			}
+			page.Place( placement );
+			if ( placement is null )
+				page.ReleaseKeyboard( _hasFocus );
 
 			return;
 		}
@@ -213,14 +205,14 @@ internal sealed partial class BrowserTab
 
 		IsEditing = false;
 		_sync.Navigate( address );
-		Controller?.CoreWebView2.Navigate( address );
+		Page?.Navigate( address );
 	}
 
 	/// <summary>Loads what was typed and gives the page the keyboard.</summary>
 	internal void Submit( string address )
 	{
 		Navigate( address );
-		Controller?.MoveFocus( CoreWebView2MoveFocusReason.Programmatic );
+		Page?.Focus();
 	}
 
 	/// <summary>Stops editing the address bar, which shows the session's address, or a Loom page's name, again; clearing the typed text redraws the bar.</summary>
@@ -233,20 +225,19 @@ internal sealed partial class BrowserTab
 	/// <summary>Loads the session's address when another window set it and this page shows another; called after the session tab changed.</summary>
 	internal void Follow()
 	{
-		if ( Controller?.CoreWebView2 is { } web && _sync.ComputeLoad( web.Source, isStarting: false ) is { } address )
-			web.Navigate( address );
+		if ( Page is { } page && _sync.ComputeLoad( page.Source, isStarting: false ) is { } address )
+			page.Navigate( address );
 	}
 
 	/// <summary>Closes the tab's page in this panel, giving the keyboard back to Lokn's window when the page held it; the session tab stays.</summary>
 	internal void Close()
 	{
 		IsClosed = true;
-		if ( Controller is { } controller )
+		if ( Page is { } page )
 		{
-			var parent = controller.ParentWindow;
-			controller.Close();
-			Controller = null;
-			BrowserKeys.Release( parent, _hasFocus );
+			page.Close();
+			Page = null;
+			page.ReleaseKeyboard( _hasFocus );
 		}
 
 		_hasFocus = false;
@@ -260,39 +251,34 @@ internal sealed partial class BrowserTab
 		var context = _owner.Context;
 		try
 		{
-			var environment = await _owner.Module.GetEnvironmentAsync( _owner.Host );
-			var options = environment.CreateCoreWebView2ControllerOptions();
-			options.ProfileName = (Info?.Profile ?? _owner.Profile).ToString();
-			var controller = await environment.CreateCoreWebView2ControllerAsync( parent, options );
+			var page = await _owner.Module.GetEngine( _owner.Host ).CreatePageAsync( parent, $"{Info?.Profile ?? _owner.Profile}" );
 			if ( context.Lifetime.IsCancellationRequested || IsClosed )
 			{
-				controller.Close();
+				page.Close();
 				_started.TrySetResult();
 				_firstLoad.TrySetResult();
 				return;
 			}
 
-			Controller = controller;
-			var theme = Theme.Current;
-			controller.DefaultBackgroundColor = System.Drawing.Color.FromArgb( (int)(theme.Panel.R * 255), (int)(theme.Panel.G * 255), (int)(theme.Panel.B * 255) );
-			controller.AcceleratorKeyPressed += ( _, e ) => context.Run( () => _owner.UpdateAccelerator( e ) );
-			controller.GotFocus += ( _, _ ) => context.Run( UpdateGotFocus );
-			controller.LostFocus += ( _, _ ) => context.Run( () => _hasFocus = false );
-			var web = controller.CoreWebView2;
-			web.SourceChanged += ( _, e ) => context.Run( () => UpdateSource( web, e.IsNewDocument ) );
-			web.DocumentTitleChanged += ( _, _ ) => context.Run( () => Report( BrowserPageEvent.State ) );
-			web.HistoryChanged += ( _, _ ) => context.Run( () => UpdateNavigation( BrowserPageEvent.State ) );
-			web.NavigationStarting += ( _, e ) => context.Run( () => UpdateStarting( e ) );
-			web.ContentLoading += ( _, _ ) => context.Run( () => UpdateProgress( 50 ) );
-			web.DOMContentLoaded += ( _, _ ) => context.Run( () =>
+			Page = page;
+			page.SetBackground( Theme.Current.Panel );
+			page.AcceleratorKeyPressed += e => context.Run( () => _owner.UpdateAccelerator( page, e ) );
+			page.GotFocus += () => context.Run( UpdateGotFocus );
+			page.LostFocus += () => context.Run( () => _hasFocus = false );
+			page.SourceChanged += isNewDocument => context.Run( () => UpdateSource( page, isNewDocument ) );
+			page.TitleChanged += () => context.Run( () => Report( BrowserPageEvent.State ) );
+			page.HistoryChanged += () => context.Run( () => UpdateNavigation( BrowserPageEvent.State ) );
+			page.NavigationStarting += e => context.Run( () => UpdateStarting( e ) );
+			page.ContentLoading += () => context.Run( () => UpdateProgress( 50 ) );
+			page.DomContentLoaded += () => context.Run( () =>
 			{
 				UpdateProgress( 80 );
-				_ = UpdateImmersiveAsync( web );
-				PostTheme( web );
+				_ = UpdateImmersiveAsync( page );
+				PostTheme( page );
 			} );
-			web.NavigationCompleted += ( _, e ) => context.Run( () => UpdateCompleted( web, e ) );
-			web.WebMessageReceived += ( _, e ) => context.Run( () => UpdateMessage( web, e.WebMessageAsJson ) );
-			await web.AddScriptToExecuteOnDocumentCreatedAsync( BrowserScripts.ChromeColor );
+			page.NavigationCompleted += e => context.Run( () => UpdateCompleted( page, e ) );
+			page.MessageReceived += json => context.Run( () => UpdateMessage( page, json ) );
+			await page.AddStartScriptAsync( BrowserScripts.ChromeColor );
 			if ( context.Lifetime.IsCancellationRequested || IsClosed )
 			{
 				_started.TrySetResult();
@@ -300,7 +286,7 @@ internal sealed partial class BrowserTab
 				return;
 			}
 
-			web.NewWindowRequested += ( _, e ) => context.Run( () =>
+			page.NewWindowRequested += e => context.Run( () =>
 			{
 				// Links that open a new window open a new tab in this panel instead.
 				e.Handled = true;
@@ -308,23 +294,21 @@ internal sealed partial class BrowserTab
 					_owner.OpenTab( e.Uri );
 			} );
 			_owner.ApplyPlacement( this );
-			web.Navigate( _sync.ComputeLoad( "", isStarting: true ) ?? "about:blank" );
+			page.Navigate( _sync.ComputeLoad( "", isStarting: true ) ?? "about:blank" );
 			if ( !IsEditing && _owner.Selected == this )
-				controller.MoveFocus( CoreWebView2MoveFocusReason.Programmatic );
+				page.Focus();
 			_started.TrySetResult();
 		}
-		catch ( Exception error ) when ( error is WebView2RuntimeNotFoundException or COMException or UnauthorizedAccessException or ArgumentException or InvalidOperationException )
+		catch ( Exception error ) when ( BrowserEngine.DescribeFailure( error ) is { } failure )
 		{
-			_failure.Value = error is WebView2RuntimeNotFoundException
-				? "The Microsoft Edge WebView2 runtime is not installed. Install it from https://developer.microsoft.com/microsoft-edge/webview2/ and reopen this panel."
-				: $"The browser could not start: {error.Message}";
+			_failure.Value = failure;
 			_started.TrySetResult();
 			_firstLoad.TrySetResult();
 		}
 	}
 
 	/// <summary>Marks the page loading and records whose navigation it is; an address this PC may not load is refused.</summary>
-	private void UpdateStarting( CoreWebView2NavigationStartingEventArgs e )
+	private void UpdateStarting( BrowserNavigationStart e )
 	{
 		if ( !Tabs.CanShow( e.Uri ) )
 		{
@@ -351,21 +335,21 @@ internal sealed partial class BrowserTab
 	/// <summary>Records how the page's current navigation ended and reports the page, with its address: a navigation of the view's own that never replaced
 	/// the page, such as a download or a 204, leaves the tab on the page it still shows rather than on the address that did not load. The end of a
 	/// navigation another replaced reports nothing.</summary>
-	private void UpdateCompleted( CoreWebView2 web, CoreWebView2NavigationCompletedEventArgs e )
+	private void UpdateCompleted( BrowserPage page, BrowserNavigationEnd e )
 	{
 		_firstLoad.TrySetResult();
 		if ( e.NavigationId != _navigationId )
 			return;
 
 		UpdateLastLoad( e );
-		_loadFailure = e.IsSuccess || web.Source != _loadAddress ? null : LastLoad;
+		_loadFailure = e.IsSuccess || page.Source != _loadAddress ? null : LastLoad;
 		_progress = 100;
 		UpdateNavigation( BrowserPageEvent.Complete );
 	}
 
 	/// <summary>Reports an address change: at once for a new document or within the view's own page, otherwise once the page says whether the user
 	/// activated it, which makes a script's history entry the user's doing.</summary>
-	private void UpdateSource( CoreWebView2 web, bool isNewDocument )
+	private void UpdateSource( BrowserPage page, bool isNewDocument )
 	{
 		if ( isNewDocument || _sync.IsOwnLoad )
 		{
@@ -373,16 +357,16 @@ internal sealed partial class BrowserTab
 			return;
 		}
 
-		_ = UpdateActivatedSourceAsync( web );
+		_ = UpdateActivatedSourceAsync( page );
 	}
 
 	/// <summary>Asks a followed page whether the user activated it, taking its address changes over when so, then reports it.</summary>
-	private async Task UpdateActivatedSourceAsync( CoreWebView2 web )
+	private async Task UpdateActivatedSourceAsync( BrowserPage page )
 	{
 		string activated;
 		try
 		{
-			activated = await web.ExecuteScriptAsync( "navigator.userActivation.isActive" );
+			activated = await page.ExecuteScriptAsync( "navigator.userActivation.isActive" );
 		}
 		catch ( Exception error ) when ( error is COMException or InvalidOperationException )
 		{
@@ -392,7 +376,7 @@ internal sealed partial class BrowserTab
 
 		_owner.Context.Run( () =>
 		{
-			if ( Controller?.CoreWebView2 != web )
+			if ( Page != page )
 				return;
 
 			if ( activated == "true" )
@@ -402,12 +386,12 @@ internal sealed partial class BrowserTab
 	}
 
 	/// <summary>Reads whether the loaded page asks to show without the address bar; a page that cannot be asked keeps the bar.</summary>
-	private async Task UpdateImmersiveAsync( CoreWebView2 web )
+	private async Task UpdateImmersiveAsync( BrowserPage page )
 	{
 		string asked;
 		try
 		{
-			asked = await web.ExecuteScriptAsync( "document.querySelector( 'meta[name=\"loom-chrome\"]' )?.content === 'none'" );
+			asked = await page.ExecuteScriptAsync( "document.querySelector( 'meta[name=\"loom-chrome\"]' )?.content === 'none'" );
 		}
 		catch ( Exception error ) when ( error is COMException or InvalidOperationException )
 		{
@@ -417,19 +401,19 @@ internal sealed partial class BrowserTab
 
 		_owner.Context.Run( () =>
 		{
-			if ( Controller?.CoreWebView2 == web )
+			if ( Page == page )
 				_isImmersive.Value = asked == "true";
 		} );
 	}
 
 	/// <summary>Sends the page Loom's theme, which the report kit's own controls on it wear: colors, corner radius and font.</summary>
-	private static void PostTheme( CoreWebView2 web )
+	private static void PostTheme( BrowserPage page )
 	{
 		var theme = Theme.Current;
 		static string Hex( Color color ) => $"#{(int)Math.Round( color.R * 255 ):x2}{(int)Math.Round( color.G * 255 ):x2}{(int)Math.Round( color.B * 255 ):x2}";
 		try
 		{
-			web.PostWebMessageAsJson( JsonSerializer.Serialize( new
+			page.PostMessage( JsonSerializer.Serialize( new
 			{
 				loomTheme = new
 				{
@@ -455,15 +439,15 @@ internal sealed partial class BrowserTab
 	/// marks it. A page without the kit loads again instead.</summary>
 	internal async Task ReplaceReportAsync( string html )
 	{
-		if ( Controller?.CoreWebView2 is not { } web )
+		if ( Page is not { } page )
 			return;
 
 		try
 		{
-			if ( await web.ExecuteScriptAsync( "window.loomReportKit === true" ) == "true" && Controller?.CoreWebView2 == web )
-				web.PostWebMessageAsJson( JsonSerializer.Serialize( new { loomReplace = html } ) );
+			if ( await page.ExecuteScriptAsync( "window.loomReportKit === true" ) == "true" && Page == page )
+				page.PostMessage( JsonSerializer.Serialize( new { loomReplace = html } ) );
 			else
-				web.Reload();
+				page.Reload();
 		}
 		catch ( Exception error ) when ( error is COMException or InvalidOperationException )
 		{
@@ -474,9 +458,9 @@ internal sealed partial class BrowserTab
 	/// <summary>Takes a message a page sent Loom: the color it asks for around it (<see cref="BrowserScripts.ChromeColor"/>), or the comments a user wrote
 	/// on a report, which go to the chat that made it, with the outcome sent back to the page as <c>{ "loomCommentsSent": true }</c> or
 	/// <c>{ "loomCommentsSent": false, "error": "…" }</c>. Any other message is ignored.</summary>
-	private void UpdateMessage( CoreWebView2 web, string json )
+	private void UpdateMessage( BrowserPage page, string json )
 	{
-		if ( Controller?.CoreWebView2 != web )
+		if ( Page != page )
 			return;
 
 		try
@@ -491,11 +475,11 @@ internal sealed partial class BrowserTab
 				_chromeColor.Value = value;
 
 			if ( root.TryGetProperty( "loomComments", out var list ) && list.ValueKind == JsonValueKind.Array )
-				UpdateComments( web, list );
+				UpdateComments( page, list );
 
 			if ( root.TryGetProperty( "loomStyle", out var style ) && style.ValueKind == JsonValueKind.Object
-				&& Uri.TryCreate( Source, UriKind.Absolute, out var page ) && page.IsFile )
-				_owner.Module.RecordStyle( page.LocalPath, ReportStyle.Read( style ) );
+				&& Uri.TryCreate( Source, UriKind.Absolute, out var report ) && report.IsFile )
+				_owner.Module.RecordStyle( report.LocalPath, ReportStyle.Read( style ) );
 		}
 		catch ( JsonException )
 		{
@@ -504,7 +488,7 @@ internal sealed partial class BrowserTab
 	}
 
 	/// <summary>Sends the comments a report page sent, each <c>{ "about": "…", "comment": "…" }</c>, to the chat that made the report, and tells the page how it went.</summary>
-	private void UpdateComments( CoreWebView2 web, JsonElement list )
+	private void UpdateComments( BrowserPage page, JsonElement list )
 	{
 		const int MaxComments = 50, MaxLength = 2000;
 		static string Clip( string text ) => text.Length > MaxLength ? text[..MaxLength] + "\u2026" : text;
@@ -516,9 +500,9 @@ internal sealed partial class BrowserTab
 			.Take( MaxComments )
 			.ToArray();
 		var error = comments.Length == 0 ? "Write a comment first."
-			: !Uri.TryCreate( web.Source, UriKind.Absolute, out var uri ) || !uri.IsFile ? "Only a report a chat made can take comments."
+			: !Uri.TryCreate( page.Source, UriKind.Absolute, out var uri ) || !uri.IsFile ? "Only a report a chat made can take comments."
 			: _owner.Module.SendComments( _owner.Context.App, uri.LocalPath, comments );
-		web.PostWebMessageAsJson( JsonSerializer.Serialize( new { loomCommentsSent = error is null, error } ) );
+		page.PostMessage( JsonSerializer.Serialize( new { loomCommentsSent = error is null, error } ) );
 	}
 
 	/// <summary>Returns whether a value is a color as <c>#rrggbb</c>.</summary>
@@ -527,21 +511,21 @@ internal sealed partial class BrowserTab
 	/// <summary>Reads history and loading state from the page and reports it.</summary>
 	private void UpdateNavigation( BrowserPageEvent happened )
 	{
-		if ( Controller?.CoreWebView2 is not { } web )
+		if ( Page is not { } page )
 			return;
 
-		_navigation.Value = (web.CanGoBack, web.CanGoForward, _progress < 100 && _navigation.Value.Loading);
+		_navigation.Value = (page.CanGoBack, page.CanGoForward, _progress < 100 && _navigation.Value.Loading);
 		Report( happened );
 	}
 
 	/// <summary>Reports the page's state to the session (<see cref="BrowserTabSync.Report"/>).</summary>
 	private void Report( BrowserPageEvent happened )
 	{
-		if ( Controller?.CoreWebView2 is not { } web )
+		if ( Page is not { } page )
 			return;
 
 		var navigation = _navigation.Value;
-		_sync.Report( new( web.Source, web.DocumentTitle, navigation.Loading, _progress, _loadFailure, web.CanGoBack, web.CanGoForward ), happened );
+		_sync.Report( new( page.Source, page.DocumentTitle, navigation.Loading, _progress, _loadFailure, page.CanGoBack, page.CanGoForward ), happened );
 	}
 
 	/// <summary>Records that the page holds the keyboard and clears Lokn's own focus, which Goo would otherwise keep showing.</summary>

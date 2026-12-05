@@ -423,7 +423,7 @@ internal sealed class AgentWindowTools : IDisposable
 		}
 		var (isSent, x, y, done) = act( window, size );
 		if ( !isSent )
-			throw new InvalidOperationException( $"Windows did not let Loom send input to \"{window.Title}\": it is closed, or could not be brought to the front. Call window_capture to check it." );
+			throw new InvalidOperationException( $"{(OperatingSystem.IsMacOS() ? "macOS" : "Windows")} did not let Loom send input to \"{window.Title}\": it is closed, or could not be brought to the front. Call window_capture to check it." );
 
 		_notify( x >= 0 ? new( window.Hwnd, kind, x / Math.Max( 1, size.Width ), y / Math.Max( 1, size.Height ), context.Conversation, window.Title )
 			: new( window.Hwnd, kind, Chat: context.Conversation, Title: window.Title ) );
@@ -444,10 +444,12 @@ internal sealed class AgentWindowTools : IDisposable
 		if ( _hooks?.Inject is not null )
 			return;
 
-		if ( !OperatingSystem.IsWindows() )
-			throw new InvalidOperationException( "Using windows needs Windows." );
-		if ( !StreamNative.IsWindow( (nint)window.Hwnd ) )
+		if ( !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() )
+			throw new InvalidOperationException( "Using windows needs Windows or macOS." );
+		if ( !ScreenCatalog.Exists( window.Hwnd ) )
 			throw new InvalidOperationException( $"\"{window.Title}\" was closed; call window_list." );
+		if ( OperatingSystem.IsMacOS() )
+			MacInput.EnsureControl();
 		if ( InputInjector.IsRefused( (nint)window.Hwnd ) )
 			throw new InvalidOperationException( $"\"{window.Title}\" runs as administrator, and Windows refuses input into it from Loom, which does not. Ask the user to use it, or to run Loom as administrator." );
 	}
@@ -493,9 +495,9 @@ internal sealed class AgentWindowTools : IDisposable
 		if ( _hooks?.CreateCapturer is { } create )
 			return create( window.Hwnd );
 
-		if ( !OperatingSystem.IsWindows() )
-			throw new InvalidOperationException( "Capturing windows needs Windows." );
-		if ( !StreamNative.IsWindow( (nint)window.Hwnd ) )
+		if ( !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() )
+			throw new InvalidOperationException( "Capturing windows needs Windows or macOS." );
+		if ( !ScreenCatalog.Exists( window.Hwnd ) )
 			throw new InvalidOperationException( $"\"{window.Title}\" was closed; call window_list." );
 
 		return WindowCapturers.Open( (nint)window.Hwnd );
@@ -504,7 +506,7 @@ internal sealed class AgentWindowTools : IDisposable
 	/// <summary>Reads the windows: the checks' list, else this PC's.</summary>
 	/// <exception cref="InvalidOperationException">Not on Windows.</exception>
 	private IReadOnlyList<CaptureWindow> ReadWindows() =>
-		_hooks?.ListWindows?.Invoke() ?? (OperatingSystem.IsWindows() ? WindowCatalog.List() : throw new InvalidOperationException( "Listing windows needs Windows." ));
+		_hooks?.ListWindows?.Invoke() ?? (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? WindowCatalog.List() : throw new InvalidOperationException( "Listing windows needs Windows or macOS." ));
 
 	/// <summary>Finds the window a call names.</summary>
 	private CaptureWindow Resolve( JsonElement arguments )

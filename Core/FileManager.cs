@@ -2,12 +2,27 @@ using System.Diagnostics;
 
 namespace Lokn.Core;
 
-/// <summary>Opens paths in the local file manager.</summary>
+/// <summary>Opens paths in the local file manager: File Explorer on Windows, Finder on macOS, the desktop's own on Linux.</summary>
 public static class FileManager
 {
-	/// <summary>Opens a folder or reveals a file. On Unix, revealing a file opens its containing folder.</summary>
+	/// <summary>Gets the file manager's name for menu items such as "Show in Finder".</summary>
+	public static string Name => OperatingSystem.IsWindows() ? "File Explorer" : OperatingSystem.IsMacOS() ? "Finder" : "File Manager";
+
+	/// <summary>Opens a folder or reveals a file, or with <paramref name="useShellExecute"/> opens the path in its default app. On Linux, revealing a file
+	/// opens its containing folder.</summary>
 	public static void Open( string path, bool selectFile = false, bool useShellExecute = false )
 	{
+		if ( OperatingSystem.IsMacOS() )
+		{
+			// open reveals and selects a file with -R, and otherwise shows a folder in Finder or opens a file in its default app.
+			var open = new ProcessStartInfo( "/usr/bin/open" );
+			if ( selectFile && !useShellExecute )
+				open.ArgumentList.Add( "-R" );
+			open.ArgumentList.Add( Path.GetFullPath( path ) );
+			Process.Start( open )?.Dispose();
+			return;
+		}
+
 		if ( !OperatingSystem.IsWindows() )
 		{
 			var full = Path.GetFullPath( path );

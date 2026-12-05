@@ -1,5 +1,6 @@
 # Builds Loom and runs the headless check suites on every push to main and every pull request.
 # Window suites (-Ui, chat-view, startup …) need a desktop and a Vulkan GPU, which hosted runners lack.
+# On a Mac it builds Loom and packs Loom.app, its installer package and disk image as a release would; the check suites still assume Windows in places, so they run on Windows only.
 name: CI
 
 on:
@@ -40,3 +41,27 @@ jobs:
           name: logs
           path: artifacts/logs
           if-no-files-found: ignore
+
+  build-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build
+        shell: pwsh
+        run: ./scripts/build.ps1
+
+      # The installer publishes Loom.app first, then packs it with Velopack as scripts/release.ps1 does, so a packing failure shows before a release.
+      - name: Pack Loom.app, Loom-osx-Setup.pkg and Loom-osx.dmg
+        shell: pwsh
+        run: ./scripts/installer.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Loom-osx
+          path: artifacts/installer/Loom-osx.dmg

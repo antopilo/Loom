@@ -40,6 +40,9 @@ internal sealed class AppUpdater
 		if ( _manager?.UpdatePendingRestart is not { } pending )
 			return false;
 
+		// Velopack runs no update hooks on macOS, so the daemon stops here, before Loom.app is replaced; the new build starts it again (Program.Main).
+		if ( OperatingSystem.IsMacOS() )
+			HostRunner.StopForUpdate();
 		// The updater waits for this process to exit before it replaces the files, then starts Loom with the same arguments, such as --data.
 		_manager.WaitExitThenApplyUpdates( pending, silent: false, restart: true, Environment.GetCommandLineArgs()[1..] );
 		window.RequestClose();

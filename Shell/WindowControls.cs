@@ -4,9 +4,15 @@ using Lokn.Core;
 namespace Lokn;
 
 /// <summary>Builds the window's minimize, maximize or restore, and close buttons: in the titlebar, or in the top-right pane once the sidebar holds the
-/// titlebar's actions.</summary>
+/// titlebar's actions. macOS draws its own traffic lights instead.</summary>
 internal static class WindowControls
 {
+	/// <summary>Gets whether the native window frame draws the window controls, as macOS does at the top left, so Loom draws none.</summary>
+	internal static bool AreNative => OperatingSystem.IsMacOS();
+
+	/// <summary>Defines the room the native controls take at the left of the titlebar, in logical pixels, when <see cref="AreNative"/>.</summary>
+	internal const int NativeInset = 76;
+
 	/// <summary>Defines each window control's width in logical pixels.</summary>
 	internal const int ControlWidth = 46;
 
@@ -31,12 +37,15 @@ internal static class WindowControls
 	/// <summary>Defines the close control hover color in sRGB, matching the Windows caption convention.</summary>
 	private static readonly Color CloseHighlight = Color.Parse( "#c42b1c" );
 
-	/// <summary>Builds the three controls of a window side by side.</summary>
+	/// <summary>Builds the three controls of a window side by side, or an empty row where the native frame draws them.</summary>
 	/// <param name="window">The window they act on.</param>
 	/// <param name="height">The controls' height in logical pixels.</param>
 	/// <param name="cornerRadius">The radius of the close control's top-right corner, so it follows a rounded pane; 0 in the titlebar.</param>
 	internal static Row Build( Window window, double height, double cornerRadius )
 	{
+		if ( AreNative )
+			return new Row { Key = "window-controls" };
+
 		var isMaximized = window.State == WindowState.Maximized;
 		var close = BuildControl( "Close", CloseGlyph, window.RequestClose, height, isClose: true );
 		close.BorderTopRightRadius = cornerRadius;

@@ -23,7 +23,10 @@ internal static class MemoryTrimChecks
 		var before = GC.GetGCMemoryInfo().TotalCommittedBytes;
 		GC.Collect( GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true );
 		var after = GC.GetGCMemoryInfo().TotalCommittedBytes;
-		CoreChecks.Check( after < before - 100 * mb, $"An aggressive collection returns a burst's committed memory ({before / mb} MB before, {after / mb} MB after)." );
-		Console.WriteLine( $"PASS memory trim: trims only with much unused memory, no working agent and a gap since the last; an aggressive collection returned {( before - after ) / mb} MB of a 300 MB burst." );
+		// On Windows only the aggressive collection gives the burst back; the GC on macOS already decommits much of it in the plain collection, so there the
+		// check is that nothing of the burst stays committed after the trim.
+		var isReturned = OperatingSystem.IsWindows() ? after < before - 100 * mb : after < 100 * mb;
+		CoreChecks.Check( isReturned, $"An aggressive collection returns a burst's committed memory ({before / mb} MB before, {after / mb} MB after)." );
+		Console.WriteLine( $"PASS memory trim: trims only with much unused memory, no working agent and a gap since the last; an aggressive collection left {after / mb} MB committed after a 300 MB burst ({before / mb} MB before it)." );
 	}
 }

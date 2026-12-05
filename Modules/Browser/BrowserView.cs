@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Goo;
 using Lokn.Core;
 
@@ -13,7 +12,7 @@ internal sealed record BrowserViewInput( BrowserContent Content, Guid PanelId );
 /// panel's host is offline or removed, so the shell's offline cover shows instead of the native page.</summary>
 /// <remarks>Geometry, shell occlusion and the host's link are checked on a short timer as well as on direct changes, because a layout switch can hide the panel without moving it.
 /// The timer runs only while the page area is seen (<see cref="LiveMotion.IsSeen"/>); a panel the layout hides or a modal window covers sends its page away once and stops checking.</remarks>
-internal sealed partial class BrowserView : GuardedCell<BrowserViewInput>
+internal sealed class BrowserView : GuardedCell<BrowserViewInput>
 {
 	/// <summary>Defines how often the placement is checked, in milliseconds.</summary>
 	private const double SyncMs = 50;
@@ -133,8 +132,8 @@ internal sealed partial class BrowserView : GuardedCell<BrowserViewInput>
 			return;
 		}
 
-		// Goo lays out in scaled logical units; the page is placed in the window's physical pixels.
-		var scale = Host.NativeWidth > 0 && GetClientRect( _handle, out var client ) ? Host.UiScale * (client.Right - client.Left) / Host.NativeWidth : Host.UiScale;
+		// Goo lays out in scaled logical units; the page is placed in the window's physical pixels on Windows, and in its points on macOS.
+		var scale = Host.NativeWidth > 0 && BrowserEngine.TryReadClientWidth( _handle, out var width ) ? Host.UiScale * width / Host.NativeWidth : Host.UiScale;
 		var left = (int)Math.Round( box.X * scale );
 		var top = (int)Math.Round( box.Y * scale );
 		Send( new System.Drawing.Rectangle( left, top, (int)Math.Round( (box.X + box.Width) * scale ) - left, (int)Math.Round( (box.Y + box.Height) * scale ) - top ) );
@@ -149,27 +148,5 @@ internal sealed partial class BrowserView : GuardedCell<BrowserViewInput>
 		_hasPlaced = true;
 		_placed = placement;
 		Input.Content.Place( Host, _handle, placement );
-	}
-
-	/// <summary>Reads a window's client area in pixels.</summary>
-	[LibraryImport( "user32.dll" )]
-	[return: MarshalAs( UnmanagedType.Bool )]
-	private static partial bool GetClientRect( nint window, out ClientRect rect );
-
-	/// <summary>Mirrors the Win32 RECT structure.</summary>
-	[StructLayout( LayoutKind.Sequential )]
-	private struct ClientRect
-	{
-		/// <summary>The left edge.</summary>
-		public int Left;
-
-		/// <summary>The top edge.</summary>
-		public int Top;
-
-		/// <summary>The right edge.</summary>
-		public int Right;
-
-		/// <summary>The bottom edge.</summary>
-		public int Bottom;
 	}
 }

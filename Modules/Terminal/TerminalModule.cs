@@ -6,13 +6,26 @@ namespace Lokn.Modules.Terminal;
 /// <summary>Contributes terminal panels that run any shell or console program in a Windows pseudoconsole, and lets other modules open one for a command.</summary>
 public sealed class TerminalModule : ILoknModule, ITerminalLauncher
 {
-	/// <summary>Defines the command line new terminals run; blank picks the first installed of PowerShell, Windows PowerShell and Command Prompt.</summary>
+	/// <summary>Defines the command line new terminals run; blank picks the first installed of PowerShell, Windows PowerShell and Command Prompt, or elsewhere
+	/// the login shell.</summary>
 	internal static readonly Setting<string> Shell = new(
 		"terminal.shell",
 		"Shell",
-		OperatingSystem.IsWindows() ? "The command new terminals run, such as pwsh or wsl. Blank picks one." : "The command new terminals run, such as bash or zsh. Blank uses your login shell.",
+		OperatingSystem.IsWindows() ? "The command new terminals run, such as pwsh or wsl. Blank picks one."
+			: OperatingSystem.IsMacOS() ? "The command new terminals run, such as zsh -l or fish -l. Blank starts your login shell, as Terminal does."
+			: "The command new terminals run, such as bash or zsh. Blank uses your login shell.",
 		defaultValue: "",
 		category: "Terminal" );
+
+	/// <summary>Defines the language an agent's command runs in when it names none: PowerShell on Windows, Bash elsewhere, where it is always installed.</summary>
+	private static readonly string DefaultSnippetShell = OperatingSystem.IsWindows() ? "powershell" : "bash";
+
+	/// <summary>Defines the languages an agent's command may name, the default first; the Command Prompt exists only on Windows.</summary>
+	private static readonly string SnippetShells = OperatingSystem.IsWindows() ? """["powershell", "bash", "cmd"]""" : """["bash", "powershell"]""";
+
+	/// <summary>Defines the ways of opening a console window outside Loom that agents should not use, in the system's own terms.</summary>
+	private static readonly string ConsoleWindows = OperatingSystem.IsWindows() ? "start, Start-Process, cmd /c start, wt, a new PowerShell window"
+		: OperatingSystem.IsMacOS() ? "open -a Terminal, osascript, a new Terminal window" : "x-terminal-emulator, a new terminal window";
 
 	/// <summary>Defines the terminal text size.</summary>
 	internal static readonly Setting<int> FontSize = new(
@@ -58,13 +71,13 @@ public sealed class TerminalModule : ILoknModule, ITerminalLauncher
 			.Contribute( NotificationKind.Point, new NotificationKind( "terminal", "\uE756" ) )
 			.Contribute( TaskStarter.Point, new TaskStarter( "Terminal", "\uE756", 10, app => app.Panels.Open( "terminal.shell" ) ) )
 			.Tool( "open",
-				"Opens a terminal panel in Loom beside your conversation, where the user sees it and can type, optionally running a command that keeps running there: a dev server, a watcher, an interactive program, or a shell for the user. A terminal you opened before that has nothing running, its command done and nothing typed in it, is reused instead of opening another. Use it instead of starting a console window (start, Start-Process, cmd /c start, wt, a new PowerShell window). For a command whose output you need, use your own shell tool; you cannot read this panel's output.",
-				"""
+				$"Opens a terminal panel in Loom beside your conversation, where the user sees it and can type, optionally running a command that keeps running there: a dev server, a watcher, an interactive program, or a shell for the user. A terminal you opened before that has nothing running, its command done and nothing typed in it, is reused instead of opening another. Use it instead of starting a console window ({ConsoleWindows}). For a command whose output you need, use your own shell tool; you cannot read this panel's output.",
+				$$"""
 				{
 					"type": "object",
 					"properties": {
 						"command": { "type": "string", "description": "Commands to run in the terminal, which stays open after them. Omit for a plain shell." },
-						"shell": { "type": "string", "enum": ["powershell", "bash", "cmd"], "description": "The language of the command; defaults to powershell. Without a command the panel runs the user's Terminal shell setting." },
+						"shell": { "type": "string", "enum": {{SnippetShells}}, "description": "The language of the command; defaults to {{DefaultSnippetShell}}. Without a command the panel runs the user's Terminal shell setting." },
 						"cwd": { "type": "string", "description": "An absolute folder on this PC to start in; defaults to the conversation's project folder." }
 					},
 					"additionalProperties": false
@@ -89,8 +102,10 @@ public sealed class TerminalModule : ILoknModule, ITerminalLauncher
 		app.Panels.Open( "terminal.shell", input: new ShellProfile( title, commandLine ), hostId: LoknHost.LocalId );
 	}
 
-	/// <summary>Reports whether the language names a shell family; Bash snippets fall back to PowerShell, so every family runs on Windows.</summary>
-	public bool CanRunSnippet( string language ) => ShellSnippet.FindKind( language ) is not null;
+	/// <summary>Reports whether the language names a shell family that runs here. On Windows every family does, since Bash snippets fall back to PowerShell;
+	/// elsewhere Bash always does, PowerShell when it is installed, and the Command Prompt never.</summary>
+	public bool CanRunSnippet( string language ) => ShellSnippet.FindKind( language ) is { } kind
+		&& (OperatingSystem.IsWindows() || kind == ShellKind.Bash || (kind == ShellKind.PowerShell && ShellProfile.FindPowerShell() is not null));
 
 	/// <summary>Opens a terminal on this PC beside the active panel that runs the snippet and stays open.</summary>
 	/// <remarks>The snippet's script and shell paths are this PC's, so it runs here whichever host is current, as <see cref="Run"/> does.</remarks>
@@ -113,7 +128,7 @@ public sealed class TerminalModule : ILoknModule, ITerminalLauncher
 			return AgentToolResult.Error( "Terminal panels need a Loom window, and this chat runs in the background service. Use your own shell tool." );
 
 		var command = ReadString( arguments, "command" );
-		var shell = ReadString( arguments, "shell" ) ?? "powershell";
+		var shell = ReadString( arguments, "shell" ) ?? DefaultSnippetShell;
 		ShellProfile profile;
 		if ( command is null )
 			profile = ShellProfile.Resolve( app.Settings.Get( Shell ) );

@@ -506,8 +506,8 @@ public sealed partial class ChatContent
 			// Kept short: the prompt is one line beside its buttons, and a long hint was cut off in narrow chats.
 			Placeholder = ComposerAnswerKey() is not null ? "Type your answer…"
 				: session is SubagentSession subagent ? $"Message {subagent.AgentId}…"
-				: session.IsBusy && _isSteerMode ? "Steer… (Ctrl+Enter queues)"
-				: session.IsBusy ? "Queue a message… (Ctrl+Enter steers)" : "Message Omp…",
+				: session.IsBusy && _isSteerMode ? $"Steer… ({ShortcutLabels.Format( "Ctrl+Enter" )} queues)"
+				: session.IsBusy ? $"Queue a message… ({ShortcutLabels.Format( "Ctrl+Enter" )} steers)" : "Message Omp…",
 			PlaceholderColor = Theme.Current.Muted,
 			CaretColor = Color.Transparent,
 			FontFamily = ViewStyle.FontFamily,

@@ -66,7 +66,7 @@ internal static class ModuleCache
 	{
 		var context = new AssemblyLoadContext( BuildAssemblyName( name ), isCollectible: true );
 		var assembly = context.LoadFromStream( new MemoryStream( image ), new MemoryStream( symbols ) );
-		if ( OperatingSystem.IsLinux() )
+		if ( !OperatingSystem.IsWindows() )
 		{
 			var platforms = assembly.GetCustomAttributes<SupportedOSPlatformAttribute>().Select( attribute => attribute.PlatformName ).ToArray();
 			if ( platforms.Length > 0 && !platforms.Any( platform => OperatingSystem.IsOSPlatform( new string( [.. platform.TakeWhile( char.IsLetter )] ) ) ) )

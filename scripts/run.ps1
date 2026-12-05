@@ -45,9 +45,9 @@ param(
 	[switch] $Detached
 )
 
-. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot/common.ps1"
 
-$logFile = Join-Path ( [IO.Path]::GetTempPath() ) 'Lokn\restart.log'
+$logFile = Join-Path ( [IO.Path]::GetTempPath() ) $( if ( $IsMacOS ) { 'Lokn/restart.log' } else { 'Lokn\restart.log' } )
 $running = @( Get-RunningLokn )
 
 if ( $running.Count -gt 0 -and -not $Restart )
@@ -58,8 +58,9 @@ if ( $running.Count -gt 0 -and -not $Restart )
 
 if ( $running.Count -gt 0 -and -not $Detached )
 {
-	# A process created through CIM is not a descendant of this one, so it survives Lokn stopping its agents.
-	$arguments = @( '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Detached', '-Configuration', $Configuration, '-CloseTimeoutSeconds', $CloseTimeoutSeconds )
+	# A process created through CIM is not a descendant of this one, so it survives Lokn stopping its agents; on macOS a process in its own session does.
+	$script = if ( $IsMacOS ) { $PSCommandPath } else { "`"$PSCommandPath`"" }
+	$arguments = @( '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-Detached', '-Configuration', $Configuration, '-CloseTimeoutSeconds', $CloseTimeoutSeconds )
 	if ( $Restart )
 	{
 		$arguments += '-Restart'
@@ -76,6 +77,13 @@ if ( $running.Count -gt 0 -and -not $Detached )
 	}
 
 	$shell = ( Get-Process -Id $PID ).Path
+	if ( $IsMacOS )
+	{
+		$created = Start-Detached $shell $arguments $RepoRoot
+		Write-Host "RESTARTING Lokn in a detached process (PID $created). Progress and errors: $logFile"
+		exit 0
+	}
+
 	$parameters = @{
 		CommandLine = "`"$shell`" $( $arguments -join ' ' )"
 		CurrentDirectory = $RepoRoot
@@ -100,7 +108,7 @@ if ( $Detached )
 foreach ( $process in $running )
 {
 	Write-Host "Closing Lokn (PID $( $process.Id ))..."
-	[void] $process.CloseMainWindow()
+	[void]( Request-LoknClose $process )
 	if ( -not $process.WaitForExit( $CloseTimeoutSeconds * 1000 ) )
 	{
 		Write-Host "Lokn (PID $( $process.Id )) did not close within $CloseTimeoutSeconds seconds. It was left running; close it by hand and retry."
@@ -110,18 +118,26 @@ foreach ( $process in $running )
 
 if ( -not $NoBuild )
 {
-	& "$PSScriptRoot\build.ps1" -Configuration $Configuration
+	& "$PSScriptRoot/build.ps1" -Configuration $Configuration
 	if ( $LASTEXITCODE -ne 0 )
 	{
 		exit $LASTEXITCODE
 	}
 }
 
-$executable = "$RepoRoot\bin\$Configuration\net10.0\Loom.exe"
+$executable = if ( $IsMacOS ) { "$RepoRoot/bin/$Configuration/net10.0/Loom" } else { "$RepoRoot\bin\$Configuration\net10.0\Loom.exe" }
 if ( -not ( Test-Path $executable ) )
 {
 	Write-Host "Not built: $executable"
 	exit 1
+}
+
+if ( $IsMacOS )
+{
+	# Started in its own session, Lokn outlives the terminal this script runs in.
+	$started = Start-Detached $executable $( if ( $OmpSetup ) { @( '--omp-setup' ) } else { @() } ) $RepoRoot
+	Write-Host "STARTED Lokn ($Configuration), PID $started"
+	exit 0
 }
 
 $start = @{

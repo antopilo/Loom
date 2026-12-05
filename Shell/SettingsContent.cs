@@ -362,6 +362,7 @@ internal sealed class SettingsContent( PanelContext context ) : PanelContent
 			[
 				new Text { Content = definition.Title, FontWeight = TitleWeight },
 				.. definition.Description.Length > 0 ? [new Text { Content = definition.Description, Color = theme.Muted }] : Array.Empty<Blob>(),
+				.. definition.Note?.Invoke( context.App ) is { } note ? [note] : Array.Empty<Blob>(),
 				.. BuildSource( definition, scope ) is { } source ? [source] : Array.Empty<Blob>(),
 			],
 			BuildEditor( definition, scope, settings.GetValue( definition, scope ) ), isFirst, isBelow: definition.Editor is not null );
@@ -402,8 +403,8 @@ internal sealed class SettingsContent( PanelContext context ) : PanelContent
 			return editor( context.App, scope );
 		if ( definition.Choices is { Count: > 0 } choices )
 		{
-			// Linux has one translucent material, so a saved Acrylic shows as Glass and stays saved for Windows.
-			var shown = !OperatingSystem.IsWindows() && definition == ShellSettings.Backdrop && value is ShellSettings.AcrylicBackdrop ? ShellSettings.MicaBackdrop : value;
+			// Linux has one translucent material, so a saved Acrylic shows as Glass and stays saved for Windows and macOS.
+			var shown = !ShellSettings.HasTwoBackdrops && definition == ShellSettings.Backdrop && value is ShellSettings.AcrylicBackdrop ? ShellSettings.MicaBackdrop : value;
 			return BuildSegments( definition.Title, choices, shown, picked => context.App.Settings.SetValue( definition, scope, picked ) );
 		}
 
