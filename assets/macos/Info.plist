@@ -66,5 +66,8 @@
 	<string>Web pages in Loom's browser can ask for your location.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Loom asks other apps, such as Terminal or your browser, to open what you or an agent chose.</string>
+	<!-- macOS asks before an app reaches devices on the local network: pairing, LAN discovery and links to a paired PC need it. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Loom connects to your other PCs running Loom on this network, to pair with them and show their chats.</string>
 </dict>
 </plist>

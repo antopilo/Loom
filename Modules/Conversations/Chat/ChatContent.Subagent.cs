@@ -98,7 +98,7 @@ public sealed partial class ChatContent
 						BorderWidth = Theme.Current.BorderWidth,
 						BorderRadius = ChatStyle.BubbleRadius,
 						BackgroundColor = Theme.Current.Raised,
-						BoxShadow = new BoxShadow { OffsetY = 4, Blur = 16, Color = Color.Black.WithAlpha( 0.25 ) },
+						BoxShadows = VisualEffects.Lift( new BoxShadow { OffsetY = 4, Blur = 16, Color = Color.Black.WithAlpha( 0.25 ) } ),
 						Children =
 						[
 							new Row
@@ -110,7 +110,7 @@ public sealed partial class ChatContent
 							},
 						],
 					},
-					Cell.Mount<PromptGlowInput, PromptGlow>( "conversation-prompt-glow", new( true, ChatStyle.BubbleRadius ) ),
+					PromptGlow.Build( "conversation-prompt-glow", true, ChatStyle.BubbleRadius ),
 				],
 			} );
 		}

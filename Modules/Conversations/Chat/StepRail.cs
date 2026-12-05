@@ -16,6 +16,7 @@ internal sealed record StepRailInput( bool IsThinking, bool JoinsAbove, bool Joi
 /// <remarks>
 /// A new step draws the line as one stroke travelling down: the step above extends its line to its bottom, then the new step's line grows
 /// from there to its mark, and a reasoning mark fades in as the line reaches it. The segments grow by scale from their top, which never moves the layout.
+/// Where Loom draws like a native app (<see cref="VisualEffects.IsNative"/>) a new step's line and mark show at once.
 /// </remarks>
 internal sealed class StepRail : GuardedCell<StepRailInput>
 {
@@ -46,7 +47,7 @@ internal sealed class StepRail : GuardedCell<StepRailInput>
 	/// <summary>Starts a new step's line and mark hidden, and grows the line below once a step arrives under it.</summary>
 	protected override void InputChanged( StepRailInput input )
 	{
-		var isMoving = Motion.TimeScale > 0;
+		var isMoving = Motion.TimeScale > 0 && !VisualEffects.IsNative;
 		if ( !_hasInput )
 		{
 			_hasInput = true;

@@ -198,3 +198,19 @@ Causes and fixes:
 
 What remains is Goo's text shaping: it keeps no shaping cache, so every row that scrolls into view shapes all its text again
 (`TextShaping.ShapeUncached`), and its lock per glyph range (`TypefaceLease.Provider`) is a large share of that.
+
+## Scrolling on a Mac
+
+Measurements on an M1 Pro (Retina, 120 Hz), scrolling a fake 60-exchange chat in a bare instance; Loom on the same Mac used about 40% of
+the GPU meanwhile, so the figures carry that contention.
+
+| | Scroll frame gap (median) | GPU per frame |
+|---|---|---|
+| Goo 0.32.13 package with `MacFullRedraw` (every frame redrawn whole) | not measured on the chat (Settings: about 12 fps) | about 22 ms (Settings) |
+| Goo `loom-mac-1` (partial redraws kept in a persistent color target, frame-slot wake, occlusion culling) | 34 to 40 ms | about 15 ms |
+| plus no effects on macOS (`VisualEffects.IsNative`) | about 20 ms | about 7.6 ms |
+| plus Goo `loom-mac-2` (opaque box interiors cleared instead of shaded, opaque layers occluding what they cover) | 10 to 11.5 ms (p90 about 20 ms) | about 4.8 ms |
+
+The transcript's top-fade shader alone cost about 9 ms per frame: it drew the whole transcript into a layer on every scroll frame. What remains is about
+2 ms of fixed cost per frame (loading and storing the whole target, and copying it into the swapchain image) and each frame waiting
+for a free frame slot; idle windows draw nothing, and an inactive window draws no caret.

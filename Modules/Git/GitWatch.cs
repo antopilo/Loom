@@ -233,7 +233,7 @@ internal sealed class GitSource
 		try
 		{
 			var output = await GitProcess.RunAsync( Host.Workspace, root, _context.Lifetime, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir" ).ConfigureAwait( false );
-			folders = [.. output.Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ).Select( Path.GetFullPath ).Distinct( StringComparer.OrdinalIgnoreCase )];
+			folders = [.. output.Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ).Select( HostPath.GetFullPath ).Distinct( StringComparer.OrdinalIgnoreCase )];
 		}
 		catch ( Exception error ) when ( error is not OutOfMemoryException )
 		{
@@ -260,13 +260,12 @@ internal sealed class GitSource
 		if ( treeWatcher is not null )
 			_watchers.Add( treeWatcher );
 
-		var inside = Path.TrimEndingDirectorySeparator( tree ) + Path.DirectorySeparatorChar;
 		foreach ( var folder in gitFolders ?? [] )
 		{
-			if ( (folder + Path.DirectorySeparatorChar).StartsWith( inside, StringComparison.OrdinalIgnoreCase ) )
+			if ( HostPath.IsWithin( folder, tree ) )
 				continue;
 
-			if ( TryWatch( folder, path => MarkGitChanged( Path.GetRelativePath( folder, path ) ) ) is { } gitWatcher )
+			if ( TryWatch( folder, path => MarkGitChanged( HostPath.GetRelativePath( folder, path ) ) ) is { } gitWatcher )
 				_watchers.Add( gitWatcher );
 		}
 	}
@@ -299,10 +298,23 @@ internal sealed class GitSource
 	/// <param name="path">The changed path's full path.</param>
 	private void MarkTreeChanged( string path )
 	{
-		var marker = $"{Path.DirectorySeparatorChar}.git{Path.DirectorySeparatorChar}";
-		var inside = path.IndexOf( marker, StringComparison.OrdinalIgnoreCase );
-		if ( inside < 0 || IsGitChange( path[(inside + marker.Length)..] ) )
+		var inside = FindGitFolderEnd( path );
+		if ( inside < 0 || IsGitChange( path[inside..] ) )
 			MarkChanged();
+	}
+
+	/// <summary>Finds where the part of a path inside its first <c>.git</c> folder starts, whichever separators the host uses.</summary>
+	/// <returns>The index after the <c>.git</c> folder's trailing separator, or -1 when the path is not inside one.</returns>
+	private static int FindGitFolderEnd( string path )
+	{
+		const string name = ".git";
+		for ( var start = path.IndexOf( name, StringComparison.OrdinalIgnoreCase ); start >= 0; start = path.IndexOf( name, start + 1, StringComparison.OrdinalIgnoreCase ) )
+		{
+			var end = start + name.Length;
+			if ( start > 0 && path[start - 1] is '\\' or '/' && end < path.Length && path[end] is '\\' or '/' )
+				return end + 1;
+		}
+		return -1;
 	}
 
 	/// <summary>Restarts the settle delay for a change in a git folder outside the tree that matters.</summary>
@@ -317,7 +329,7 @@ internal sealed class GitSource
 		if ( relative.EndsWith( ".lock", StringComparison.OrdinalIgnoreCase ) )
 			return false;
 
-		var parts = relative.Split( Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar );
+		var parts = relative.Split( '\\', '/' );
 		return parts[0] == "refs" || parts[^1] is var name && GitFiles.Contains( name ) && (parts.Length == 1 || parts is ["worktrees", _, _]);
 	}
 

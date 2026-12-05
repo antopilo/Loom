@@ -61,6 +61,9 @@ internal static unsafe class MacDesktop
 	/// <summary>Defines Image I/O.</summary>
 	private const string ImageIo = "/System/Library/Frameworks/ImageIO.framework/ImageIO";
 
+	/// <summary>Defines <c>kCGWindowListOptionAll</c>: every window, on screen or not.</summary>
+	private const uint AllWindows = 0;
+
 	/// <summary>Defines <c>kCGWindowListOptionOnScreenOnly</c>.</summary>
 	private const uint OnScreenOnly = 1;
 
@@ -82,6 +85,9 @@ internal static unsafe class MacDesktop
 	/// <summary>Defines BGRA pixels with an ignored alpha byte: <c>kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little</c>.</summary>
 	private const uint BgrxPixels = 6 | (2 << 12);
 
+	/// <summary>Defines premultiplied RGBA pixels: <c>kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big</c>.</summary>
+	private const uint PremultipliedRgba = 1 | (4 << 12);
+
 	/// <summary>Defines <c>kCGInterpolationHigh</c>.</summary>
 	private const int HighInterpolation = 3;
 
@@ -102,13 +108,41 @@ internal static unsafe class MacDesktop
 		throw new NotSupportedException( CaptureDenied );
 	}
 
-	/// <summary>Lists the windows on the current Space that are normal application windows with an area, front first, as Command-Tab's apps show them.</summary>
-	internal static IReadOnlyList<MacWindow> ListWindows() => ReadWindows( OnScreenOnly | ExcludeDesktopElements, 0 )
-		.Where( window => window.Bounds.Width > 1 && window.Bounds.Height > 1 ).ToList();
+	/// <summary>Lists the normal application windows with an area: the ones on the current Space, front first, as Command-Tab's apps show them, then
+	/// the minimized ones.</summary>
+	/// <remarks>Only Accessibility tells a minimized window from the other windows off screen, such as an app's hidden or closed ones
+	/// (<see cref="MacWindows.FindMinimized"/>), so without that permission the list has the current Space's windows alone. Loom's own windows off
+	/// screen are its overlays and hidden helpers, never listed.</remarks>
+	internal static IReadOnlyList<MacWindow> ListWindows()
+	{
+		var windows = ReadWindows( WindowListCopyWindowInfo( OnScreenOnly | ExcludeDesktopElements, 0 ) ).Where( HasArea ).ToList();
+		var shown = windows.Select( window => window.Id ).ToHashSet();
+		var hidden = ReadWindows( WindowListCopyWindowInfo( AllWindows | ExcludeDesktopElements, 0 ) )
+			.Where( window => !window.IsOnscreen && !shown.Contains( window.Id ) && window.ProcessId != Environment.ProcessId && HasArea( window ) ).ToList();
+		var minimized = MacWindows.FindMinimized( hidden );
+		windows.AddRange( hidden.Where( window => minimized.Contains( window.Id ) ) );
+		return windows;
+	}
 
 	/// <summary>Finds a window by its number, on screen or not, or null when it closed.</summary>
-	internal static MacWindow? FindWindow( long id ) =>
-		id is > 0 and <= uint.MaxValue ? ReadWindows( IncludingWindow, (uint)id ).Cast<MacWindow?>().FirstOrDefault( window => window!.Value.Id == id ) : null;
+	/// <remarks>A window-list query that includes one window answers only while the window is on screen, so this reads its description instead.</remarks>
+	internal static MacWindow? FindWindow( long id )
+	{
+		if ( id is <= 0 or > uint.MaxValue )
+			return null;
+
+		// The array holds the window number itself in place of an object, as CGWindowListCreateDescriptionFromArray takes it.
+		var number = (nint)id;
+		var ids = ArrayCreate( 0, &number, 1, 0 );
+		try
+		{
+			return ReadWindows( WindowListCreateDescriptionFromArray( ids ) ).Cast<MacWindow?>().FirstOrDefault( window => window!.Value.Id == id );
+		}
+		finally
+		{
+			Release( ids );
+		}
+	}
 
 	/// <summary>Lists the active displays, the main one first: their ids and bounds in points.</summary>
 	internal static IReadOnlyList<(uint Display, MacRect Bounds)> ListScreens()
@@ -178,6 +212,28 @@ internal static unsafe class MacDesktop
 
 	/// <summary>Releases an image.</summary>
 	internal static void ReleaseImage( nint image ) => ImageRelease( image );
+
+	/// <summary>Draws an image scaled into a square of premultiplied RGBA pixels.</summary>
+	/// <param name="image">The image.</param>
+	/// <param name="size">The side of the square in pixels.</param>
+	internal static byte[] DrawRgba( nint image, int size )
+	{
+		var pixels = new byte[size * size * 4];
+		fixed ( byte* data = pixels )
+		{
+			var context = CreateBitmapContext( data, size, size, PremultipliedRgba );
+			try
+			{
+				ContextSetInterpolationQuality( context, HighInterpolation );
+				ContextDrawImage( context, new() { Width = size, Height = size }, image );
+			}
+			finally
+			{
+				ContextRelease( context );
+			}
+		}
+		return pixels;
+	}
 
 	/// <summary>Encodes a frame as a baseline JPEG with Image I/O.</summary>
 	/// <param name="frame">The BGRA pixels; alpha is ignored.</param>
@@ -275,11 +331,10 @@ internal static unsafe class MacDesktop
 			CFRelease( value );
 	}
 
-	/// <summary>Reads the windows a window-list query returns.</summary>
-	private static List<MacWindow> ReadWindows( uint options, uint relativeTo )
+	/// <summary>Reads the windows of a window list, then releases it.</summary>
+	private static List<MacWindow> ReadWindows( nint list )
 	{
 		var names = Names.Value;
-		var list = WindowListCopyWindowInfo( options, relativeTo );
 		var windows = new List<MacWindow>();
 		if ( list == 0 )
 			return windows;
@@ -331,13 +386,16 @@ internal static unsafe class MacDesktop
 		return ReadPixelSize( display ) is { Width: > 0 } size && bounds.Width > 0 ? size.Width / bounds.Width : 1;
 	}
 
-	/// <summary>Creates a BGRX bitmap context over pixels; the caller releases it.</summary>
-	private static nint CreateBitmapContext( byte* data, int width, int height )
+	/// <summary>Reports whether a window has an area, unlike the one-point windows apps keep for their own use.</summary>
+	private static bool HasArea( MacWindow window ) => window.Bounds.Width > 1 && window.Bounds.Height > 1;
+
+	/// <summary>Creates a bitmap context over pixels, BGRX unless another layout is asked for; the caller releases it.</summary>
+	private static nint CreateBitmapContext( byte* data, int width, int height, uint layout = BgrxPixels )
 	{
 		var space = ColorSpaceCreateDeviceRgb();
 		try
 		{
-			return BitmapContextCreate( data, width, height, 8, width * 4, space, BgrxPixels );
+			return BitmapContextCreate( data, width, height, 8, width * 4, space, layout );
 		}
 		finally
 		{
@@ -387,6 +445,10 @@ internal static unsafe class MacDesktop
 	/// <summary>Lists windows as dictionaries.</summary>
 	[DllImport( CoreGraphics, EntryPoint = "CGWindowListCopyWindowInfo" )]
 	private static extern nint WindowListCopyWindowInfo( uint options, uint relativeTo );
+
+	/// <summary>Describes windows by their numbers, on screen or not, as dictionaries.</summary>
+	[DllImport( CoreGraphics, EntryPoint = "CGWindowListCreateDescriptionFromArray" )]
+	private static extern nint WindowListCreateDescriptionFromArray( nint windows );
 
 	/// <summary>Captures windows as an image.</summary>
 	[DllImport( CoreGraphics, EntryPoint = "CGWindowListCreateImage" )]
@@ -494,6 +556,10 @@ internal static unsafe class MacDesktop
 	[DllImport( ImageIo, EntryPoint = "CGImageSourceCreateImageAtIndex" )]
 	private static extern nint ImageSourceCreateImageAtIndex( nint source, nint index, nint options );
 
+	/// <summary>Creates an array.</summary>
+	[DllImport( CoreFoundation, EntryPoint = "CFArrayCreate" )]
+	private static extern nint ArrayCreate( nint allocator, nint* values, nint count, nint callbacks );
+
 	/// <summary>Counts an array.</summary>
 	[DllImport( CoreFoundation, EntryPoint = "CFArrayGetCount" )]
 	internal static extern nint ArrayGetCount( nint array );
@@ -558,15 +624,26 @@ internal static unsafe class MacDesktop
 }
 
 /// <summary>Captures one macOS window, or a display, with Core Graphics, as BGRA frames scaled to the width asked for.</summary>
-/// <remarks>Uses one thread at a time. Two output buffers alternate, so the previous frame stays readable.</remarks>
+/// <remarks>Uses one thread at a time. Two output buffers alternate, so the previous frame stays readable. A minimized window is restored when the
+/// capture opens, as on Windows; a window that does not show on the current Space soon after fails the capture, since macOS captures only windows
+/// shown there.</remarks>
 [SupportedOSPlatform( "macos" )]
 internal sealed class MacWindowCapture : IWindowCapturer
 {
+	/// <summary>Defines how long a window may take to show on the current Space after the capture opens, such as a minimized one being restored.</summary>
+	private const long ShowMilliseconds = 2_000;
+
 	/// <summary>Stores the window number, or 0 for a display.</summary>
 	private readonly uint _window;
 
 	/// <summary>Stores the display, for a screen.</summary>
 	private readonly uint _display;
+
+	/// <summary>Stores when a window that has not shown yet fails the capture, in <see cref="Environment.TickCount64"/> milliseconds.</summary>
+	private readonly long _showDeadline = Environment.TickCount64 + ShowMilliseconds;
+
+	/// <summary>Stores whether the window has shown on the current Space since the capture opened.</summary>
+	private bool _hasShown;
 
 	/// <summary>Stores the two output buffers captures alternate between.</summary>
 	private readonly byte[]?[] _buffers = new byte[2][];
@@ -574,7 +651,7 @@ internal sealed class MacWindowCapture : IWindowCapturer
 	/// <summary>Stores which output buffer the next capture fills.</summary>
 	private int _next;
 
-	/// <summary>Opens a capture of a window, or of a screen by its negative id (<see cref="ScreenCatalog"/>).</summary>
+	/// <summary>Opens a capture of a window, restoring it when it is minimized, or of a screen by its negative id (<see cref="ScreenCatalog"/>).</summary>
 	/// <exception cref="NotSupportedException">Loom lacks the Screen Recording permission.</exception>
 	/// <exception cref="InvalidOperationException">The window or screen is gone.</exception>
 	public MacWindowCapture( long source )
@@ -588,7 +665,11 @@ internal sealed class MacWindowCapture : IWindowCapturer
 			return;
 		}
 
-		_window = MacDesktop.FindWindow( source ) is { } window ? window.Id : throw new InvalidOperationException( "The window was closed." );
+		var window = MacDesktop.FindWindow( source ) ?? throw new InvalidOperationException( "The window was closed." );
+		_window = window.Id;
+		// A minimized window has nothing to capture until it is restored.
+		if ( !window.IsOnscreen )
+			_ = MacWindows.Restore( window );
 	}
 
 	/// <summary>Gets the window's or screen's size in physical pixels, or (0, 0) when it is gone or not on screen.</summary>
@@ -602,8 +683,9 @@ internal sealed class MacWindowCapture : IWindowCapturer
 		}
 	}
 
-	/// <summary>Captures the window or screen, scaled down to <paramref name="maxWidth"/>, or null while a window is minimized or on another Space.</summary>
-	/// <exception cref="InvalidOperationException">The window closed.</exception>
+	/// <summary>Captures the window or screen, scaled down to <paramref name="maxWidth"/>, or null while a window that has shown is minimized or on
+	/// another Space.</summary>
+	/// <exception cref="InvalidOperationException">The window closed, or did not show on the current Space after the capture opened.</exception>
 	public BgraFrame? Capture( int maxWidth )
 	{
 		if ( _window != 0 )
@@ -611,7 +693,13 @@ internal sealed class MacWindowCapture : IWindowCapturer
 			if ( MacDesktop.FindWindow( _window ) is not { } window )
 				throw new InvalidOperationException( "The window was closed." );
 			if ( !window.IsOnscreen )
-				return null;
+			{
+				// Once shown, the window comes back when the user restores it or returns to its Space; never shown, it is not coming.
+				if ( _hasShown || Environment.TickCount64 < _showDeadline )
+					return null;
+				throw new InvalidOperationException( MacWindows.DescribeUnseen( window ) );
+			}
+			_hasShown = true;
 		}
 
 		var image = _window != 0 ? MacDesktop.CaptureWindowImage( _window ) : MacDesktop.CaptureDisplayImage( _display );

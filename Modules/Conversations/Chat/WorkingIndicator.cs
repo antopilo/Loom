@@ -9,7 +9,8 @@ namespace Lokn.Modules.Chat;
 internal sealed record WorkingInput( string Label, DateTime Started );
 
 /// <summary>Shows a seam being stitched, the agent's current phase and the turn's elapsed time while it works.</summary>
-/// <remarks>The clock runs while the indicator is seen (<see cref="LiveMotion.IsSeen"/>) and rebuilds it only when the elapsed time it shows changes.</remarks>
+/// <remarks>The clock runs while the indicator is seen (<see cref="LiveMotion.IsSeen"/>) and rebuilds it only when the elapsed time it shows changes.
+/// Where Loom draws like a native app (<see cref="VisualEffects.IsNative"/>) the label is plain accent text, without the shimmer's layer and frames.</remarks>
 internal sealed class WorkingIndicator : GuardedCell<WorkingInput>
 {
 	/// <summary>Defines how often the elapsed time is read again, in milliseconds; the stitches animate on their own.</summary>
@@ -27,15 +28,16 @@ internal sealed class WorkingIndicator : GuardedCell<WorkingInput>
 	/// <summary>Stores the elapsed time the last build showed.</summary>
 	private string _elapsed = "";
 
-	/// <summary>Sweeps a soft light across the label while the agent works and the indicator is seen; one effect, so one layer.</summary>
-	private readonly ShaderEffect _shimmer = new( ChatEffects.Shimmer, false, 0, 0 );
+	/// <summary>Sweeps a soft light across the label while the agent works and the indicator is seen; one effect, so one layer. Null where Loom draws
+	/// like a native app.</summary>
+	private readonly ShaderEffect? _shimmer = VisualEffects.IsNative ? null : new( ChatEffects.Shimmer, false, 0, 0 );
 
 	/// <summary>Creates the indicator; its first build starts the clock once it is seen.</summary>
 	public WorkingIndicator()
 	{
 		_motion = new( UpdateClock );
 		// Half-width of the band, as a share of the label's width; seconds per sweep and rest; how far the band lights toward white.
-		_shimmer.SetParameter( 0, new System.Numerics.Vector4( 0.22f, 2.4f, 0.55f, 0 ) );
+		_shimmer?.SetParameter( 0, new System.Numerics.Vector4( 0.22f, 2.4f, 0.55f, 0 ) );
 	}
 
 	/// <summary>Builds the stitches, the phase and the elapsed time.</summary>
@@ -44,6 +46,13 @@ internal sealed class WorkingIndicator : GuardedCell<WorkingInput>
 		_ = _tick.Value;
 		_motion.Update( Host, LiveMotion.IsSeen( Host ) );
 		_elapsed = FormatElapsed( DateTime.UtcNow - input.Started );
+		var label = new Container
+		{
+			Key = "working-label-light",
+			Children = [Cell.Mount<RollingTextInput, RollingText>( "working-label", new( $"{input.Label}…", ViewStyle.SmallSize, Theme.Current.Accent ) { FontFamily = ViewStyle.FontFamily } )],
+		};
+		if ( _shimmer is not null )
+			label.ShaderEffect = _shimmer;
 		return new Row
 		{
 			Key = "working",
@@ -55,12 +64,7 @@ internal sealed class WorkingIndicator : GuardedCell<WorkingInput>
 			Children =
 			[
 				Cell.Mount( "working-stitches", () => new StitchMark() ),
-				new Container
-				{
-					Key = "working-label-light",
-					ShaderEffect = _shimmer,
-					Children = [Cell.Mount<RollingTextInput, RollingText>( "working-label", new( $"{input.Label}…", ViewStyle.SmallSize, Theme.Current.Accent ) { FontFamily = ViewStyle.FontFamily } )],
-				},
+				label,
 				// The clock only counts up, so even 59s to 1m 00s rolls up.
 				Cell.Mount<RollingTextInput, RollingText>( "working-elapsed", new( _elapsed, ViewStyle.SmallSize, Theme.Current.Muted )
 				{
@@ -77,7 +81,7 @@ internal sealed class WorkingIndicator : GuardedCell<WorkingInput>
 	{
 		_clock?.Dispose();
 		_clock = isSeen ? Every( ClockMs, UpdateElapsed ) : null;
-		_shimmer.Playing = isSeen && Motion.TimeScale > 0 && Host.Preferences.ReducedMotion != true;
+		_shimmer?.Playing = isSeen && Motion.TimeScale > 0 && Host.Preferences.ReducedMotion != true;
 	}
 
 	/// <summary>Rebuilds the indicator once the elapsed time it shows is out of date.</summary>

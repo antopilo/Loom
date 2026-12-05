@@ -43,13 +43,13 @@ public sealed partial class BrowserModule
 		return ReadReports().Any( report => string.Equals( Path.GetFullPath( report.Path ), full, StringComparison.OrdinalIgnoreCase ) );
 	}
 
-	/// <summary>Opens a listed report in Loom's browser on Windows or in the system browser elsewhere.</summary>
+	/// <summary>Opens a listed report in Loom's browser on Windows and macOS, or in the system browser on systems without a browser panel.</summary>
 	/// <param name="app">The application.</param>
 	/// <param name="report">The report.</param>
 	/// <param name="sourcePanelId">The panel to show it beside, or null to show it in view.</param>
 	public void ShowReport( LoknApplication app, BrowserReport report, Guid? sourcePanelId = null )
 	{
-		if ( OperatingSystem.IsWindows() )
+		if ( OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() )
 			ShowBeside( app, app.Hosts.Local, new Uri( report.Path ).AbsoluteUri, sourcePanelId, replace: null );
 		else
 			Process.Start( new ProcessStartInfo( new Uri( report.Path ).AbsoluteUri ) { UseShellExecute = true } )?.Dispose();

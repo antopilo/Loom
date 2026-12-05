@@ -251,6 +251,10 @@ edit theme file** creates it with every token commented out.
 `Shell/Theming/TernThemes.json` is Tern's theme catalog, copied unchanged from the
 JSON embedded in `tern.exe`; replace it to pick up new Tern themes.
 
+On a Mac Loom looks and moves like a native app: long titles end in an ellipsis, the prompt's edge turns to the accent colour while an
+agent works instead of a running light, the working line is plain accent text, new messages and menus appear at once, streamed text
+shows as it arrives, and nothing moves while Loom is idle. The window's translucent backdrop is unchanged.
+
 ## Browser
 
 **Browser: open URL** opens a browser panel with its address bar focused; **Open

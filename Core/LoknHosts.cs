@@ -62,6 +62,8 @@ public sealed class LoknHost
 		_state = new( state ?? (id == LocalId ? LoknHostState.Local : LoknHostState.Connecting) );
 		_statusText = new( statusText );
 		_canControl = new( id == LocalId );
+		Platform = id == LocalId ? HostPlatforms.Current : HostPlatform.Windows;
+		Home = id == LocalId ? Environment.GetFolderPath( Environment.SpecialFolder.UserProfile ) : null;
 		Workspace = workspace;
 		BrowserTabs = browserTabs;
 	}
@@ -112,6 +114,34 @@ public sealed class LoknHost
 	public BrowserTabs BrowserTabs
 	{
 		get;
+	}
+
+	/// <summary>Gets the operating system the host runs: this PC's for This PC; for a paired host what its last <c>sync</c> said, Windows before
+	/// then. Its paths, shells and keys follow it.</summary>
+	public HostPlatform Platform
+	{
+		get; private set;
+	}
+
+	/// <summary>Gets the host user's home folder, a full path of the host: this PC's user folder for This PC; for a paired host the <c>home</c> its
+	/// last <c>sync</c> reported, null before then.</summary>
+	public string? Home
+	{
+		get; private set;
+	}
+
+	/// <summary>Sets the operating system and home folder a paired host reported; on the UI thread, before its workspace is swapped in, so panels
+	/// that start on the new workspace read them. Raises <see cref="Changed"/> when either differs.</summary>
+	/// <param name="platform">The host's operating system.</param>
+	/// <param name="home">The host user's home folder, or null when the host did not say.</param>
+	public void SetSystem( HostPlatform platform, string? home )
+	{
+		if ( Platform == platform && Home == home )
+			return;
+
+		Platform = platform;
+		Home = home;
+		RaiseChanged();
 	}
 
 	/// <summary>Sets the link state, its status line and whether this PC may control the host; on the UI thread. Raises <see cref="Changed"/> when any differs.</summary>

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Lokn.Core;
 using Lokn.Modules.Git;
 
 namespace Lokn.Modules.Chat;
@@ -104,11 +105,11 @@ internal static partial class DiffParser
 	/// <summary>Shows a path relative to the project when it lies inside it.</summary>
 	private static string ComputePath( string path, string root )
 	{
-		if ( root.Length == 0 || !Path.IsPathFullyQualified( path ) )
+		if ( root.Length == 0 || !HostPath.IsFullyQualified( path ) )
 			return path;
 
-		var relative = Path.GetRelativePath( root, path );
-		return relative.StartsWith( "..", StringComparison.Ordinal ) || Path.IsPathFullyQualified( relative ) ? path : relative;
+		var relative = HostPath.GetRelativePath( root, path );
+		return relative.StartsWith( "..", StringComparison.Ordinal ) || HostPath.IsFullyQualified( relative ) ? path : relative;
 	}
 
 	/// <summary>Reads the first <c>[path#TAG]</c> header of a hashline edit's input.</summary>

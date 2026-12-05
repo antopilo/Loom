@@ -85,6 +85,8 @@ public sealed partial class RemoteModule
 	/// <summary>Captures one region of Loom's own window without opening a stream, including native child surfaces such as browser pages.</summary>
 	private static async Task<PanelCaptureImage?> CapturePanelAsync( Window window, PanelCaptureRegion region, CancellationToken cancellation )
 	{
+		if ( OperatingSystem.IsMacOS() )
+			return await MacPanelCapture.CaptureAsync( window, region, cancellation );
 		if ( !OperatingSystem.IsWindows() )
 			return null;
 

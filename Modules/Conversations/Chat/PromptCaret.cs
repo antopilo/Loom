@@ -17,6 +17,8 @@ internal sealed record PromptCaretInput( ElementHandle Editor, TextEditorControl
 /// The caret is an ordinary element over the editor, placed at the editor's retained caret rectangle; Goo repaints it like any element.
 /// It reads the rectangle every frame tick while focused and rebuilds only when the rectangle or blink phase changes. While its window does not have the
 /// keyboard or its chat is not seen (<see cref="LiveMotion.IsAttended"/>), it stops reading and holds still, shown, so an idle window draws no frames.
+/// Where Loom draws like a native app (<see cref="VisualEffects.IsNative"/>) the blink switches on and off without fading, as a native caret's does, so each
+/// blink draws one frame rather than a fade's worth.
 /// </remarks>
 internal sealed class PromptCaret : GuardedCell<PromptCaretInput>
 {
@@ -81,7 +83,9 @@ internal sealed class PromptCaret : GuardedCell<PromptCaretInput>
 			return new Container { Key = "caret-none", Width = 0, Height = 0 };
 
 		var glides = input.Mode is Glide or GlideBlink;
-		var properties = glides ? new[] { TransitionProperty.Transform, TransitionProperty.Opacity } : [TransitionProperty.Opacity];
+		TransitionProperty[] properties = !glides ? [TransitionProperty.Opacity]
+			: VisualEffects.IsNative ? [TransitionProperty.Transform]
+			: [TransitionProperty.Transform, TransitionProperty.Opacity];
 		return new Container
 		{
 			Key = "caret",
@@ -94,7 +98,7 @@ internal sealed class PromptCaret : GuardedCell<PromptCaretInput>
 			BackgroundColor = Theme.Current.Accent,
 			Transform = new PanelTransform { TranslateX = rect.X - Width / 2, TranslateY = rect.Y },
 			Opacity = _isHidden ? 0 : 1,
-			TransitionMs = glides ? GlideMs : input.Mode == Blink ? FadeMs : 0,
+			TransitionMs = glides ? GlideMs : input.Mode == Blink && !VisualEffects.IsNative ? FadeMs : 0,
 			TransitionProperties = properties,
 		};
 	}

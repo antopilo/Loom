@@ -127,7 +127,7 @@ public sealed partial class ProjectStore
 				case nameof( Create ):
 					EnsureLoaded();
 					Create( new ProjectInfo( op.Require<Guid>( "id" ), op.Require<SettingsProfile>( "profile" ), op.Require<string>( "name" ).Trim(),
-						Path.GetFullPath( op.Require<string>( "directory" ) ) ) );
+						HostPath.GetFullPath( op.Require<string>( "directory" ) ) ) );
 					break;
 				case nameof( Update ):
 					Update( op.Require<Guid>( "id" ), op.Require<string>( "name" ), op.Require<string>( "directory" ) );

@@ -305,7 +305,8 @@ public sealed partial class ChatContent
 		var expanded = !isLong || _expanded.Contains( key );
 		// Reasoning reads dimmed. A finished block dims through its text's colors: Goo draws a dimmed element that has children into a layer of its
 		// own, which every later frame pays for, and a long chat holds many reasoning blocks. Only text still streaming in dims as a whole.
-		var isLive = IsStreaming( key );
+		// Where Loom draws like a native app streamed text shows as it arrives, without the reveal, so live reasoning dims through its colors too.
+		var isLive = IsStreaming( key ) && !VisualEffects.IsNative;
 		Blob body = expanded
 			? isLive ? BuildStreamText( key, text ) : MarkdownView.Build( text, OpenLink, _ => ThinkingOpacity )
 			: MarkdownView.Build( text[..ThinkingPreviewChars].TrimEnd() + "…", OpenLink, distance => Math.Clamp( distance / ThinkingFadeChars, 0.05, 1 ) * ThinkingOpacity );
@@ -342,7 +343,8 @@ public sealed partial class ChatContent
 	};
 
 	/// <summary>Opens a followed link through Lokn's link handlers, beside this conversation when the Browser module takes it; a Ctrl-click opens it
-	/// in the system's default app instead: a web page in the browser, a file in the app its type opens with.</summary>
+	/// in the system's default app instead: a web page in the browser, a file of a chat on This PC in the app its type opens with. A paired host's file
+	/// is not on this PC, so a Ctrl-click opens it in the Editor as a click does.</summary>
 	/// <remarks>A link to a file by relative path, such as <c>src/app.cs</c>, opens that file in the chat's folder.</remarks>
 	private void OpenLink( Uri uri )
 	{
@@ -360,7 +362,7 @@ public sealed partial class ChatContent
 			// A file link carries its path; a web page goes as it is; anything else stays in Loom.
 			var target = !isExternal ? null
 				: resolved.Scheme == LoknLinks.Scheme && resolved.Host == "editor" && resolved.Query.StartsWith( "?path=", StringComparison.Ordinal )
-					? Uri.UnescapeDataString( resolved.Query[6..] )
+					? context.Host.IsLocal ? Uri.UnescapeDataString( resolved.Query[6..] ) : null
 				: resolved.Scheme is "http" or "https" ? resolved.AbsoluteUri : null;
 			if ( target is null )
 			{
@@ -384,8 +386,8 @@ public sealed partial class ChatContent
 		if ( uri.Scheme != LoknLinks.Scheme || uri.Host != "editor" || !uri.Query.StartsWith( "?path=", StringComparison.Ordinal ) )
 			return uri;
 		var path = Uri.UnescapeDataString( uri.Query[6..] );
-		return Path.IsPathFullyQualified( path ) ? uri
-			: new Uri( $"{LoknLinks.Create( "editor", "open" )}?path={Uri.EscapeDataString( Path.GetFullPath( path, store.GetDirectory( conversationId ) ) )}" );
+		return HostPath.IsFullyQualified( path ) ? uri
+			: new Uri( $"{LoknLinks.Create( "editor", "open" )}?path={Uri.EscapeDataString( HostPath.GetFullPath( path, store.GetDirectory( conversationId ) ) )}" );
 	}
 
 	/// <summary>Opens or closes one disclosure by its stable key, which starts with its message identifier.</summary>

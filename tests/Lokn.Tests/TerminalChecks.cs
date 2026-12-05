@@ -313,7 +313,12 @@ internal static class TerminalChecks
 			var detected = OperatingSystem.IsWindows() ? ShellProfile.Detect().First( profile => profile.Name == "Command Prompt" ) : ShellProfile.Detect()[0];
 			var program = OperatingSystem.IsWindows() ? "cmd.exe" : detected.Name;
 			var localPath = OperatingSystem.IsWindows() ? ":\\" : "/";
-			await StartShellAsync( detected, $"pty {program} in (host default)", "A shell detected on This PC opens on a paired host by its program's name." );
+			if ( !OperatingSystem.IsWindows() )
+			{
+				await StartShellAsync( detected, "pty powershell.exe in (host default)", "A shell of This PC's system that a Windows host lacks starts the host's PowerShell instead." );
+				host.SetSystem( HostPlatforms.Current, null );
+			}
+			await StartShellAsync( detected, $"pty {program} in (host default)", "A shell detected on This PC opens on a paired host of its system by its program's name." );
 			CoreChecks.Check( disk.Count( $"pty {program} in" ) == (OperatingSystem.IsWindows() ? 2 : 1) && !disk.Any( call => call.StartsWith( "pty ", StringComparison.Ordinal ) && call.Contains( localPath, StringComparison.Ordinal ) ),
 				$"No path of This PC's, its shells' or its folders, reaches the paired host's terminals ({string.Join( " | ", disk.Calls )})." );
 

@@ -12,10 +12,10 @@ internal static partial class GitLineMarks
 	/// <summary>Computes a file's changes against HEAD on the editor's host; a file outside a repository, untracked or unchanged has none.</summary>
 	internal static async Task<IReadOnlyList<LineMark>> ComputeAsync( IWorkspaceHost workspace, string path, CancellationToken cancellation )
 	{
-		if ( Path.GetDirectoryName( path ) is not { } directory || !await workspace.DirectoryExistsAsync( directory, cancellation ) )
+		if ( HostPath.GetDirectoryName( path ) is not { } directory || !await workspace.DirectoryExistsAsync( directory, cancellation ) )
 			return [];
 
-		var diff = await GitProcess.TryRunAsync( workspace, directory, cancellation, "diff", "--no-color", "--no-ext-diff", "-U0", "HEAD", "--", Path.GetFileName( path ) );
+		var diff = await GitProcess.TryRunAsync( workspace, directory, cancellation, "diff", "--no-color", "--no-ext-diff", "-U0", "HEAD", "--", HostPath.GetFileName( path ) );
 		return diff is null ? [] : Parse( diff );
 	}
 

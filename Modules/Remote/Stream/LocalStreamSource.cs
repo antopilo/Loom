@@ -16,6 +16,9 @@ public sealed class LocalStreamSource : IStreamSource, IDisposable
 	/// <summary>Stores the streamed window's handle, or 0 while none streams.</summary>
 	private long _window;
 
+	/// <summary>Follows whether this PC refuses the panel's input, such as a Mac without the Accessibility permission.</summary>
+	private readonly StreamInputRefusal _refusal = new();
+
 	/// <summary>Creates the source.</summary>
 	/// <param name="open">The checks' capturer factory by window handle, or null for this PC's windows.</param>
 	public LocalStreamSource( Func<long, IWindowCapturer>? open = null ) => _open = open;
@@ -28,6 +31,13 @@ public sealed class LocalStreamSource : IStreamSource, IDisposable
 
 	/// <inheritdoc/>
 	public event Action<AgentWindowUse>? AgentUsed;
+
+	/// <inheritdoc/>
+	public event Action<string?>? InputRefusalChanged
+	{
+		add => _refusal.Changed += value;
+		remove => _refusal.Changed -= value;
+	}
 
 	/// <summary>Gets true: an in-process source always controls its own desktop.</summary>
 	public bool CanControl => true;
@@ -49,6 +59,7 @@ public sealed class LocalStreamSource : IStreamSource, IDisposable
 	public Task<string?> StartAsync( long window, CaptureOptions options, CancellationToken cancellation )
 	{
 		Stop();
+		_refusal.Reset();
 		var handle = (nint)window;
 		if ( ScreenCatalog.IsScreen( window ) )
 			throw new InvalidOperationException( "Loom cannot stream the screen of the PC it runs on." );
@@ -85,14 +96,15 @@ public sealed class LocalStreamSource : IStreamSource, IDisposable
 	/// <summary>Acknowledges the last frame.</summary>
 	public void Ack() => Volatile.Read( ref _session )?.Ack();
 
-	/// <summary>Sends the event to the streamed window, in the coordinates of the last frame.</summary>
+	/// <summary>Sends the event to the streamed window, in the coordinates of the last frame, and notes whether this PC refused it
+	/// (<see cref="InputRefusalChanged"/>).</summary>
 	public void Input( StreamInput input )
 	{
 		if ( Volatile.Read( ref _session ) is not { } session || _injector is not { } injector )
 			return;
 
 		var (width, height) = session.FrameSize;
-		_ = injector.Send( input, width, height );
+		_refusal.Report( input, InputInjector.DescribeRefusal( input, injector.Deliver( input, width, height ) ) );
 	}
 
 	/// <summary>Stops the running capture.</summary>

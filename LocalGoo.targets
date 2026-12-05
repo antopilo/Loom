@@ -1,0 +1,17 @@
+<Project>
+	<!-- Builds against a local Goo build instead of the NuGet package's Goo.dll while LoknGooPath names it, such as
+	     LoknGooPath=~/Dev/goo/Goo/bin/Release/net10.0/Goo.dll dotnet build, to test Goo changes in Loom before Goo releases them. The package still
+	     supplies the native libraries and the Goo build tasks, so the local Goo must be built from the package's release or one close to it. -->
+	<Target Name="UseLocalGoo" AfterTargets="ResolvePackageAssets" Condition="'$(LoknGooPath)' != ''">
+		<Error Condition="!Exists('$(LoknGooPath)')" Text="LoknGooPath names no file: $(LoknGooPath)" />
+		<ItemGroup>
+			<_LoknPackageGooCompile Include="@(ResolvedCompileFileDefinitions)" Condition="'%(Filename)%(Extension)' == 'Goo.dll'" />
+			<ResolvedCompileFileDefinitions Remove="@(_LoknPackageGooCompile)" />
+			<ResolvedCompileFileDefinitions Include="@(_LoknPackageGooCompile->'$(LoknGooPath)')" />
+			<_LoknPackageGooRuntime Include="@(RuntimeCopyLocalItems)" Condition="'%(Filename)%(Extension)' == 'Goo.dll'" />
+			<RuntimeCopyLocalItems Remove="@(_LoknPackageGooRuntime)" />
+			<RuntimeCopyLocalItems Include="@(_LoknPackageGooRuntime->'$(LoknGooPath)')" />
+		</ItemGroup>
+		<Message Importance="high" Text="$(MSBuildProjectName): Goo from $(LoknGooPath)" Condition="'@(_LoknPackageGooCompile)' != ''" />
+	</Target>
+</Project>

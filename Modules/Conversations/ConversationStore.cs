@@ -475,7 +475,7 @@ public sealed partial class ConversationStore
 		if ( conversation.ProjectId is not null )
 			throw new InvalidOperationException( "A project chat works in its project's directory." );
 
-		var value = string.IsNullOrWhiteSpace( directory ) ? null : Path.GetFullPath( directory );
+		var value = string.IsNullOrWhiteSpace( directory ) ? null : HostPath.GetFullPath( directory );
 		if ( conversation.Directory == value )
 			return;
 
@@ -498,7 +498,7 @@ public sealed partial class ConversationStore
 			return;
 		}
 
-		var value = IsSameFolder( worktree, ProjectStore.Get( projectId ).Directory ) ? null : Path.GetFullPath( worktree );
+		var value = IsSameFolder( worktree, ProjectStore.Get( projectId ).Directory ) ? null : HostPath.GetFullPath( worktree );
 		if ( conversation.Worktree == value )
 			return;
 
@@ -521,7 +521,7 @@ public sealed partial class ConversationStore
 			if ( conversation.Worktree is { } inside && IsSameFolder( inside, worktree ) )
 				_conversations[conversation.Id] = conversation with { Worktree = null };
 			else if ( conversation is { ProjectId: null, Directory: { } folder } && IsSameFolder( folder, worktree ) )
-				_conversations[conversation.Id] = conversation with { Directory = Path.GetFullPath( mainPath ) };
+				_conversations[conversation.Id] = conversation with { Directory = HostPath.GetFullPath( mainPath ) };
 			else
 				continue;
 
@@ -536,10 +536,7 @@ public sealed partial class ConversationStore
 	}
 
 	/// <summary>Reports whether two paths name the same folder, whatever their separators, trailing separator or letter case.</summary>
-	public static bool IsSameFolder( string first, string second ) => string.Equals(
-		Path.TrimEndingDirectorySeparator( Path.GetFullPath( first ) ),
-		Path.TrimEndingDirectorySeparator( Path.GetFullPath( second ) ),
-		StringComparison.OrdinalIgnoreCase );
+	public static bool IsSameFolder( string first, string second ) => HostPath.IsSame( first, second );
 
 	/// <summary>Stores the unsent prompt text so it survives closing the chat or the application.</summary>
 	public void SaveDraft( Guid id, string draft )

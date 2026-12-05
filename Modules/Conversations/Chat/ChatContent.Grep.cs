@@ -288,7 +288,7 @@ public sealed partial class ChatContent
 				else
 				{
 					var tag = name.LastIndexOf( '#' );
-					path = Path.Combine( root, folder, tag > 0 ? name[..tag] : name ).Replace( '\\', '/' );
+					path = HostPath.Combine( root, folder, tag > 0 ? name[..tag] : name ).Replace( '\\', '/' );
 					lines = [];
 				}
 			}

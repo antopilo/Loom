@@ -178,7 +178,8 @@ internal sealed partial class ShellView
 			BorderRadius = theme.Radius,
 			Opacity = isVisible ? 1 : 0,
 			TransitionMs = HighlightFadeMs,
-			TransitionProperties = [TransitionProperty.Opacity, TransitionProperty.BackgroundColor],
+			// Where Loom draws like a native app the button shows at once: a fade draws it into a layer while it plays.
+			TransitionProperties = VisualEffects.IsNative ? [TransitionProperty.BackgroundColor] : [TransitionProperty.Opacity, TransitionProperty.BackgroundColor],
 			HoverStyle = new Style { Opacity = 1, BackgroundColor = theme.Hover },
 			FocusStyle = new Style { Opacity = 1, BackgroundColor = theme.Hover },
 			OnPointerEnter = _ => reveal(),

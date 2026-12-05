@@ -210,7 +210,7 @@ internal sealed partial class GitContent : PanelContent
 		if ( _layout == GitLayout.Full )
 			ShowFile( new GitFileTarget( file.Path, staged ) );
 		else if ( _root is { } root )
-			_context.App.GetModule<GitModule>().OpenPanel( _context.App, _context.Id, root, Path.GetFullPath( Path.Combine( root, file.Path ) ), staged, keepFocus: true );
+			_context.App.GetModule<GitModule>().OpenPanel( _context.App, _context.Id, root, HostPath.GetFullPath( HostPath.Combine( root, file.Path ) ), staged, keepFocus: true );
 	}
 
 	/// <summary>Shows one file's diff in place of the graph.</summary>
@@ -276,7 +276,7 @@ internal sealed partial class GitContent : PanelContent
 			return;
 
 		_focus = null;
-		var path = Path.GetRelativePath( root, focus ).Replace( Path.DirectorySeparatorChar, '/' );
+		var path = HostPath.GetRelativePath( root, focus ).Replace( HostPath.GetSeparator( root ), '/' );
 		var preferred = _focusStaged ? changes.Staged : changes.Unstaged;
 		var other = _focusStaged ? changes.Unstaged : changes.Staged;
 		if ( preferred.Any( file => file.Path == path ) )
@@ -307,7 +307,7 @@ internal sealed partial class GitContent : PanelContent
 	/// <summary>Keeps the folder, the linked review and a shown working-tree file, so a restored layout resumes the same surface.</summary>
 	public override JsonElement? CaptureState()
 	{
-		var file = _file.Target is { Commit: null } target && _root is { } root ? Path.GetFullPath( Path.Combine( root, target.Path ) ) : null;
+		var file = _file.Target is { Commit: null } target && _root is { } root ? HostPath.GetFullPath( HostPath.Combine( root, target.Path ) ) : null;
 		return JsonSerializer.SerializeToElement( new GitPanelInput( _directory, _review?.Action, _review?.Id, file, _file.Target?.Staged ?? false ) );
 	}
 
@@ -328,15 +328,10 @@ internal sealed partial class GitContent : PanelContent
 	/// <summary>Reports whether this panel shows the repository that holds <paramref name="directory"/>.</summary>
 	internal bool Shows( string directory )
 	{
-		var folder = Path.TrimEndingDirectorySeparator( Path.GetFullPath( directory ) );
 		if ( _root is { } root )
-		{
-			var top = Path.TrimEndingDirectorySeparator( Path.GetFullPath( root ) );
-			return string.Equals( folder, top, StringComparison.OrdinalIgnoreCase )
-				|| folder.StartsWith( top + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase );
-		}
+			return HostPath.IsWithin( directory, root );
 
-		return string.Equals( folder, Path.TrimEndingDirectorySeparator( Path.GetFullPath( _directory ) ), StringComparison.OrdinalIgnoreCase );
+		return HostPath.IsSame( directory, _directory );
 	}
 
 	/// <summary>Runs one git command off the UI thread: shows <paramref name="label"/> while it runs, disables the other commands, shows git's error when it fails, then reloads everything.</summary>

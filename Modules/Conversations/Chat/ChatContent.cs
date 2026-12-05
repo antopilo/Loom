@@ -144,7 +144,7 @@ public sealed partial class ChatContent : PanelContent
 		// It floats in an empty chat too, so the first message does not move the editor to another parent and drop its focus.
 		Blob view = isLoading ? BuildLoading()
 			: rows.Count == 0 ? BuildEmpty()
-			: new Virtual
+			: ApplyTopFade( new Virtual
 			{
 				// Only rows near the viewport are built and laid out, so long transcripts stay cheap to stream into and resize.
 				Key = "conversation-transcript",
@@ -156,10 +156,7 @@ public sealed partial class ChatContent : PanelContent
 				Padding = new Edges( ContentPadding, ContentPadding, ReadFloatingHeight(), ContentPadding ),
 				OverflowX = Overflow.Hidden,
 				ScrollbarY = ViewStyle.GetScrollbar(),
-				// Rows scrolling out at the top fade out themselves, so the panel's own color, opacity and backdrop show through as they are; a painted
-				// band in the panel color stood out on light and translucent themes.
-				ShaderEffect = BuildTopFade(),
-			};
+			} );
 		var stack = new List<Blob>();
 		// A question that was answered stays first while its exit plays; the next pending one shows after it.
 		if ( (_leavingDialogs.Count > 0 ? _leavingDialogs[0] : session.PendingDialog) is { ValueKind: JsonValueKind.Object } dialog )

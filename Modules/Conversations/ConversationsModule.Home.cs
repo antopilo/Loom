@@ -452,10 +452,10 @@ public sealed partial class ConversationsModule
 	/// <summary>Opens the project for a host's folder, creating it in the active profile when no project of the host has that directory.</summary>
 	internal void OpenFolder( LoknApplication app, ChatHost host, string directory )
 	{
-		directory = Path.TrimEndingDirectorySeparator( Path.GetFullPath( directory ) );
+		directory = HostPath.NormalizeFolder( directory );
 		var profile = app.Settings.ActiveProfile;
-		var project = host.Projects.Projects( profile ).FirstOrDefault( item => string.Equals( Path.TrimEndingDirectorySeparator( Path.GetFullPath( item.Directory ) ), directory, StringComparison.OrdinalIgnoreCase ) )
-			?? host.Projects.Create( profile, Path.GetFileName( directory ) is { Length: > 0 } name ? name : directory, directory );
+		var project = host.Projects.Projects( profile ).FirstOrDefault( item => HostPath.IsSame( item.Directory, directory ) )
+			?? host.Projects.Create( profile, HostPath.GetFileName( directory ) is { Length: > 0 } name ? name : directory, directory );
 		OpenProject( app, host, project );
 	}
 

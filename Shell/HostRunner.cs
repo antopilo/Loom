@@ -428,7 +428,11 @@ internal sealed class HostRunner
 		if ( OperatingSystem.IsWindows() )
 			SessionEndWatcher.Start( () => StopAndWait( "session end" ) );
 		else if ( OperatingSystem.IsMacOS() )
+		{
 			WriteProcessFile();
+			// launchd starts the daemon with a bare PATH; the login shell's comes first, so git and omp run by name for the chats and paired PCs.
+			ToolLocator.RefreshPath();
+		}
 
 		_loopThread = Environment.CurrentManagedThreadId;
 		SynchronizationContext.SetSynchronizationContext( new LoopContext( this ) );

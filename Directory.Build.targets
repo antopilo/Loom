@@ -1,0 +1,4 @@
+<Project>
+	<!-- Shared by the application, Core, the checks and the relay; modules import LocalGoo.targets from Modules/Directory.Build.targets. -->
+	<Import Project="$(MSBuildThisFileDirectory)LocalGoo.targets" />
+</Project>

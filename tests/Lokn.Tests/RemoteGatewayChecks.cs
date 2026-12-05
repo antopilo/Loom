@@ -561,6 +561,8 @@ internal static class RemoteGatewayChecks
 			var (chatsA, chatsB) = (conversations.Hosts.Find( idA )!, conversations.Hosts.Find( idB )!);
 			CoreChecks.Check( PairedHosts.Read( clientData ).All( host => host.HostName == Environment.MachineName ),
 				"Each host's reported name is saved with its entry, so it shows while the host is offline." );
+			CoreChecks.Check( alpha.Platform == HostPlatforms.Current && bravo.Platform == HostPlatforms.Current,
+				"Each host's operating system reaches the client, which picks its paths, shells and keys by it." );
 
 			// Switching hosts moves the current host, its chats and the application's workspace alias, with both links staying up.
 			foreach ( var (target, chats) in new[] { (alpha, chatsA), (bravo, chatsB), (client.Hosts.Local, conversations.Hosts.Local) } )

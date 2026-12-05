@@ -66,7 +66,7 @@ internal sealed partial class HistoryContent
 	{
 		// The checkout the project's directory is in (the main one, or the project lies in a linked one) is the project's own group.
 		WorktreeEntry[] listed = worktrees is not null && worktrees.Any( worktree => !worktree.IsMain )
-			? [.. worktrees.Where( worktree => !IsInside( project.Directory, worktree.Path ) )]
+			? [.. worktrees.Where( worktree => !HostPath.IsWithin( project.Directory, worktree.Path ) )]
 			: [];
 		var groups = listed.Select( worktree => new WorktreeGroup( worktree.Path, IsMain: false, [] ) ).ToList();
 		var main = new List<ConversationInfo>();
@@ -99,7 +99,7 @@ internal sealed partial class HistoryContent
 			return null;
 
 		_ = _listingVersion.Value;
-		var key = NormalizeFolder( project.Directory );
+		var key = HostPath.NormalizeFolder( project.Directory );
 		var version = actions.ReadVersion();
 		var state = _worktreeWatches.GetValueOrDefault( key )?.State;
 		var listing = _listings.GetValueOrDefault( key );
@@ -288,7 +288,7 @@ internal sealed partial class HistoryContent
 			HitTestSelf = false,
 			BorderRadius = theme.Radius,
 			BackgroundColor = theme.Hover,
-			BoxShadow = new BoxShadow { OffsetY = 4, Blur = 12, Color = Color.Black.WithAlpha( 0.35 ) },
+			BoxShadows = VisualEffects.Lift( new BoxShadow { OffsetY = 4, Blur = 12, Color = Color.Black.WithAlpha( 0.35 ) } ),
 			Transform = new PanelTransform { Scale = 1.02 },
 			Children = [Cell.Mount<RevealInput, Reveal>( "ghost-in", new( tile, true ) )],
 		};
@@ -677,12 +677,12 @@ internal sealed partial class HistoryContent
 
 	/// <summary>Derives a stable row identifier for a worktree label from its folder, for hover, its menu and the + grid.</summary>
 	private static Guid ComputeWorktreeId( string directory ) =>
-		new( System.Security.Cryptography.MD5.HashData( System.Text.Encoding.UTF8.GetBytes( NormalizeFolder( directory ).ToUpperInvariant() ) ) );
+		new( System.Security.Cryptography.MD5.HashData( System.Text.Encoding.UTF8.GetBytes( HostPath.NormalizeFolder( directory ).ToUpperInvariant() ) ) );
 
 	/// <summary>Names a worktree by the branch checked out in it, watching its folder while a label shows it; without git, or before it answers, by the folder's name.</summary>
 	private string ComputeWorktreeName( string directory )
 	{
-		var key = NormalizeFolder( directory );
+		var key = HostPath.NormalizeFolder( directory );
 		// A paired host's folder is not on this PC, so its label is the folder's name rather than a branch read from this PC's disk.
 		if ( !Host.IsLocal )
 			return FolderName.Compute( key );
@@ -695,7 +695,7 @@ internal sealed partial class HistoryContent
 	/// <summary>Reports whether a worktree label's folder is no longer a worktree, as after git removed it outside Lokn: its watch read the folder
 	/// as missing or outside any repository's top level, and no <c>.git</c> is left in it; false before the first read or without Git.</summary>
 	private bool IsWorktreeGone( string directory ) =>
-		_worktreeWatches.GetValueOrDefault( NormalizeFolder( directory ) )?.State is { } state
+		_worktreeWatches.GetValueOrDefault( HostPath.NormalizeFolder( directory ) )?.State is { } state
 		&& !(state.Root is { } root && ConversationStore.IsSameFolder( root, directory ))
 		&& !Path.Exists( Path.Combine( directory, ".git" ) );
 
@@ -709,17 +709,6 @@ internal sealed partial class HistoryContent
 		}
 
 		_shownWorktrees.Clear();
-	}
-
-	/// <summary>Turns a folder into its full path without a trailing separator, the key of its watch, listing and label.</summary>
-	private static string NormalizeFolder( string directory ) => Path.TrimEndingDirectorySeparator( Path.GetFullPath( directory ) );
-
-	/// <summary>Reports whether a folder is another one or inside it, whatever the separators or letter case.</summary>
-	private static bool IsInside( string folder, string parent )
-	{
-		var inner = NormalizeFolder( folder );
-		var outer = NormalizeFolder( parent );
-		return string.Equals( inner, outer, StringComparison.OrdinalIgnoreCase ) || inner.StartsWith( outer + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase );
 	}
 }
 

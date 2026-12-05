@@ -365,7 +365,7 @@ public sealed partial class ChatContent
 	private static Row BuildDiffTitle( string key, DiffFile file )
 	{
 		var theme = Theme.Current;
-		var name = Path.GetFileName( file.Path );
+		var name = ComputeFileName( file.Path );
 		var folder = file.Path[..^name.Length];
 		var children = new List<Blob>
 		{

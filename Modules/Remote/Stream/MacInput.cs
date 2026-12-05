@@ -8,7 +8,8 @@ namespace Lokn.Modules.Remote;
 /// <remarks>
 /// Frame pixels map to the window's frame in points, the coordinates events use. Keys arrive as Windows virtual-key codes, which map to Mac key codes by
 /// their place on the keyboard; the Windows key is Command. macOS lets only a process the user trusts in Accessibility post input or raise another app's
-/// window (<see cref="EnsureControl"/>): until then input is dropped and macOS is asked once to prompt. One pointer and one keyboard serve the process,
+/// window (<see cref="EnsureControl"/>): until then input is dropped, a stream's viewer is told why (<see cref="InputInjector.DescribeRefusal"/>), and
+/// macOS is asked once to prompt. One pointer and one keyboard serve the process,
 /// so the held buttons and modifiers are the process's.
 /// </remarks>
 [SupportedOSPlatform( "macos" )]
@@ -92,31 +93,31 @@ internal static class MacInput
 	}
 
 	/// <summary>Sends one event in pixels of a frame of a size to a window, or to a screen by its negative id.</summary>
-	/// <returns>False when the window or screen is gone, the frame size or the event is unknown, Loom may not send input, or the window's app did not come
-	/// to the front.</returns>
-	internal static bool Send( long source, StreamInput input, int frameWidth, int frameHeight )
+	/// <returns><see cref="InputOutcome.Denied"/> when Loom may not send input, <see cref="InputOutcome.Background"/> when the window's app did not come
+	/// to the front, <see cref="InputOutcome.Dropped"/> when the window or screen is gone or the frame size or the event is unknown.</returns>
+	internal static InputOutcome Send( long source, StreamInput input, int frameWidth, int frameHeight )
 	{
 		if ( !CanControl )
 		{
 			Prompt();
-			return false;
+			return InputOutcome.Denied;
 		}
 		if ( FindTarget( source ) is not { } target )
-			return false;
+			return InputOutcome.Dropped;
 
 		lock ( Gate )
 		{
 			// Hovering needs no focus; raising the window on every move would also pull it over whatever the user looks at.
 			if ( input.Kind != StreamInput.Move && target.ProcessId != 0 && !Raise( target ) )
-				return false;
+				return InputOutcome.Background;
 
 			if ( input.Kind == StreamInput.Key )
-				return SendKey( input.Vk, input.IsDown );
+				return SendKey( input.Vk, input.IsDown ) ? InputOutcome.Sent : InputOutcome.Dropped;
 
 			if ( frameWidth <= 0 || frameHeight <= 0 )
-				return false;
+				return InputOutcome.Dropped;
 			var point = MapPoint( target.Bounds, input.X, input.Y, frameWidth, frameHeight );
-			return input.Kind switch
+			var isSent = input.Kind switch
 			{
 				StreamInput.Move => HeldButtons.Count == 0 ? PostMouse( MouseMoved, point, 0, 0 )
 					: PostMouse( DragType( HeldButtons.First() ), point, ComputeButton( HeldButtons.First(), true )!.Value.Number, 0 ),
@@ -124,6 +125,7 @@ internal static class MacInput
 				StreamInput.Wheel => SendWheel( input.Delta, point ),
 				_ => false,
 			};
+			return isSent ? InputOutcome.Sent : InputOutcome.Dropped;
 		}
 	}
 

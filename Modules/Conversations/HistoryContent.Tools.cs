@@ -144,6 +144,7 @@ internal sealed partial class HistoryContent
 	}
 
 	/// <summary>Reports whether a repository's origin is on GitHub, from its <c>.git/config</c>, read once per folder; a folder without one is not.</summary>
+	/// <remarks>Only This PC's projects show the pull requests icon, so the folder is on this PC's disk.</remarks>
 	private bool IsGitHub( string directory )
 	{
 		if ( _isGitHub.TryGetValue( directory, out var known ) )

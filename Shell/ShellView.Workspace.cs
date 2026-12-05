@@ -281,7 +281,8 @@ internal sealed partial class ShellView
 			BackgroundColor = isMenuOpen ? Theme.Current.Hover : Theme.Current.Raised,
 			Opacity = isVisible ? 1 : 0,
 			TransitionMs = HighlightFadeMs,
-			TransitionProperties = [TransitionProperty.Opacity, TransitionProperty.BackgroundColor],
+			// Where Loom draws like a native app the grip shows at once: a fade draws it into a layer while it plays.
+			TransitionProperties = VisualEffects.IsNative ? [TransitionProperty.BackgroundColor] : [TransitionProperty.Opacity, TransitionProperty.BackgroundColor],
 			Cursor = panel is null ? Cursor.Pointer : Cursor.Move,
 			HoverStyle = new Style
 			{
@@ -436,7 +437,8 @@ internal sealed partial class ShellView
 			BorderRadius = PaneRadius,
 			// The outline eases in when the panel starts waiting and settles quickly once the user activates it.
 			TransitionMs = isWaiting ? AttentionFadeMs : HighlightFadeMs,
-			TransitionProperties = [TransitionProperty.BorderColor, TransitionProperty.Opacity],
+			// Where Loom draws like a native app a returning panel shows at once: a fade draws the whole panel into a layer while it plays.
+			TransitionProperties = VisualEffects.IsNative ? [TransitionProperty.BorderColor] : [TransitionProperty.BorderColor, TransitionProperty.Opacity],
 			// A panel a workspace switch brings back fades in while it slides from the full area into its pane.
 			Opacity = 1,
 			LayoutTransition = _resize is null && !_isSidebarResized ? new( _app.Settings.Get( ShellSettings.MoveDuration ), Easing.EaseOut ) : null,

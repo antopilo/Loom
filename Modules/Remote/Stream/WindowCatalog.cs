@@ -18,7 +18,7 @@ public sealed record CaptureWindow(
 	[property: JsonPropertyName( "h" )] int Height );
 
 /// <summary>Lists the host's visible top-level windows, the ones Alt+Tab would offer, or on macOS the window server's application windows on the current
-/// Space.</summary>
+/// Space and the minimized ones.</summary>
 public static class WindowCatalog
 {
 	/// <summary>Lists visible, titled, uncloaked top-level windows that are not tool windows, top of the Z order first.</summary>
@@ -45,7 +45,7 @@ public static class WindowCatalog
 		return windows;
 	}
 
-	/// <summary>Lists this Mac's application windows on the current Space, front first, with their size in physical pixels.</summary>
+	/// <summary>Lists this Mac's application windows on the current Space, front first, then the minimized ones, with their size in physical pixels.</summary>
 	[System.Runtime.Versioning.SupportedOSPlatform( "macos" )]
 	private static List<CaptureWindow> ListMac()
 	{

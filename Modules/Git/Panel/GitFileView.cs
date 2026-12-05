@@ -449,7 +449,7 @@ internal sealed partial class GitFileView
 	}
 
 	/// <summary>Gets the shown file's full path.</summary>
-	private string FullPath => _root() is { } root && _target is { } target ? Path.GetFullPath( Path.Combine( root, target.Path ) ) : "";
+	private string FullPath => _root() is { } root && _target is { } target ? HostPath.GetFullPath( HostPath.Combine( root, target.Path ) ) : "";
 
 	/// <summary>Opens the shown file in the editor.</summary>
 	private void Edit()

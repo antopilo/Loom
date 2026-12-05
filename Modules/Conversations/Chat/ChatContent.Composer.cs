@@ -51,13 +51,20 @@ public sealed partial class ChatContent
 	/// <summary>Holds the transcript's top fade, shared by every chat; its length follows the window's pixel scale.</summary>
 	private static ShaderEffect? _topFade;
 
-	/// <summary>Builds the effect that fades the transcript's rows out over <see cref="FloatingFade"/> at its top edge.</summary>
-	private ShaderEffect BuildTopFade()
+	/// <summary>Fades the transcript's rows out over <see cref="FloatingFade"/> at its top edge, so the panel's own color, opacity and backdrop show
+	/// through as they are; a painted band in the panel color stood out on light and translucent themes.</summary>
+	/// <remarks>The fade draws the whole transcript into a layer on every frame it scrolls, so where Loom draws like a native app
+	/// (<see cref="VisualEffects.IsNative"/>) the rows are clipped at the top edge as a native scroll view clips them.</remarks>
+	private Virtual ApplyTopFade( Virtual transcript )
 	{
+		if ( VisualEffects.IsNative )
+			return transcript;
+
 		_topFade ??= new ShaderEffect( ChatEffects.TopFade, false, 0, 0 );
 		// The shader measures in pixels, so the length scales with the display.
 		_topFade.SetParameter( 0, new System.Numerics.Vector4( (float)(FloatingFade * (context.App.Window?.PixelScale ?? 1)), 0, 0, 0 ) );
-		return _topFade;
+		transcript.ShaderEffect = _topFade;
+		return transcript;
 	}
 
 	/// <summary>Retains the floating prompt, whose height the transcript pads its end by.</summary>
@@ -215,13 +222,13 @@ public sealed partial class ChatContent
 				BorderRadius = ChatStyle.BubbleRadius,
 				BackgroundColor = Theme.Current.Raised,
 				// A soft shadow lifts the prompt off the transcript it floats over.
-				BoxShadow = new BoxShadow { OffsetY = 4, Blur = 16, Color = Color.Black.WithAlpha( 0.25 ) },
+				BoxShadows = VisualEffects.Lift( new BoxShadow { OffsetY = 4, Blur = 16, Color = Color.Black.WithAlpha( 0.25 ) } ),
 				DropTarget = new DropTarget( QueryFileDrop, item => context.Run( () => UpdateFileDrop( item ) ) ),
 				Children = frame,
 			},
 		};
 		// While the agent works, a light runs around the frame's edge.
-		frameBox.Add( Cell.Mount<PromptGlowInput, PromptGlow>( "conversation-prompt-glow", new( session.IsBusy, ChatStyle.BubbleRadius ) ) );
+		frameBox.Add( PromptGlow.Build( "conversation-prompt-glow", session.IsBusy, ChatStyle.BubbleRadius ) );
 		// The context meter is the frame's top border: it lies over that edge, placed against this unpadded box, and draws last.
 		if ( BuildContextMeter() is { } meter )
 			frameBox.Add( meter );

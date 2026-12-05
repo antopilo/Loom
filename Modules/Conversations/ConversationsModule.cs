@@ -427,7 +427,7 @@ public sealed partial class ConversationsModule(
 	{
 		var profile = app.Settings.ActiveProfile;
 		var history = host.Store;
-		var root = Path.GetFullPath( directory );
+		var root = HostPath.GetFullPath( directory );
 		var projects = host.Projects.Projects( profile );
 		var project = projects.FirstOrDefault( item => ConversationStore.IsSameFolder( item.Directory, root ) );
 		string? worktree = null;

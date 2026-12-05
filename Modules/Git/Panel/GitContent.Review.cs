@@ -195,7 +195,7 @@ internal sealed partial class GitContent
 		if ( _layout != GitLayout.Full )
 		{
 			if ( _root is { } root )
-				_context.App.GetModule<GitModule>().OpenPanel( _context.App, _context.Id, root, Path.GetFullPath( Path.Combine( root, finding.FilePath ) ) );
+				_context.App.GetModule<GitModule>().OpenPanel( _context.App, _context.Id, root, HostPath.GetFullPath( HostPath.Combine( root, finding.FilePath ) ) );
 			return;
 		}
 

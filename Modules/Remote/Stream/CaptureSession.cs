@@ -140,7 +140,7 @@ public sealed class CaptureSession : IDisposable
 		_emit = emit;
 		_failed = failed;
 		_encode = encode ?? JpegEncoder.EncodeAsync;
-		_isH264 = encode is null && _options.Codec == CaptureOptions.H264 && OperatingSystem.IsWindows();
+		_isH264 = encode is null && _options.Codec == CaptureOptions.H264 && H264Encoder.IsSupported;
 		_limit = Pack( _options.MaxWidth, _options.MaxHeight );
 	}
 
@@ -156,6 +156,10 @@ public sealed class CaptureSession : IDisposable
 
 	/// <summary>Gets the options in effect, after clamping.</summary>
 	public CaptureOptions Options => _options;
+
+	/// <summary>Gets the codec frames go out in: <see cref="CaptureOptions.H264"/> when the stream asked for it and this host encodes it (Windows and macOS),
+	/// else <see cref="CaptureOptions.Jpeg"/>, as after H.264 failed mid-stream.</summary>
+	public string Codec => _isH264 ? CaptureOptions.H264 : CaptureOptions.Jpeg;
 
 	/// <summary>Starts the capture task; later calls do nothing.</summary>
 	public void Start() => _task ??= Task.Run( () => RunAsync( _stop.Token ) );
@@ -298,7 +302,7 @@ public sealed class CaptureSession : IDisposable
 					_h264 = null;
 				}
 
-				_h264 ??= new H264Encoder( frame.Width, frame.Height, _options.Fps, ComputeBitrate( frame.Width, frame.Height ) );
+				_h264 ??= H264Encoder.Create( frame.Width, frame.Height, _options.Fps, ComputeBitrate( frame.Width, frame.Height ) );
 				return new( _h264.Width, _h264.Height, _h264.Encode( frame ), CaptureOptions.H264 );
 			}
 			catch ( Exception error ) when ( error is NotSupportedException or System.Runtime.InteropServices.COMException or DllNotFoundException or InvalidCastException )

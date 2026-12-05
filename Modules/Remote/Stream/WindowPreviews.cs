@@ -6,7 +6,7 @@ namespace Lokn.Modules.Remote;
 /// <summary>Shows what a window or screen looks like in the stream panel's picker, as answered by <c>cap.preview</c>.</summary>
 /// <param name="Jpeg">One small capture as JPEG, or null when there is nothing to capture, such as while the window is minimized.</param>
 /// <param name="IsMinimized">Whether the window is minimized, so it has no capture.</param>
-/// <param name="Icon">The window's icon as <see cref="WindowPreviews.IconSize"/> squared premultiplied RGBA pixels, or null when it has none or none was asked for.</param>
+/// <param name="Icon">The window's icon, on macOS its app's, as <see cref="WindowPreviews.IconSize"/> squared premultiplied RGBA pixels, or null when it has none or none was asked for.</param>
 public sealed record WindowPreview(
 	byte[]? Jpeg,
 	[property: JsonPropertyName( "minimized" )] bool IsMinimized,
@@ -42,10 +42,23 @@ public static class WindowPreviews
 			return new( null, false, null );
 
 		var isScreen = ScreenCatalog.IsScreen( window );
-		// macOS gives a window no icon of its own; the picker shows its preview alone.
-		var icon = withIcon && !isScreen && OperatingSystem.IsWindows() ? ReadIcon( (nint)window ) : null;
-		if ( !isScreen && (OperatingSystem.IsMacOS() ? MacDesktop.FindWindow( window ) is { IsOnscreen: false } : StreamNative.IsIconic( (nint)window )) )
-			return new( null, true, icon );
+		byte[]? icon = null;
+		if ( !isScreen && OperatingSystem.IsMacOS() )
+		{
+			// macOS captures only windows shown on the current Space, and a capturer restores a minimized window, as a stream does.
+			if ( MacDesktop.FindWindow( window ) is { } shown )
+			{
+				icon = withIcon ? MacWindows.ReadIcon( shown.ProcessId, IconSize ) : null;
+				if ( !shown.IsOnscreen )
+					return new( null, MacWindows.IsMinimized( shown ), icon );
+			}
+		}
+		else if ( !isScreen && OperatingSystem.IsWindows() )
+		{
+			icon = withIcon ? ReadIcon( (nint)window ) : null;
+			if ( StreamNative.IsIconic( (nint)window ) )
+				return new( null, true, icon );
+		}
 
 		BgraFrame? frame;
 		using ( var capturer = await Task.Run( () => open( window ), cancellation ).ConfigureAwait( false ) )

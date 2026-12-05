@@ -9,7 +9,8 @@ namespace Lokn.Modules.Chat;
 /// The seam is the weft of <c>assets/brand/loom-mark.svg</c>, scaled into a small box and dashed into stitches. Each cycle
 /// sews it one stitch at a time, each easing in and out like a hand's push; then the thread is pulled through from its
 /// start. Stitches keep their place in the fabric while the thread's ends move. The cycle is a Goo animation, so it advances
-/// with each rendered frame rather than a timer; with reduced motion the mark shows the finished seam and does not move. The cycle pauses while the mark
+/// with each rendered frame rather than a timer; with reduced motion, and where Loom draws like a native app (<see cref="VisualEffects.IsNative"/>), the
+/// mark shows the finished seam and does not move, since the cycle draws a frame of the whole window for every frame it plays. The cycle pauses while the mark
 /// is not seen or its window does not have the keyboard (<see cref="LiveMotion.IsAttended"/>), and goes on from there when it is again.
 /// </remarks>
 internal sealed class StitchMark : GuardedCell
@@ -127,8 +128,8 @@ internal sealed class StitchMark : GuardedCell
 		Play();
 	}
 
-	/// <summary>Reports whether the system or Lokn asks for no motion.</summary>
-	private bool IsStill() => Motion.TimeScale <= 0 || Host.Preferences.ReducedMotion == true;
+	/// <summary>Reports whether the system or Lokn asks for no motion, or Loom draws like a native app.</summary>
+	private bool IsStill() => VisualEffects.IsNative || Motion.TimeScale <= 0 || Host.Preferences.ReducedMotion == true;
 
 	/// <summary>Plays one cycle at an even speed; the easing is in the thread's ends, not in the clock.</summary>
 	private void Play() => _cycle?.Play( 0, 1, Motion.Tween( CycleMs, Easing.Linear ) );

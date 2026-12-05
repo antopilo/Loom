@@ -89,7 +89,8 @@ public sealed partial class SidebarRows
 		button.AlignItems = AlignItems.Center;
 		button.JustifyContent = JustifyContent.Center;
 		button.Opacity = isVisible ? 1 : 0;
-		button.TransitionMs = RevealMs;
+		// Where Loom draws like a native app the action shows at once: a fade draws it into a layer while it plays.
+		button.TransitionMs = VisualEffects.IsNative ? 0 : RevealMs;
 		button.TransitionProperties = [TransitionProperty.Opacity];
 		// The action sits inside its row's highlight, so it lightens that highlight rather than repeating it.
 		var hover = Theme.Current.Text.WithAlpha( ActionHoverAlpha );

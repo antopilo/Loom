@@ -92,7 +92,7 @@ public sealed partial class ChatContent
 	/// <param name="number">The image's number the prompt refers to it by, such as 1 for <c>#1</c>, or 0.</param>
 	private Blob BuildSentAttachment( Guid messageId, string path, int number )
 	{
-		if ( !_thumbnailExtensions.Contains( Path.GetExtension( path ), StringComparer.OrdinalIgnoreCase ) )
+		if ( !_thumbnailExtensions.Contains( HostPath.GetExtension( path ), StringComparer.OrdinalIgnoreCase ) )
 			return BuildFileChip( path );
 		if ( !_thumbnails.TryGetValue( path, out var source ) )
 		{
@@ -114,7 +114,7 @@ public sealed partial class ChatContent
 			AspectRatio = ( double )source.Width / source.Height,
 			MaxWidth = Length.Percent( 100 ),
 			BorderRadius = Theme.Current.Radius,
-			AccessibilityName = Path.GetFileName( path ),
+			AccessibilityName = HostPath.GetFileName( path ),
 		};
 		Blob shown = number > 0 ? new Container { MaxWidth = Length.Percent( 100 ), Children = [image, BuildImageNumber( number )] } : image;
 		return Cell.Mount<RevealInput, Reveal>( key, new( shown, _loadedThumbnails.Remove( path ) ) );
@@ -136,6 +136,8 @@ public sealed partial class ChatContent
 	};
 
 	/// <summary>Reads a thumbnail off the UI thread, once per path, and rebuilds every message waiting for it.</summary>
+	/// <param name="messageId">The message showing it, or <see cref="Guid.Empty"/> for the composer, whose attachments are this PC's files.</param>
+	/// <param name="path">The image's path: a sent one is on the chat's host, and a paired host's is read through its workspace.</param>
 	private void UpdateThumbnailLoad( Guid messageId, string path )
 	{
 		if ( _thumbnailLoads.TryGetValue( path, out var waiting ) )
@@ -146,12 +148,15 @@ public sealed partial class ChatContent
 
 		_thumbnailLoads[path] = [messageId];
 		var lifetime = context.Lifetime;
-		_ = Task.Run( () =>
+		var workspace = messageId == Guid.Empty || context.Host.IsLocal ? null : context.Workspace;
+		_ = Task.Run( async () =>
 		{
 			ImageSource? source = null;
 			try
 			{
-				source = ImageSource.LoadThumbnail( path, ThumbnailWidth * ThumbnailDensity, ThumbnailHeight * ThumbnailDensity, lifetime );
+				source = workspace is null
+					? ImageSource.LoadThumbnail( path, ThumbnailWidth * ThumbnailDensity, ThumbnailHeight * ThumbnailDensity, lifetime )
+					: DecodeThumbnail( await workspace.ReadAsync( path, lifetime ).ConfigureAwait( false ), ThumbnailWidth * ThumbnailDensity, ThumbnailHeight * ThumbnailDensity );
 			}
 			catch ( Exception )
 			{
@@ -190,7 +195,7 @@ public sealed partial class ChatContent
 		[
 			new Text
 			{
-				Content = Path.GetFileName( path ),
+				Content = HostPath.GetFileName( path ),
 				FontSize = ViewStyle.SmallSize,
 				MaxWidth = AttachmentLabelWidth,
 				TextWrap = TextWrap.NoWrap,
@@ -361,7 +366,7 @@ public sealed partial class ChatContent
 	private Blob BuildAttachmentChip( string path, bool isLeaving )
 	{
 		var remove = Theme.Current.BuildButton( "×", () => context.Run( () => UpdateDetach( path ) ) );
-		remove.AccessibilityName = $"Remove {Path.GetFileName( path )}";
+		remove.AccessibilityName = $"Remove {HostPath.GetFileName( path )}";
 		remove.Height = Length.Auto;
 		remove.MinHeight = Theme.Current.ControlHeight - Theme.Current.Spacing;
 		remove.Padding = new Edges( 0, Theme.Current.Spacing / 2 );
@@ -380,7 +385,7 @@ public sealed partial class ChatContent
 	/// loaded image.</summary>
 	private Blob? BuildComposerThumbnail( string path, Blob remove, int number )
 	{
-		if ( !_thumbnailExtensions.Contains( Path.GetExtension( path ), StringComparer.OrdinalIgnoreCase ) )
+		if ( !_thumbnailExtensions.Contains( HostPath.GetExtension( path ), StringComparer.OrdinalIgnoreCase ) )
 			return null;
 		if ( !_thumbnails.TryGetValue( path, out var source ) )
 		{
@@ -410,7 +415,7 @@ public sealed partial class ChatContent
 			BackgroundColor = Theme.Current.Panel,
 			Overflow = Overflow.Hidden,
 			AccessibilityRole = AccessibilityRole.Image,
-			AccessibilityName = Path.GetFileName( path ),
+			AccessibilityName = HostPath.GetFileName( path ),
 			Children =
 			[
 				new Image { Source = source, Fit = ImageFit.Cover, Width = Length.Percent( 100 ), Height = Length.Percent( 100 ) },

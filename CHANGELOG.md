@@ -3,6 +3,22 @@
 Each release's section becomes its release notes: `scripts/installer.ps1` passes the section whose heading is the
 version being packed. Write for users: what changed for them, not how.
 
+## 0.4.43
+
+- **Loom on a Mac is fast now.** Scrolling a long chat runs at around 90–100 frames per second instead of about 25, parts of the window no
+  longer flicker on hover, and an idle window costs the GPU nothing. On a Mac Loom draws like a native app: long titles end with an
+  ellipsis, the prompt's edge turns to the accent colour while an agent works, and new messages and menus appear at once.
+- **Pair a Mac with a Windows PC.** A Mac can use a Windows PC's chats, projects, files, Git and terminals, and a Windows PC a Mac's.
+  Paths keep the other computer's form, terminals start that computer's own shell in its home folder, and in a window stream ⌘ on a
+  Mac acts as Ctrl on Windows (and Ctrl on Windows as ⌘ on a Mac).
+- **Found on your Wi-Fi with Tailscale on.** A PC in Tailscale mode stays reachable on the local network when Tailscale is stopped or
+  still starting, so other Loom PCs nearby keep finding it.
+- **Remote control of a Mac.** A Mac shows the agent's control bar (Stop or Esc) while an agent uses its windows, streams with H.264,
+  can switch a streamed screen to your device's resolution, lists minimized windows with app icons, and tells you when macOS needs the
+  Accessibility permission instead of ignoring clicks.
+- **Mac odds and ends.** Your Loom sign-in moves to the macOS Keychain, project reports open in Loom's own browser, and the Mac daemon
+  finds git and omp from your shell's PATH.
+
 ## 0.4.42
 
 - **Loom for Mac.** Loom now runs on Macs with Apple silicon and macOS 14 or later: download `Loom-osx.dmg` and drag Loom to

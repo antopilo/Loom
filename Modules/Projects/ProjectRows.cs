@@ -45,12 +45,12 @@ public sealed class ProjectRows( PanelContext context, SidebarRows sidebar, Proj
 	/// <param name="directory">The project's folder.</param>
 	public ProjectInfo Create( string directory )
 	{
-		directory = Path.TrimEndingDirectorySeparator( Path.GetFullPath( directory ) );
+		directory = HostPath.NormalizeFolder( directory );
 		var profile = context.App.Settings.ActiveProfile;
-		if ( store.Projects( profile ).FirstOrDefault( item => string.Equals( Path.TrimEndingDirectorySeparator( Path.GetFullPath( item.Directory ) ), directory, StringComparison.OrdinalIgnoreCase ) ) is { } existing )
+		if ( store.Projects( profile ).FirstOrDefault( item => HostPath.IsSame( item.Directory, directory ) ) is { } existing )
 			return existing;
 
-		var project = store.Create( profile, Path.GetFileName( directory ) is { Length: > 0 } name ? name : directory, directory );
+		var project = store.Create( profile, HostPath.GetFileName( directory ) is { Length: > 0 } name ? name : directory, directory );
 		sidebar.BeginRename( project.Id, project.Name );
 		return project;
 	}

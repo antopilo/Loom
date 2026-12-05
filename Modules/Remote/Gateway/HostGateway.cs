@@ -262,7 +262,7 @@ public sealed class HostGateway
 			_app.GetModule<ConversationsModule>().RenameChatsAsync );
 		Chats = chats;
 		// A daemon that ended with a screen switched for a viewer, such as by a crash, puts it back first.
-		var resolutions = new ScreenResolutions( new Win32DisplayModes(), _paths.ScreenModes );
+		var resolutions = new ScreenResolutions( OperatingSystem.IsMacOS() ? new MacDisplayModes() : new Win32DisplayModes(), _paths.ScreenModes );
 		_ = resolutions.RestoreRecorded();
 		var streams = new StreamService { Resolutions = resolutions };
 		Streams = streams;
@@ -738,22 +738,34 @@ public sealed class HostGateway
 				}
 				case "tailscale":
 				{
-					var addresses = await TailscaleCli.GetAddressesAsync( cancellationToken ).ConfigureAwait( false );
-					var dns = await TailscaleCli.GetDnsNameAsync( cancellationToken ).ConfigureAwait( false );
-					var lan = ReadLanAddresses();
-					state = StartListener( state with { LanAddresses = lan }, [.. lan, .. addresses] );
+					// Tailscale stopped, signed out or slow never keeps the LAN from listening: a Loom PC on this network still reaches the host and
+					// finds it, the error shows, and the mode starts again after a pause, adding the tailnet once Tailscale answers.
+					IReadOnlyList<string> addresses = [];
+					string? dns = null;
+					TailscaleException? down = null;
+					try
+					{
+						addresses = await TailscaleCli.GetAddressesAsync( cancellationToken ).ConfigureAwait( false );
+						dns = await TailscaleCli.GetDnsNameAsync( cancellationToken ).ConfigureAwait( false );
+					}
+					catch ( TailscaleException exception )
+					{
+						down = exception;
+					}
+					state = StartTailnetListener( state, ReadLanAddresses(), addresses, out var isTailnetBound );
+					var tailnet = isTailnetBound ? addresses.Select( address => BuildAddress( address, port ) ).ToArray() : [];
+					state = state with { Addresses = [.. ListLan( state ), .. tailnet] };
+					if ( down is not null )
+						throw down;
+
 					await TailscaleCli.ServeAsync( port, cancellationToken ).ConfigureAwait( false );
-					state = state with { IsServed = true };
 					// A Loom PC on the same network tries the LAN first; Serve's HTTPS address works even where the host could not listen on the
 					// tailnet addresses, so it comes before them.
-					var reached = new List<string>();
-					if ( state.Error is null )
-						reached.AddRange( lan.Select( address => BuildAddress( address, port ) ) );
+					List<string> reached = [.. ListLan( state )];
 					if ( dns is not null )
 						reached.Add( $"wss://{dns}{WebSocketHost.Path}" );
-					if ( state.Error is null )
-						reached.AddRange( addresses.Select( address => BuildAddress( address, port ) ) );
-					state = state with { Addresses = reached, WebUrl = dns is null ? null : $"https://{dns}/" };
+					reached.AddRange( tailnet );
+					state = state with { IsServed = true, Addresses = reached, WebUrl = dns is null ? null : $"https://{dns}/" };
 					break;
 				}
 				case "funnel":
@@ -824,11 +836,7 @@ public sealed class HostGateway
 	/// others cannot be bound, it keeps the loopback one and records why.</summary>
 	private NetworkState StartListener( NetworkState state, IReadOnlyList<string> addresses )
 	{
-		var endpoints = new[] { IPAddress.Loopback }
-			.Concat( addresses.Select( address => IPAddress.TryParse( address, out var ip ) ? ip : null ).OfType<IPAddress>() )
-			.Distinct()
-			.Select( ip => new IPEndPoint( ip, state.Port ) )
-			.ToArray();
+		var endpoints = BuildEndpoints( state.Port, addresses );
 		try
 		{
 			return state with { Listener = StartWebSocketHost( endpoints ) };
@@ -839,6 +847,45 @@ public sealed class HostGateway
 			return state with { Listener = listener, Error = exception.Message + " Loom listens on 127.0.0.1 only." };
 		}
 	}
+
+	/// <summary>Starts the listener of the <c>tailscale</c> mode on loopback, the LAN and the tailnet addresses; when the tailnet's cannot be bound,
+	/// such as while Tailscale's adapter comes up, on loopback and the LAN, recording why; when the LAN's cannot either, on loopback alone.</summary>
+	/// <param name="state">The mode's state, without a listener.</param>
+	/// <param name="lan">The PC's LAN addresses.</param>
+	/// <param name="tailnet">The PC's tailnet addresses; empty while Tailscale does not answer.</param>
+	/// <param name="isTailnetBound">Receives whether the listener took the tailnet addresses.</param>
+	/// <returns>The state with its listener, the LAN addresses it listens on, and the error, if any.</returns>
+	private NetworkState StartTailnetListener( NetworkState state, IReadOnlyList<string> lan, IReadOnlyList<string> tailnet, out bool isTailnetBound )
+	{
+		isTailnetBound = false;
+		var tailnetError = "";
+		if ( tailnet.Count > 0 )
+		{
+			try
+			{
+				var listener = StartWebSocketHost( BuildEndpoints( state.Port, [.. lan, .. tailnet] ) );
+				isTailnetBound = true;
+				return state with { Listener = listener, LanAddresses = lan };
+			}
+			catch ( IOException exception )
+			{
+				tailnetError = $"Loom could not listen on the Tailscale addresses: {exception.Message} It listens on the LAN meanwhile.";
+			}
+		}
+
+		var started = StartListener( state with { LanAddresses = lan }, lan );
+		if ( started.Error is not null )
+			return started with { LanAddresses = [], Error = (tailnetError + " " + started.Error).Trim() };
+		return tailnetError.Length == 0 ? started : started with { Error = tailnetError };
+	}
+
+	/// <summary>Builds the endpoints a listener binds: loopback and each address given, on the port, once each.</summary>
+	private static IPEndPoint[] BuildEndpoints( int port, IReadOnlyList<string> addresses ) =>
+		new[] { IPAddress.Loopback }
+			.Concat( addresses.Select( address => IPAddress.TryParse( address, out var ip ) ? ip : null ).OfType<IPAddress>() )
+			.Distinct()
+			.Select( ip => new IPEndPoint( ip, port ) )
+			.ToArray();
 
 	/// <summary>Starts the listener on loopback and the LAN for a mode that reaches devices another way, such as Funnel or the relay: when the LAN
 	/// addresses cannot be listened on, it listens on loopback only and records no error, since the mode itself still works.</summary>

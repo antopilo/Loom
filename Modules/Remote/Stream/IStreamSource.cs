@@ -13,6 +13,11 @@ public interface IStreamSource
 	/// <summary>Raised when an agent acts in the streamed window, such as a click of its tools, so the panel marks it (<c>cap.agent</c>).</summary>
 	event Action<AgentWindowUse>? AgentUsed;
 
+	/// <summary>Raised with the host's message when it refuses the clicks, wheel turns or keys <see cref="Input"/> sends for a reason the user can fix, such
+	/// as a Mac host without the Accessibility permission (<c>cap.input</c> answering <c>err failed</c>), and with null once one goes through again; raised
+	/// only when that changes, on any thread.</summary>
+	event Action<string?>? InputRefusalChanged;
+
 	/// <summary>Gets whether this source may send input: the host granted the <c>control</c> scope.</summary>
 	bool CanControl
 	{

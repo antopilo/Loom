@@ -185,7 +185,7 @@ public sealed partial class SidebarRows( PanelContext context )
 			AccessibilityName = isCollapsed ? $"Expand {name}" : $"Collapse {name}",
 			// See-through rather than removed while hidden, so it keeps its place and the keyboard still reaches it.
 			Opacity = isShown ? 1 : 0,
-			TransitionMs = RevealMs,
+			TransitionMs = VisualEffects.IsNative ? 0 : RevealMs,
 			TransitionProperties = [TransitionProperty.Opacity],
 			HoverStyle = new Style { Opacity = 1 },
 			FocusStyle = new Style { Opacity = 1 },

@@ -134,7 +134,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 
 		var modes = ListModes();
 		var mode = FindSelectedMode( modes );
-		var name = root is null ? "Files" : Path.GetFileName( root.TrimEnd( Path.DirectorySeparatorChar ) ) is { Length: > 0 } leaf ? leaf : root;
+		var name = root is null ? "Files" : HostPath.GetFileName( HostPath.TrimEndingDirectorySeparator( root ) ) is { Length: > 0 } leaf ? leaf : root;
 		var header = new Row
 		{
 			Key = "header",
@@ -229,9 +229,9 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 		var kept = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var path in _states.Keys.Where( keep ) )
 		{
-			var folder = Path.GetDirectoryName( path );
+			var folder = HostPath.GetDirectoryName( path );
 			while ( folder is not null && kept.Add( folder ) )
-				folder = Path.GetDirectoryName( folder );
+				folder = HostPath.GetDirectoryName( folder );
 		}
 		return kept;
 	}
@@ -427,11 +427,11 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 			.. items
 				.Where( item => item.IsDirectory && item.Name != ".git" )
 				.OrderBy( item => item.Name, StringComparer.OrdinalIgnoreCase )
-				.Select( item => new Entry( Path.Combine( folder, item.Name ), item.Name, IsFolder: true ) ),
+				.Select( item => new Entry( HostPath.Combine( folder, item.Name ), item.Name, IsFolder: true ) ),
 			.. items
 				.Where( item => !item.IsDirectory )
 				.OrderBy( item => item.Name, StringComparer.OrdinalIgnoreCase )
-				.Select( item => new Entry( Path.Combine( folder, item.Name ), item.Name, IsFolder: false ) ),
+				.Select( item => new Entry( HostPath.Combine( folder, item.Name ), item.Name, IsFolder: false ) ),
 		];
 		return entries.Length > MaxEntries ? [.. entries.Take( MaxEntries )] : entries;
 	}
@@ -493,7 +493,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 				try
 				{
 					foreach ( var (path, state) in await source.Compute( root, _context.Lifetime ) )
-						states.TryAdd( Path.GetFullPath( path ), state );
+						states.TryAdd( HostPath.GetFullPath( path ), state );
 				}
 				catch ( Exception error ) when ( error is not OperationCanceledException )
 				{
@@ -506,7 +506,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 			{
 				if ( state == FileState.Ignored )
 					continue;
-				for ( var folder = Path.GetDirectoryName( path ); folder is not null && folder.Length >= root.Length; folder = Path.GetDirectoryName( folder ) )
+				for ( var folder = HostPath.GetDirectoryName( path ); folder is not null && folder.Length >= root.Length; folder = HostPath.GetDirectoryName( folder ) )
 				{
 					// A conflict or removal outranks a new file, which outranks a change, so a folder shows its most urgent state.
 					if ( !folders.TryGetValue( folder, out var held ) || Rank( state ) > Rank( held ) )
@@ -541,7 +541,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 	/// <remarks>Runs on a watcher thread.</remarks>
 	private void MarkChanged( string path, WorkspaceChange kind )
 	{
-		if ( path.Contains( $"{Path.DirectorySeparatorChar}.git", StringComparison.OrdinalIgnoreCase ) && !path.EndsWith( "index", StringComparison.OrdinalIgnoreCase ) )
+		if ( HostPath.ContainsPart( path, ".git" ) && !path.EndsWith( "index", StringComparison.OrdinalIgnoreCase ) )
 			return;
 
 		_statusDelay.Change( 500, Timeout.Infinite );
@@ -549,7 +549,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 			return;
 
 		// Lost changes mark every listing stale.
-		var folder = kind == WorkspaceChange.Lost ? null : Path.GetDirectoryName( path );
+		var folder = kind == WorkspaceChange.Lost ? null : HostPath.GetDirectoryName( path );
 		_context.Post( () =>
 		{
 			if ( folder is null )

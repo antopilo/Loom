@@ -127,7 +127,7 @@ public sealed partial class ChatContent
 	private Button BuildChangedFile( ChangedFile file )
 	{
 		var theme = Theme.Current;
-		var name = Path.GetFileName( file.Path );
+		var name = ComputeFileName( file.Path );
 		var folder = file.Path[..^name.Length];
 		void Open() => context.Run( () => OpenDiff( file.Path ) );
 		return new Button

@@ -138,7 +138,7 @@ public sealed class StreamService : IHostService, IDisposable
 			}
 
 			session.Start();
-			var answer = new JsonObject { ["cap"] = cap, ["codec"] = session.Options.Codec };
+			var answer = new JsonObject { ["cap"] = cap, ["codec"] = session.Codec };
 			if ( lease is not null )
 				answer["resolution"] = BuildResolution( lease );
 			return Task.FromResult<JsonObject?>( answer );
@@ -156,7 +156,8 @@ public sealed class StreamService : IHostService, IDisposable
 				capture.Session.Ack();
 		} );
 
-		// Synchronous on purpose: the peer runs a request handler up to its first await in arrival order, so presses and releases keep their order.
+		// Synchronous on purpose: the peer runs a request handler up to its first await in arrival order, so presses and releases keep their order. A click,
+		// wheel turn or key the host could not deliver for a reason the user can fix answers err failed with what to do (InputInjector.DescribeRefusal).
 		peer.On( "cap.input", frame =>
 		{
 			connection.RequireControl();
@@ -168,8 +169,8 @@ public sealed class StreamService : IHostService, IDisposable
 			var (width, height) = capture.Session.FrameSize;
 			if ( Inject is { } inject )
 				inject( capture.Window, input, width, height );
-			else
-				capture.Send( input, width, height );
+			else if ( capture.Send( input, width, height ) is { } refusal )
+				throw new RemoteException( RemoteErrors.Failed, refusal );
 
 			return Task.FromResult<JsonObject?>( null );
 		} );
@@ -323,10 +324,11 @@ public sealed class StreamService : IHostService, IDisposable
 		private InputInjector? _injector;
 
 		/// <summary>Sends an event to the window in the coordinates of a frame of the given size.</summary>
-		public void Send( StreamInput input, int width, int height )
+		/// <returns>Why the user's click, wheel turn or key did not reach the window, when they can do something about it; else null.</returns>
+		public string? Send( StreamInput input, int width, int height )
 		{
 			_injector ??= new( (nint)Window );
-			_ = _injector.Send( input, width, height );
+			return InputInjector.DescribeRefusal( input, _injector.Deliver( input, width, height ) );
 		}
 
 		/// <summary>Stops the capture and lets go of the screen, which goes back to its mode when no other stream holds it.</summary>

@@ -139,7 +139,7 @@ public sealed partial class ProjectStore
 		EnsureLoaded();
 		ArgumentException.ThrowIfNullOrWhiteSpace( name );
 		ArgumentException.ThrowIfNullOrWhiteSpace( directory );
-		return Create( new ProjectInfo( Guid.NewGuid(), profile, name.Trim(), Path.GetFullPath( directory ) ) );
+		return Create( new ProjectInfo( Guid.NewGuid(), profile, name.Trim(), HostPath.GetFullPath( directory ) ) );
 	}
 
 	/// <summary>Adds a project unless one with its identifier exists, such as a mirror's own creation coming back from the host, and reports the operation.</summary>
@@ -165,7 +165,7 @@ public sealed partial class ProjectStore
 		var updated = project with
 		{
 			Name = name.Trim(),
-			Directory = Path.GetFullPath( directory ),
+			Directory = HostPath.GetFullPath( directory ),
 		};
 		// The host's echo of a mirror's own change finds it applied already.
 		if ( updated == project )

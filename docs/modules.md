@@ -638,7 +638,9 @@ The Shell module's own tools (`shell_state`, `shell_capture_panel`, `shell_open_
 `shell_list_commands`, `shell_run_command`) are in `Shell/ShellTools.cs`.
 `shell_capture_panel` saves only the named visible panel without opening another panel. It uses the
 Remote module's native capture contribution when available, so native child surfaces such as a
-Browser page appear too; Goo's scene capture is the fallback. Agents use it instead of the Remote
+Browser page appear too; Goo's scene capture is the fallback. On macOS the Remote module captures Loom's own window from the
+window server (`CGWindowListCreateImage`) at its backing scale, which needs no Screen Recording permission; the window must be on
+screen. Agents use it instead of the Remote
 module's window tools to inspect Loom itself. The module was called `workspace` before; Lokn moves
 saved `workspace.*` settings to `shell.*` at startup. Workspaces (saved layouts) is a separate
 feature module and is always on.

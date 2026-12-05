@@ -153,7 +153,7 @@ public sealed partial class SidebarRows
 			row.Transform = new PanelTransform { TranslateY = ClampOffset( drag, drag.PointerY - drag.StartY ), Scale = drag.Onto is null ? LiftScale : 0.92 };
 			row.ZIndex = 1;
 			row.BackgroundColor = Theme.Current.Hover;
-			row.BoxShadow = new BoxShadow { OffsetY = 4, Blur = 12, Color = Color.Black.WithAlpha( 0.35 ) };
+			row.BoxShadows = VisualEffects.Lift( new BoxShadow { OffsetY = 4, Blur = 12, Color = Color.Black.WithAlpha( 0.35 ) } );
 			// Over a row it would join, the dragged row melts into that row's merged preview instead of covering it.
 			row.Opacity = drag.Onto is null ? 1 : 0;
 			row.TransitionMs = MakeRoomMs;

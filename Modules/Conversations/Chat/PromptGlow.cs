@@ -13,9 +13,37 @@ internal sealed record PromptGlowInput( bool IsWorking, double Radius );
 /// <remarks>
 /// One shader effect over the frame itself, drawn along its border and fading inward, so nothing around the frame clips it.
 /// It plays only while the agent works and the chat is seen, with motion allowed; at rest nothing is mounted, so it costs no layer and no frame.
+/// Where Loom draws like a native app (<see cref="VisualEffects.IsNative"/>), <see cref="Build"/> gives the frame a still accent border instead.
 /// </remarks>
 internal sealed class PromptGlow : GuardedCell<PromptGlowInput>
 {
+	/// <summary>Builds the prompt's working accent over its frame: the running light, or a still accent border where Loom draws like a native app.</summary>
+	/// <param name="key">The accent's stable sibling key.</param>
+	/// <param name="isWorking">Whether the agent works; nothing shows otherwise.</param>
+	/// <param name="radius">The frame's corner radius in layout units.</param>
+	internal static Blob Build( string key, bool isWorking, double radius )
+	{
+		if ( !VisualEffects.IsNative )
+			return Cell.Mount<PromptGlowInput, PromptGlow>( key, new( isWorking, radius ) );
+
+		var theme = Theme.Current;
+		return new Container
+		{
+			Key = key,
+			Position = PositionType.Absolute,
+			Left = 0,
+			Top = 0,
+			Right = 0,
+			Bottom = 0,
+			HitTestSelf = false,
+			BorderRadius = radius,
+			// The border lies over the frame's own, so the frame's edge turns to the accent while the agent works.
+			BorderWidth = isWorking ? theme.BorderWidth : 0,
+			BorderColor = theme.Accent,
+			Accessibility = new Accessibility { Hidden = true },
+		};
+	}
+
 	/// <summary>Defines how far the light fades inward from the frame's border, in layout units.</summary>
 	private const double Reach = 5;
 

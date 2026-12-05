@@ -1,11 +1,13 @@
 using System.Numerics;
 using Goo;
+using Lokn.Core;
 
 namespace Lokn.Modules.Workspaces;
 
-/// <summary>Ends a sidebar title too long for its row with a soft fade to transparent instead of an ellipsis, as Arc does.</summary>
+/// <summary>Ends a sidebar title too long for its row with a soft fade to transparent instead of an ellipsis, as Arc does; where Loom draws like a
+/// native app (<see cref="VisualEffects.IsNative"/>) it ends in an ellipsis, as Finder's and Mail's sidebars do.</summary>
 /// <remarks>The fade is a Goo shader effect compiled from <c>Shaders/fade.slang</c> by <c>scripts/shaders.ps1</c>; it scales the text's own pixels, so it
-/// shows the same over any row color and over a translucent window.</remarks>
+/// shows the same over any row color and over a translucent window. Each faded title is a layer of its own, which the ellipsis avoids.</remarks>
 public static class SidebarFade
 {
 	/// <summary>Defines the fade's length as a multiple of the text's height.</summary>
@@ -23,15 +25,21 @@ public static class SidebarFade
 		return effect;
 	} );
 
-	/// <summary>Makes a one-line title fill its row's room and fade out at the end of it, rather than end in an ellipsis.</summary>
+	/// <summary>Makes a one-line title fill its row's room and fade out at the end of it, or end in an ellipsis where Loom draws like a native app.</summary>
 	/// <param name="text">The title, which must not wrap.</param>
 	/// <returns>The same title.</returns>
 	public static Text Apply( Text text )
 	{
-		text.TextTrimming = TextTrimming.None;
 		text.Overflow = Overflow.Hidden;
-		// The fade sits at the end of the room, so a title that fits keeps all its letters.
+		// The end sits at the end of the room, so a title that fits keeps all its letters.
 		text.FlexGrow = 1;
+		if ( VisualEffects.IsNative )
+		{
+			text.TextTrimming = TextTrimming.Ellipsis;
+			return text;
+		}
+
+		text.TextTrimming = TextTrimming.None;
 		text.ShaderEffect = _effect.Value;
 		return text;
 	}

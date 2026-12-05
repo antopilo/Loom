@@ -62,7 +62,7 @@ public sealed record GitState(
 		if ( paths.ExitCode != 0 )
 			return BuildEmpty( directory, paths.Diagnostic.Contains( "not a git repository", StringComparison.OrdinalIgnoreCase ) ? null : GitProcess.BuildError( paths ).Message );
 
-		var root = Path.GetFullPath( paths.Output.Trim() );
+		var root = HostPath.GetFullPath( paths.Output.Trim() );
 		var status = await GitProcess.RunAsync( workspace, root, cancellationToken, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal" ).ConfigureAwait( false );
 		var state = ParseStatus( directory, root, status );
 		if ( state.Staged + state.Unstaged + state.Conflicted == 0 )

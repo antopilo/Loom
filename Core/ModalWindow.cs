@@ -109,7 +109,7 @@ public sealed class ModalWindow : GuardedCell<ModalWindowInput>
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius + ExtraRadius,
 			Overflow = Overflow.Hidden,
-			BoxShadow = new BoxShadow { OffsetY = 12, Blur = 40, Color = Color.Black.WithAlpha( 0.45 ) },
+			BoxShadows = VisualEffects.Lift( new BoxShadow { OffsetY = 12, Blur = 40, Color = Color.Black.WithAlpha( 0.45 ) } ),
 			Children = children,
 		};
 		PopupMotion.Apply( window, _appear?.Value ?? 1, PopupMotion.DialogRise );

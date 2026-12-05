@@ -38,14 +38,19 @@ public sealed partial class ChatContent
 		if ( CdPattern().Match( command ) is { Success: true } cd )
 		{
 			var path = cd.Groups["path"].Value.Trim( '"', '\'' );
-			// Git Bash writes a drive as /f/...; Windows reads it as F:/...
-			if ( OperatingSystem.IsWindows() && DrivePattern().Match( path ) is { Success: true } drive )
+			// Git Bash writes a drive as /f/...; a Windows host reads it as F:/... A Mac or Linux host's /f/... is a folder of its own.
+			if ( context.Host.Platform == HostPlatform.Windows && DrivePattern().Match( path ) is { Success: true } drive )
 				path = $"{char.ToUpperInvariant( drive.Groups["d"].Value[0] )}:{drive.Groups["rest"].Value}";
-			if ( Path.IsPathFullyQualified( path ) )
+			if ( IsHostFullPath( path ) )
 				return path;
 		}
-		return ReadText( arguments, "cwd" ) is { Length: > 0 } cwd && Path.IsPathFullyQualified( cwd ) ? cwd : store.GetDirectory( conversationId );
+		return ReadText( arguments, "cwd" ) is { Length: > 0 } cwd && IsHostFullPath( cwd ) ? cwd : store.GetDirectory( conversationId );
 	}
+
+	/// <summary>Determines whether a path is a full path on the chat's host: a drive or UNC path on Windows, where Git Bash's <c>/tmp</c> is not one,
+	/// else a path from <c>/</c>.</summary>
+	private bool IsHostFullPath( string path ) =>
+		context.Host.Platform == HostPlatform.Windows ? HostPath.IsWindowsPath( path ) && path.Length > 2 : HostPath.IsUnixPath( path );
 
 	/// <summary>Builds one commit's card; a click opens the commit in the Git panel of its folder.</summary>
 	private Button BuildCommitCard( string key, CommitReport commit, string folder )

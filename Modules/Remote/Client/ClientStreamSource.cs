@@ -18,6 +18,9 @@ public sealed class ClientStreamSource : IStreamSource
 	/// <summary>Raised when an agent acts in the window the current connection's stream shows.</summary>
 	public event Action<AgentWindowUse>? AgentUsed;
 
+	/// <summary>Raised when the current connection's host starts or stops refusing input.</summary>
+	public event Action<string?>? InputRefusalChanged;
+
 	/// <summary>Gets whether the connected host grants control; false while disconnected.</summary>
 	public bool CanControl => _current?.CanControl ?? false;
 
@@ -34,6 +37,7 @@ public sealed class ClientStreamSource : IStreamSource
 			previous.FrameReceived -= RaiseFrame;
 			previous.Ended -= RaiseEnded;
 			previous.AgentUsed -= RaiseAgentUsed;
+			previous.InputRefusalChanged -= RaiseInputRefusal;
 			previous.Stop();
 		}
 		_current = stream;
@@ -42,6 +46,7 @@ public sealed class ClientStreamSource : IStreamSource
 			stream.FrameReceived += RaiseFrame;
 			stream.Ended += RaiseEnded;
 			stream.AgentUsed += RaiseAgentUsed;
+			stream.InputRefusalChanged += RaiseInputRefusal;
 		}
 		else if ( previous is not null )
 			Ended?.Invoke( "The connection to the host closed." );
@@ -82,4 +87,7 @@ public sealed class ClientStreamSource : IStreamSource
 
 	/// <summary>Passes an agent's action on.</summary>
 	private void RaiseAgentUsed( AgentWindowUse use ) => AgentUsed?.Invoke( use );
+
+	/// <summary>Passes a change of the host's input refusal on.</summary>
+	private void RaiseInputRefusal( string? message ) => InputRefusalChanged?.Invoke( message );
 }

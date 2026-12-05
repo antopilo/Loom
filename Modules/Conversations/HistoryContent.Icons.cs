@@ -26,7 +26,8 @@ internal sealed partial class HistoryContent
 	};
 
 	/// <summary>Pulses a small dot beside a chat whose agent is working; the fade animates on its own while the dot is attended
-	/// (<see cref="LiveMotion.IsAttended"/>), rests bright otherwise, and stops when unmounted.</summary>
+	/// (<see cref="LiveMotion.IsAttended"/>), rests bright otherwise, and stops when unmounted. Where Loom draws like a native app
+	/// (<see cref="VisualEffects.IsNative"/>) the dot rests bright, as a native sidebar's badge does.</summary>
 	internal sealed class ActivityOrb : GuardedCell<Color>
 	{
 		/// <summary>Defines the dot's diameter in logical pixels.</summary>
@@ -53,7 +54,7 @@ internal sealed partial class HistoryContent
 		/// <summary>Builds the dot at its next brightness, fading there over one period.</summary>
 		protected override Blob BuildView( Color color )
 		{
-			var isLive = _motion.Update( Host, LiveMotion.IsAttended( Host ) );
+			var isLive = _motion.Update( Host, !VisualEffects.IsNative && LiveMotion.IsAttended( Host ) );
 			return new Container
 			{
 				Width = Size,

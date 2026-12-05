@@ -28,6 +28,9 @@ public sealed class RemoteStreamSource : IStreamSource
 	/// <summary>Stores the handle of the window the running stream shows, or of the last one.</summary>
 	private long _window;
 
+	/// <summary>Follows whether the host refuses the clicks, wheel turns and keys <see cref="Input"/> sends.</summary>
+	private readonly StreamInputRefusal _refusal = new();
+
 	/// <summary>Creates the source and registers its push handlers on a peer that has not started.</summary>
 	/// <param name="peer">The connection to the host.</param>
 	/// <param name="canControl">Whether the host granted this device the <c>control</c> scope.</param>
@@ -49,6 +52,13 @@ public sealed class RemoteStreamSource : IStreamSource
 
 	/// <inheritdoc/>
 	public event Action<AgentWindowUse>? AgentUsed;
+
+	/// <inheritdoc/>
+	public event Action<string?>? InputRefusalChanged
+	{
+		add => _refusal.Changed += value;
+		remove => _refusal.Changed -= value;
+	}
 
 	/// <inheritdoc/>
 	public bool CanControl
@@ -78,6 +88,7 @@ public sealed class RemoteStreamSource : IStreamSource
 	public async Task<string?> StartAsync( long window, CaptureOptions options, CancellationToken cancellation )
 	{
 		Stop();
+		_refusal.Reset();
 		lock ( _lock )
 		{
 			_isStarting = true;
@@ -171,7 +182,7 @@ public sealed class RemoteStreamSource : IStreamSource
 		var request = JsonSerializer.SerializeToNode( input, StreamService.Wire )!.AsObject();
 		request["t"] = "cap.input";
 		request["cap"] = cap;
-		_ = SendQuietlyAsync( request );
+		_ = SendInputAsync( request, input );
 	}
 
 	/// <summary>Reads the running stream's id, or 0.</summary>
@@ -266,6 +277,25 @@ public sealed class RemoteStreamSource : IStreamSource
 		try
 		{
 			_ = await _peer.RequestAsync( request, CancellationToken.None ).ConfigureAwait( false );
+		}
+		catch ( Exception )
+		{
+			// The stream's end, if any, arrives as cap.end or the peer's Closed event.
+		}
+	}
+
+	/// <summary>Sends an input event and notes the host's answer: a click, wheel turn or key it refused for a reason the user can fix answers
+	/// <c>err failed</c> with what to do, shown until one goes through again; a host before that answers <c>{}</c> to all.</summary>
+	private async Task SendInputAsync( JsonObject request, StreamInput input )
+	{
+		try
+		{
+			_ = await _peer.RequestAsync( request, CancellationToken.None ).ConfigureAwait( false );
+			_refusal.Report( input, null );
+		}
+		catch ( RemoteException exception ) when ( exception.Code == RemoteErrors.Failed )
+		{
+			_refusal.Report( input, exception.Message );
 		}
 		catch ( Exception )
 		{

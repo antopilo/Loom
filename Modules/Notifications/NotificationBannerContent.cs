@@ -90,7 +90,7 @@ internal sealed class NotificationBannerContent : PanelContent
 			BorderColor = dialog is null ? theme.Border : theme.Attention,
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius * 2,
-			BoxShadow = new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithAlpha( 0.35 ) },
+			BoxShadows = VisualEffects.Lift( new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithAlpha( 0.35 ) } ),
 			Overflow = Overflow.Hidden,
 			FontFamily = ViewStyle.FontFamily,
 			FontSize = theme.FontSize,

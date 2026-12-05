@@ -84,7 +84,7 @@ internal static class RemoteUiChecks
 		// The stream's toolbar marks a view-only stream " · view only"; Remote access, still open beside it, mentions view only in its Hosts help.
 		CoreChecks.Check( screen.Find( node => node.Name == "Stream of " + WindowTitle ) is { Bounds: { Width: > 0, Height: > 0 } } && !screen.HasText( " · view only" ),
 			"The frame surface is named for the streamed window, and a local stream is not view only." );
-		screen.ClickButton( "Windows", () => screen.HasButton( "Stream " + WindowTitle ), "Windows stops the stream and lists the windows again.", retry: false );
+		screen.ClickButton( "All windows", () => screen.HasButton( "Stream " + WindowTitle ), "All windows stops the stream and lists the windows again.", retry: false );
 		CoreChecks.Check( app.LastError is null, $"The local role's panels report no failure ({app.LastError})." );
 		screen.Close();
 	}
@@ -255,7 +255,7 @@ internal static class RemoteUiChecks
 		screen.ClickButton( "Refresh", () => screen.HasButton( "Stream " + WindowTitle ), "With control, the Window stream panel lists the host's windows over the relay.", retry: false );
 		screen.ClickButton( "Stream " + WindowTitle, () => screen.HasText( " fps · " ), "A frame of the host's window arrives over the relay.", retry: false );
 		CoreChecks.Check( !screen.HasText( " · view only" ), "A controlling device's stream is not view only." );
-		screen.ClickButton( "Windows", () => screen.HasButton( "Stream " + WindowTitle ), "Windows ends the stream over the relay.", retry: false );
+		screen.ClickButton( "All windows", () => screen.HasButton( "Stream " + WindowTitle ), "All windows ends the stream over the relay.", retry: false );
 		CoreChecks.Check( app.LastError is null, $"The paired host reports no failure ({app.LastError})." );
 
 		app.Panels.Activate( access );

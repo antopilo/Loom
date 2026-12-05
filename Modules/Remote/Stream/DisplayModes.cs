@@ -17,7 +17,7 @@ public readonly record struct DisplayMode( int Width, int Height, int Frequency 
 /// <remarks>Calls may come from any thread, one at a time (<see cref="ScreenResolutions"/> serializes them).</remarks>
 internal interface IDisplayModes
 {
-	/// <summary>Finds the display device of a screen stream source, such as <c>\\.\DISPLAY1</c>, or null when no such screen is connected.</summary>
+	/// <summary>Finds the display device of a screen stream source, such as <c>\\.\DISPLAY1</c> or a Mac's display id, or null when no such screen is connected.</summary>
 	/// <param name="screen">The screen's negative <c>hwnd</c> (<see cref="ScreenCatalog"/>).</param>
 	string? FindDevice( long screen );
 
@@ -29,12 +29,12 @@ internal interface IDisplayModes
 	/// <param name="device">The display device.</param>
 	IReadOnlyList<DisplayMode> ListModes( string device );
 
-	/// <summary>Switches a device to a mode for now, without saving it as the screen's setting; false when Windows refused it.</summary>
+	/// <summary>Switches a device to a mode for now, without saving it as the screen's setting; false when the system refused it.</summary>
 	/// <param name="device">The display device.</param>
 	/// <param name="mode">One of <see cref="ListModes"/>.</param>
 	bool Apply( string device, DisplayMode mode );
 
-	/// <summary>Puts a device back to the mode it had before <see cref="Apply"/>; false when Windows refused it.</summary>
+	/// <summary>Puts a device back to the mode it had before <see cref="Apply"/>; false when the system refused it.</summary>
 	/// <param name="device">The display device.</param>
 	/// <param name="original">The mode to return to.</param>
 	bool Restore( string device, DisplayMode original );

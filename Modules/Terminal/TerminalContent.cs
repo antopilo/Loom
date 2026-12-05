@@ -84,8 +84,9 @@ internal sealed partial class TerminalContent : PanelContent
 	internal bool IsFree => _hasExited || _isIdle;
 
 	/// <summary>Creates the panel for an explicit shell, a restored one, or the configured default, in the folder an agent asked for, else its restored
-	/// folder, else the working folder such as the open project's, else the user's home: This PC's user folder, or the paired host's own.</summary>
-	/// <remarks>A paired host gets nothing of This PC's own: no shell path detected here (<see cref="ShellProfile.ForHost"/>) and no folder of this disk.</remarks>
+	/// folder, else the working folder such as the open project's, else the host user's home folder (<see cref="LoknHost.Home"/>).</summary>
+	/// <remarks>A paired host gets nothing of This PC's own: no shell path detected here (<see cref="ShellProfile.ForHost"/>), no shell of another system
+	/// (<see cref="Open"/>) and no folder of this disk.</remarks>
 	internal TerminalContent( PanelContext context, TerminalModule module )
 	{
 		_context = context;
@@ -95,7 +96,7 @@ internal sealed partial class TerminalContent : PanelContent
 		_profile = launch?.Profile
 			?? context.Input as ShellProfile
 			?? restored.Profile
-			?? ShellProfile.Resolve( context.App.Settings.Get( TerminalModule.Shell ), context.Host.IsLocal );
+			?? ShellProfile.Resolve( context.App.Settings.Get( TerminalModule.Shell ), context.Host.IsLocal ? null : context.Host.Platform );
 		if ( !context.Host.IsLocal )
 			_profile = _profile.ForHost();
 		_directories = [.. new[] { launch?.Directory, restored.Directory, context.WorkingFolder }.OfType<string>()];
@@ -167,15 +168,19 @@ internal sealed partial class TerminalContent : PanelContent
 		} );
 	}
 
-	/// <summary>Gets the folder a shell starts in when none of its folders exists: This PC's user folder, or null on a paired host, which then starts it in
-	/// its own user's folder.</summary>
-	private string? Home => _context.Host.IsLocal ? Environment.GetFolderPath( Environment.SpecialFolder.UserProfile ) : null;
+	/// <summary>Gets the folder a shell starts in when none of its folders exists: the host user's home folder, This PC's or the one a paired host
+	/// reported; null on a paired host that did not say, which then starts it in its service's own current folder.</summary>
+	private string? Home => _context.Host.Home;
 
 	/// <summary>Opens the shell's pseudoterminal through the workspace, or explains why it could not start.</summary>
 	/// <remarks>This PC gets the shell setting's command line as written, since programs such as <c>cmd</c> read their own command line by rules that
-	/// splitting it into arguments would not keep; a remote host gets the program and its arguments.</remarks>
+	/// splitting it into arguments would not keep; a remote host gets the program and its arguments, split by its system's rules, and its default shell
+	/// in place of one of another system (<see cref="ShellProfile.FitTo"/>). The host's system is read here rather than when the panel opened, since a
+	/// panel made before the host's first <c>sync</c> took it for Windows; the panel keeps its own profile, so a restart on the right system finds it.</remarks>
 	private void Open( IWorkspaceHost workspace )
 	{
+		var platform = _context.Host.Platform;
+		var profile = workspace is LocalWorkspaceHost ? _profile : _profile.FitTo( platform );
 		try
 		{
 			var run = _run;
@@ -186,17 +191,17 @@ internal sealed partial class TerminalContent : PanelContent
 					UpdateExited( code );
 			} );
 			if ( workspace is LocalWorkspaceHost local )
-				_session = local.OpenPty( _profile.CommandLine, _directory, _terminal.Columns, _terminal.Rows, ShellVariables, output, exited );
+				_session = local.OpenPty( profile.CommandLine, _directory, _terminal.Columns, _terminal.Rows, ShellVariables, output, exited );
 			else
 			{
-				var (file, arguments) = _profile.Split();
+				var (file, arguments) = profile.Split( platform );
 				_session = workspace.OpenPty( file, arguments, _directory, _terminal.Columns, _terminal.Rows, ShellVariables, output, exited );
 			}
 		}
 		catch ( Exception error ) when ( error is Win32Exception or System.Runtime.InteropServices.COMException )
 		{
 			_hasExited = true;
-			_terminal.Feed( $"\x1b[0m\x1b[31mCould not start {_profile.CommandLine}: {error.Message}\x1b[0m\r\nChange the Terminal shell setting, then press Enter to try again.\r\n" );
+			_terminal.Feed( $"\x1b[0m\x1b[31mCould not start {profile.CommandLine}: {error.Message}\x1b[0m\r\nChange the Terminal shell setting, then press Enter to try again.\r\n" );
 			UpdateVersion();
 		}
 	}

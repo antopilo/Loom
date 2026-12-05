@@ -39,6 +39,7 @@ internal sealed record RollingTextInput( string Text, double FontSize, Color Col
 /// slides up and fades out while the new one slides in from below. A number that fell rolls the other way. The box's width
 /// eases between the two runs, so whatever follows the label glides. A change during a change continues from what shows.
 /// The first text shows at rest, and a settled label is one plain text again. A label of several lines cross-fades instead.
+/// Where Loom draws like a native app (<see cref="VisualEffects.IsNative"/>) every change shows at once.
 /// </remarks>
 internal sealed class RollingText : GuardedCell<RollingTextInput>
 {
@@ -78,7 +79,8 @@ internal sealed class RollingText : GuardedCell<RollingTextInput>
 			_progress.Completed += _ => UpdateSettled();
 		}
 
-		if ( _text is null )
+		// Where Loom draws like a native app a change shows at once, as a native label's does, so a clock or a status costs no frames of motion.
+		if ( _text is null || VisualEffects.IsNative )
 		{
 			_text = input.Text;
 			return;

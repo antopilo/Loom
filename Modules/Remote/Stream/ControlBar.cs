@@ -12,7 +12,7 @@ namespace Lokn.Modules.Remote;
 /// callback runs on the bar's thread.
 /// </remarks>
 [SupportedOSPlatform( "windows" )]
-internal sealed unsafe partial class ControlBar : IDisposable
+internal sealed unsafe partial class ControlBar : IControlBar
 {
 	/// <summary>Defines the bar's size at 96 DPI.</summary>
 	private const int BarWidth = 400, BarHeight = 40;
@@ -83,7 +83,7 @@ internal sealed unsafe partial class ControlBar : IDisposable
 	/// <summary>Shows the bar, or updates it, for an agent that uses a window.</summary>
 	/// <param name="title">The window's title.</param>
 	/// <param name="window">The window, whose screen the bar shows on.</param>
-	internal void Show( string title, long window )
+	public void Show( string title, long window )
 	{
 		lock ( _lock )
 		{
@@ -95,14 +95,14 @@ internal sealed unsafe partial class ControlBar : IDisposable
 	}
 
 	/// <summary>Hides the bar and gives Esc back to the apps.</summary>
-	internal void Hide()
+	public void Hide()
 	{
 		if ( _window != 0 )
 			PostMessageW( _window, HideMessage, 0, 0 );
 	}
 
 	/// <summary>Starts a ripple at the pointer, for a click the agent made.</summary>
-	internal void Pulse()
+	public void Pulse()
 	{
 		if ( _window != 0 )
 			PostMessageW( _window, PulseMessage, 0, 0 );

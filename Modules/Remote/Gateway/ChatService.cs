@@ -181,6 +181,7 @@ public sealed partial class ChatService : IHostService, IDisposable
 			["projects"] = WireJson.BuildNode( projects ),
 			["conversations"] = WireJson.BuildNode( conversations ),
 			["hostName"] = Environment.MachineName,
+			["os"] = HostPlatforms.ToWire( HostPlatforms.Current ),
 			["home"] = ConversationStore.DefaultDirectory,
 			["role"] = RemoteModule.HostRole,
 			["version"] = RemoteProtocol.AppVersion,

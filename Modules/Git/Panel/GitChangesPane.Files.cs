@@ -264,7 +264,7 @@ internal sealed partial class GitChangesPane
 		if ( _context.App.Window is not { } window || _loadedRoot is not { } repository )
 			return;
 
-		var name = (files.Count == 1 ? SplitPath( files[0].Path ).Name : Path.GetFileName( repository )) + ".patch";
+		var name = (files.Count == 1 ? SplitPath( files[0].Path ).Name : HostPath.GetFileName( repository )) + ".patch";
 		// The patch is saved on this PC; a paired host's folder is no place to start the dialog in.
 		var initial = _context.Host.IsLocal ? Path.Combine( repository, name ) : name;
 		var result = await window.ShowFileDialogAsync( FileDialogKind.SaveFile, new FileDialogOptions { Title = "Save as Patch", InitialPath = initial } );
@@ -287,7 +287,7 @@ internal sealed partial class GitChangesPane
 		if ( _loadedRoot is not { } root || files.Count == 0 )
 			return;
 
-		var paths = files.Select( file => full ? Path.GetFullPath( Path.Combine( root, file.Path ) ) : file.Path );
+		var paths = files.Select( file => full ? HostPath.GetFullPath( HostPath.Combine( root, file.Path ) ) : file.Path );
 		_context.App.Window?.Clipboard.WriteText( string.Join( Environment.NewLine, paths ) );
 	}
 

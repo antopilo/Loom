@@ -49,7 +49,7 @@ internal sealed class StreamReveal : GuardedCell<StreamRevealInput>
 	/// <summary>Holds the frame timer while the reveal moves or fades, or null at rest.</summary>
 	private WindowTimer? _timer;
 
-	/// <summary>Takes up new text: snaps when motion is reduced, otherwise starts revealing what is not shown yet.</summary>
+	/// <summary>Takes up new text: snaps when motion is off, otherwise starts revealing what is not shown yet.</summary>
 	protected override void InputChanged( StreamRevealInput input )
 	{
 		var progress = input.Progress;
@@ -157,8 +157,9 @@ internal sealed class StreamReveal : GuardedCell<StreamRevealInput>
 		return revealed;
 	}
 
-	/// <summary>Reports whether motion is off: the system asks for reduced motion or Goo's time scale stops animations.</summary>
-	private bool IsReducedMotion() => Motion.TimeScale <= 0 || Host.Preferences.ReducedMotion == true;
+	/// <summary>Reports whether motion is off: the system asks for reduced motion, Goo's time scale stops animations, or Loom draws like a native app
+	/// (<see cref="VisualEffects.IsNative"/>), where text shows as it arrives rather than rebuilding the block on every frame.</summary>
+	private bool IsReducedMotion() => VisualEffects.IsNative || Motion.TimeScale <= 0 || Host.Preferences.ReducedMotion == true;
 
 	/// <summary>Records one reveal step: the characters it showed and when.</summary>
 	/// <param name="Start">The first revealed character's offset.</param>

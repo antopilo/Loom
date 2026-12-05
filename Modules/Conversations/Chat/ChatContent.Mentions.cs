@@ -153,18 +153,29 @@ public sealed partial class ChatContent
 		return true;
 	}
 
-	/// <summary>Reads the chat folder's files in the background, skipping build output and dependencies, and rebuilds once they are in.</summary>
+	/// <summary>Reads the chat folder's files in the background through the workspace of the host the chat is on, skipping build output and
+	/// dependencies, and rebuilds once they are in.</summary>
 	private void UpdateMentionFiles()
 	{
 		var root = store.GetDirectory( conversationId );
-		if ( string.IsNullOrEmpty( root ) || !Directory.Exists( root ) )
+		if ( string.IsNullOrEmpty( root ) )
 		{
 			(_mentionRoot, _mentionFiles) = (root, []);
 			return;
 		}
-		_ = Task.Run( () =>
+		var workspace = context.Workspace;
+		var lifetime = context.Lifetime;
+		_ = Task.Run( async () =>
 		{
-			var files = ReadMentionFiles( root );
+			string[] files;
+			try
+			{
+				files = await ReadMentionFilesAsync( workspace, root, lifetime ).ConfigureAwait( false );
+			}
+			catch ( OperationCanceledException )
+			{
+				return;
+			}
 			context.Post( () =>
 			{
 				(_mentionRoot, _mentionFiles) = (root, files);
@@ -174,31 +185,40 @@ public sealed partial class ChatContent
 		} );
 	}
 
-	/// <summary>Lists a folder's files as relative paths with forward slashes, up to <see cref="MaxMentionFiles"/>; unreadable folders are skipped.</summary>
-	private static string[] ReadMentionFiles( string root )
+	/// <summary>Lists a folder's files as relative paths with forward slashes, up to <see cref="MaxMentionFiles"/>; unreadable folders, a missing
+	/// one or a host that does not answer give none.</summary>
+	/// <param name="workspace">The workspace of the host the folder is on.</param>
+	/// <param name="root">The host's full path of the folder.</param>
+	/// <param name="cancellation">Stops the listing.</param>
+	private static async Task<string[]> ReadMentionFilesAsync( IWorkspaceHost workspace, string root, CancellationToken cancellation )
 	{
 		var files = new List<string>();
-		var folders = new Stack<string>();
-		folders.Push( root );
+		var folders = new Stack<(string Path, string Relative)>();
+		folders.Push( (root, "") );
 		while ( folders.Count > 0 && files.Count < MaxMentionFiles )
 		{
-			var folder = folders.Pop();
+			var (folder, relative) = folders.Pop();
+			IReadOnlyList<WorkspaceEntry> entries;
 			try
 			{
-				foreach ( var file in Directory.EnumerateFiles( folder ) )
-				{
-					files.Add( Path.GetRelativePath( root, file ).Replace( '\\', '/' ) );
-					if ( files.Count >= MaxMentionFiles )
-						break;
-				}
-				foreach ( var child in Directory.EnumerateDirectories( folder ) )
-				{
-					if ( !_skippedFolders.Contains( Path.GetFileName( child ) ) )
-						folders.Push( child );
-				}
+				entries = await workspace.ListAsync( folder, cancellation ).ConfigureAwait( false );
 			}
-			catch ( Exception error ) when ( error is IOException or UnauthorizedAccessException )
+			catch ( Exception error ) when ( error is IOException or UnauthorizedAccessException or InvalidOperationException )
 			{
+				continue;
+			}
+			foreach ( var entry in entries )
+			{
+				if ( entry.IsDirectory )
+					continue;
+				files.Add( relative + entry.Name );
+				if ( files.Count >= MaxMentionFiles )
+					break;
+			}
+			foreach ( var entry in entries )
+			{
+				if ( entry.IsDirectory && !_skippedFolders.Contains( entry.Name ) )
+					folders.Push( (HostPath.Combine( folder, entry.Name ), relative + entry.Name + "/") );
 			}
 		}
 		return [.. files];

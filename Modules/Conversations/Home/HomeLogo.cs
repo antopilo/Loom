@@ -12,6 +12,7 @@ namespace Lokn.Modules.Conversations;
 /// on a vertex of a mesh displaced by travelling waves: crests pick denser characters and brighter colors, and a few
 /// characters scramble each tick. A brighter crest travels along the wave. Only this cell rebuilds on each frame. The mark holds still with reduced
 /// motion requested, and while it is not seen or its window does not have the keyboard (<see cref="LiveMotion.IsAttended"/>), so a hidden or background Home draws no frames.
+/// Where Loom draws like a native app (<see cref="VisualEffects.IsNative"/>) it always holds still, so an idle Home draws no frames either.
 /// </remarks>
 internal sealed class HomeLogo : GuardedCell
 {
@@ -109,7 +110,7 @@ internal sealed class HomeLogo : GuardedCell
 	protected override Blob BuildView()
 	{
 		var theme = Theme.Current;
-		_motion.Update( Host, LiveMotion.IsAttended( Host ) && Host.Preferences.ReducedMotion != true );
+		_motion.Update( Host, !VisualEffects.IsNative && LiveMotion.IsAttended( Host ) && Host.Preferences.ReducedMotion != true );
 		var frame = _frame.Value;
 		var time = frame * FrameMs / 1000;
 		var hue = frame / HueFrames * 360;

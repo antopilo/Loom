@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Goo;
+using Lokn.Core;
 using Lokn.Modules.Remote;
 using StreamContent = Lokn.Modules.Remote.StreamContent;
 using WindowCapture = Lokn.Modules.Remote.WindowCapture;
@@ -246,6 +247,11 @@ internal static class StreamChecks
 		CoreChecks.Check( StreamContent.ComputeVirtualKey( Key.A ) == 0x41 && StreamContent.ComputeVirtualKey( Key.Z ) == 0x5A && StreamContent.ComputeVirtualKey( Key.Number7 ) == 0x37
 			&& StreamContent.ComputeVirtualKey( Key.F5 ) == 0x74 && StreamContent.ComputeVirtualKey( Key.Keypad3 ) == 0x63 && StreamContent.ComputeVirtualKey( Key.Left ) == 0x25
 			&& StreamContent.ComputeVirtualKey( Key.ControlRight ) == 0xA3 && StreamContent.ComputeVirtualKey( Key.Unknown ) == 0, "Keys map to Windows virtual keys." );
+		var command = StreamContent.ComputeVirtualKey( Key.SuperLeft );
+		CoreChecks.Check( StreamContent.ComputeHostKey( command, HostPlatform.MacOS, HostPlatform.Windows ) == 0xA2 && StreamContent.ComputeHostKey( 0x41, HostPlatform.MacOS, HostPlatform.Windows ) == 0x41
+			&& StreamContent.ComputeHostKey( 0xA2, HostPlatform.Windows, HostPlatform.MacOS ) == 0x5B && StreamContent.ComputeHostKey( 0x5B, HostPlatform.Windows, HostPlatform.MacOS ) == 0xA2
+			&& StreamContent.ComputeHostKey( 0x5B, HostPlatform.Windows, HostPlatform.Windows ) == 0x5B && StreamContent.ComputeHostKey( 0xA2, HostPlatform.MacOS, HostPlatform.MacOS ) == 0xA2,
+			"A Mac's Command reaches a Windows host as Ctrl and a Windows PC's Ctrl a Mac host as Command; one system keeps its keys." );
 		CoreChecks.Check( StreamContent.ComputeButton( PointerButton.Secondary ) == 2 && StreamContent.ComputeButton( PointerButton.None ) is null, "Panel buttons map to DOM button numbers." );
 	}
 

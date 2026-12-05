@@ -48,18 +48,27 @@ public sealed partial class StreamContent
 		{
 			MaxWidth = ComputeCap( _options.MaxWidth, _viewport?.Width ),
 			MaxHeight = ComputeCap( _options.MaxHeight, _viewport?.Height ),
-			Resolution = ScreenCatalog.IsScreen( window ) && _isDeviceResolution ? ReadDeviceScreen() : null,
+			Resolution = ScreenCatalog.IsScreen( window ) && _isDeviceResolution && CanUseDeviceResolution ? ReadDeviceScreen() : null,
 		};
 	}
+
+	/// <summary>Reports whether a screen may be asked for this device's resolution: this PC reads its screen's size on Windows and macOS, and a Windows or
+	/// macOS host switches its screen's mode.</summary>
+	private bool CanUseDeviceResolution => (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+		&& _context.Host.Platform is HostPlatform.Windows or HostPlatform.MacOS;
 
 	/// <summary>Reads the size in physical pixels of the screen this Loom's window is on, or null when it cannot be read.</summary>
 	private (int Width, int Height)? ReadDeviceScreen()
 	{
-		if ( !OperatingSystem.IsWindows() || _context.App.Window is not { } window )
+		if ( _context.App.Window is not { } window )
 			return null;
 
 		var handle = window.NativeHandle;
-		return handle.Kind == NativeWindowKind.Win32 && handle.Handle != 0 ? ScreenCatalog.ReadScreenSize( handle.Handle ) : null;
+		if ( handle.Handle == 0 )
+			return null;
+		if ( OperatingSystem.IsWindows() && handle.Kind == NativeWindowKind.Win32 )
+			return ScreenCatalog.ReadScreenSize( handle.Handle );
+		return OperatingSystem.IsMacOS() && handle.Kind == NativeWindowKind.Cocoa ? ScreenCatalog.ReadMacScreenSize( handle.Handle ) : null;
 	}
 
 	/// <summary>Remembers the surface's size in physical pixels as layout gives it, and sends it to the host once it settles.</summary>
@@ -127,10 +136,11 @@ public sealed partial class StreamContent
 		UpdateVersion();
 	}
 
-	/// <summary>Builds the switch that asks a streamed screen for this device's resolution, with its label; nothing for a window.</summary>
+	/// <summary>Builds the switch that asks a streamed screen for this device's resolution, with its label; nothing for a window, or where the switch
+	/// cannot work (<see cref="CanUseDeviceResolution"/>).</summary>
 	private IEnumerable<Blob> BuildResolutionSwitch( CaptureWindow window, Theme theme )
 	{
-		if ( !ScreenCatalog.IsScreen( window.Hwnd ) )
+		if ( !ScreenCatalog.IsScreen( window.Hwnd ) || !CanUseDeviceResolution )
 			yield break;
 
 		yield return theme.BuildSwitch( DeviceResolutionName, _isDeviceResolution, () => _context.Run( UpdateDeviceResolution ) );

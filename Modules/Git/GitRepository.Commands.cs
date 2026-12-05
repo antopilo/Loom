@@ -81,7 +81,7 @@ public static partial class GitRepository
 	/// <param name="ct">Cancels the write.</param>
 	public static async Task IgnoreAsync( IWorkspaceHost workspace, string root, string pattern, CancellationToken ct )
 	{
-		var path = Path.Combine( root, ".gitignore" );
+		var path = HostPath.Combine( root, ".gitignore" );
 		var bytes = await workspace.FileExistsAsync( path, ct ).ConfigureAwait( false ) ? await workspace.ReadAsync( path, ct ).ConfigureAwait( false ) : [];
 		using var reader = new StreamReader( new MemoryStream( bytes ), Encoding.UTF8, detectEncodingFromByteOrderMarks: true );
 		var text = await reader.ReadToEndAsync( ct ).ConfigureAwait( false );
@@ -387,9 +387,8 @@ public static partial class GitRepository
 	/// <summary>Deletes an untracked file, or an untracked folder such as a nested repository, inside the working tree.</summary>
 	private static async Task DeleteUntrackedAsync( IWorkspaceHost workspace, string root, string path, CancellationToken ct )
 	{
-		var top = Path.GetFullPath( root );
-		var full = Path.GetFullPath( Path.Combine( top, path ) );
-		if ( !full.StartsWith( Path.TrimEndingDirectorySeparator( top ) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase ) )
+		var full = HostPath.GetFullPath( HostPath.Combine( root, path ) );
+		if ( HostPath.IsSame( full, root ) || !HostPath.IsWithin( full, root ) )
 			throw new InvalidOperationException( $"'{path}' is outside the repository." );
 
 		try

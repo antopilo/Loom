@@ -41,7 +41,7 @@ public static class ScreenCatalog
 	/// <summary>Lists this Mac's displays, the main one first, with their size in physical pixels.</summary>
 	[System.Runtime.Versioning.SupportedOSPlatform( "macos" )]
 	private static CaptureWindow[] ListMac() =>
-		[.. MacDesktop.ListScreens().Select( ( screen, index ) => (Index: index, Size: MacDesktop.ReadPixelSize( screen.Display ) ?? MacDesktop.ToPixels( screen.Bounds )) )
+		[.. MacDesktop.ListScreens().Select( ( screen, index ) => (Index: index, Size: MacDisplayModes.ReadPixelSize( screen.Display ) ?? MacDesktop.ToPixels( screen.Bounds )) )
 			.Select( screen => new CaptureWindow( -(screen.Index + 1), screen.Index == 0 ? $"Screen {screen.Index + 1} (main)" : $"Screen {screen.Index + 1}", "",
 				screen.Size.Width, screen.Size.Height ) )];
 
@@ -158,4 +158,44 @@ public static class ScreenCatalog
 	/// <summary>Finds the screen a window is on.</summary>
 	[DllImport( "user32.dll" )]
 	private static extern nint MonitorFromWindow( nint window, uint flags );
+
+	/// <summary>Reads the size in physical pixels of the screen a Mac window is on, as it shows, or null when it cannot be read; on the main thread.</summary>
+	/// <param name="window">The window's <c>NSWindow</c>, such as the one a stream panel shows in.</param>
+	[System.Runtime.Versioning.SupportedOSPlatform( "macos" )]
+	internal static (int Width, int Height)? ReadMacScreenSize( nint window )
+	{
+		var screen = SendObject( window, RegisterSelector( "screen" ) );
+		var description = screen != 0 ? SendObject( screen, RegisterSelector( "deviceDescription" ) ) : 0;
+		if ( description == 0 )
+			return null;
+
+		var key = MacDesktop.CreateString( "NSScreenNumber" );
+		nint number;
+		try
+		{
+			number = SendObject( description, RegisterSelector( "objectForKey:" ), key );
+		}
+		finally
+		{
+			MacDesktop.Release( key );
+		}
+
+		return number != 0 && MacDisplayModes.ReadPixelSize( SendUInt( number, RegisterSelector( "unsignedIntValue" ) ) ) is { Width: > 0, Height: > 0 } size ? size : null;
+	}
+
+	/// <summary>Returns an Objective-C selector by name.</summary>
+	[DllImport( "/usr/lib/libobjc.A.dylib", EntryPoint = "sel_registerName" )]
+	private static extern nint RegisterSelector( string name );
+
+	/// <summary>Sends an Objective-C message without arguments that returns an object.</summary>
+	[DllImport( "/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend" )]
+	private static extern nint SendObject( nint receiver, nint selector );
+
+	/// <summary>Sends an Objective-C message with one object argument that returns an object.</summary>
+	[DllImport( "/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend" )]
+	private static extern nint SendObject( nint receiver, nint selector, nint argument );
+
+	/// <summary>Sends an Objective-C message without arguments that returns an <c>unsigned int</c>.</summary>
+	[DllImport( "/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend" )]
+	private static extern uint SendUInt( nint receiver, nint selector );
 }

@@ -122,7 +122,7 @@ public sealed class GitModule : ILoknModule
 	public GitWatch Watch( LoknHost host, string directory )
 	{
 		var context = _context ?? throw new InvalidOperationException( "The Git module is not running." );
-		var folder = Path.TrimEndingDirectorySeparator( Path.GetFullPath( directory ) );
+		var folder = HostPath.NormalizeFolder( directory );
 		if ( !_sources.TryGetValue( (host.Id, folder), out var source ) )
 			_sources.Add( (host.Id, folder), source = new GitSource( context, host, folder, released => _sources.Remove( (released.Host.Id, released.Directory) ) ) );
 
@@ -185,18 +185,10 @@ public sealed class GitModule : ILoknModule
 	{
 		var app = context.App;
 		if ( !app.Panels.IsShown( context.Id ) || context.WorkingFolder is not { Length: > 0 } project
-			|| app.Services.Get<IFileSideView>() is not { } side || !IsInside( directory, project ) && !IsInside( project, directory ) )
+			|| app.Services.Get<IFileSideView>() is not { } side || !HostPath.IsWithin( directory, project ) && !HostPath.IsWithin( project, directory ) )
 			return;
 
 		side.Show( app, ChangesMode );
-	}
-
-	/// <summary>Reports whether a folder is another one or inside it, whatever the separators or letter case.</summary>
-	private static bool IsInside( string folder, string parent )
-	{
-		var inner = Path.TrimEndingDirectorySeparator( Path.GetFullPath( folder ) );
-		var outer = Path.TrimEndingDirectorySeparator( Path.GetFullPath( parent ) );
-		return string.Equals( inner, outer, StringComparison.OrdinalIgnoreCase ) || inner.StartsWith( outer + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase );
 	}
 
 	/// <summary>Drops closed panels from a map.</summary>

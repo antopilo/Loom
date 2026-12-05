@@ -216,7 +216,7 @@ public sealed partial class ChatContent
 			return kind switch
 			{
 				"read" => $"read {Count( paths.Count > 0 ? paths.Count : count, "file", "files" )}",
-				"edit" or "write" when paths.Count == 1 => $"{(kind == "edit" ? "edited" : "wrote")} {Path.GetFileName( paths.First() )}",
+				"edit" or "write" when paths.Count == 1 => $"{(kind == "edit" ? "edited" : "wrote")} {ComputeFileName( paths.First() )}",
 				"edit" or "write" when paths.Count > 1 => $"{(kind == "edit" ? "edited" : "wrote")} {paths.Count} files",
 				"edit" => $"made {Count( count, "edit", "edits" )}",
 				"write" => $"wrote {Count( count, "file", "files" )}",

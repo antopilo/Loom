@@ -69,7 +69,7 @@ public sealed class EditorModule : ILoknModule
 			.Route( "open", request =>
 			{
 				if ( request.Query( "path" ) is { Length: > 0 } path )
-					Open( request.App, Path.GetFullPath( path ), request.SourcePanelId );
+					Open( request.App, HostPath.GetFullPath( path ), request.SourcePanelId );
 			} );
 	}
 

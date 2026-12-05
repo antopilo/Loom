@@ -114,11 +114,34 @@ the daemon's loop runs on its own thread; the daemon has no Dock icon), with the
 records `TRAY status <Goo status>`, `TRAY added` and `TRAY removed`. Its notifications use macOS's notification centre
 and need Loom.app's identity, so a bare daemon or a build run from its folder logs `TRAY notifications are unavailable`.
 Keys and pairing state are written with mode 0600. Window streams and the `window_*` tools list the window server's application
-windows on the current Space (`CGWindowListCopyWindowInfo`; without Screen Recording macOS hides their titles, so a window is named
-after its app) and the displays, capture them with Core Graphics and send JPEG (Image I/O; no H.264 encoder on macOS, so a viewer
-that asks for H.264 gets JPEG), and send input as Core Graphics events, raising the window through Accessibility. Capture needs
+windows on the current Space, then the minimized ones (`CGWindowListCopyWindowInfo`; without Screen Recording macOS hides their titles,
+so a window is named after its app; only Accessibility tells a minimized window from an app's hidden ones, so without it minimized
+windows are not listed) and the displays, capture them with Core Graphics and send H.264 when the viewer asks for it (VideoToolbox,
+see Codecs) or JPEG (Image I/O), and send input as Core Graphics events, raising the window through Accessibility. Capture needs
 Screen Recording and input needs Accessibility: without them Loom asks macOS to prompt once and refuses with a message naming the
-setting to allow. Screen resolution switches for a viewer, window icons in the picker and the control bar are Windows-only.
+setting to allow; the viewer's stream panel shows that message. Starting a stream of a minimized window restores it through
+Accessibility (`AXMinimized`, then `AXRaise`, without bringing the app to the front), as `ShowNoActivate` does on Windows; a window
+that has not shown on the current Space two seconds after the capture opens, such as one on another Space or of a hidden app, ends the
+stream with `cap.end` and a message saying to show it. In the picker a window's icon is its app's (`NSRunningApplication.icon`, drawn
+at 32×32). A screen switches to a viewer's resolution with Core Graphics (see Screen resolution). The control bar shows on macOS too
+(`MacControlBar`, see Host tools): borderless, transparent panels above every app and on every Space, at the status window level,
+which never activate Loom or take the focus and are left out of captures (`NSWindowSharingNone`); window lists and streams leave them
+out, since they keep application windows (layer 0) only.
+
+**Between Windows and macOS.** A Mac pairs with a Windows host and a Windows PC with a Mac host as two Windows PCs do, over the same
+protocol. The host says its system in `sync` (`os`), which the client keeps as `LoknHost.Platform` with the host's `home` as
+`LoknHost.Home`. Host paths stay in the host's form on the client: Core's `HostPath` handles the other system's full paths (`C:\…` on a
+Mac, `/Users/…` on Windows) by text, joining, naming and comparing them as the host would, while this PC's own paths still go through
+`Path`; every module that handles a host's folders, files, git output or tool paths goes through it. A paired host's terminal starts the
+host's shell (Windows `powershell.exe -NoLogo`, macOS `zsh -l`, Linux `bash -l`) when the shell setting is blank or names a program of
+the other system, splits the command line by the host's rules, and starts in the host's home when it has no folder. Editor files the
+client creates take the host's line ending. A window stream between the two is H.264 in either direction (Media Foundation on Windows,
+VideoToolbox on macOS, one wire format), the device-resolution switch shows whenever the viewer and the host are each Windows or macOS
+(a Mac viewer sends the pixel size of the screen its Loom window is on), and keys keep their meaning: a Mac viewer's Command is sent to a Windows host
+as Ctrl, and its Command chords go to the host rather than to Loom (Command+Shift chords stay Loom's); a Windows viewer's Ctrl is sent to a
+Mac host as Command and its Windows key as Control. A Mac host's daemon reads the login shell's PATH as it starts, so git and omp run by name
+for paired PCs, and Loom.app declares local network use (`NSLocalNetworkUsageDescription`): macOS asks once before Loom pairs or links
+over the LAN, and refuses LAN connections until it is allowed in System Settings › Privacy & Security › Local Network.
 
 `settings.json` is shared by the desktop and the daemon. `SettingsService` saves by merging:
 under the mutex `Local\Lokn.settings.<hash of the path>` it reads the file, applies only the
@@ -217,9 +240,11 @@ registered, so their panels and layouts survive, and the next start links them a
 
 The host (`HostGateway`) always listens on the pipe and, by `remote.network`: `lan` on
 127.0.0.1 and each up, non-loopback IPv4 address of physical Ethernet and Wi-Fi interfaces,
-bound one by one (never `0.0.0.0`); `tailscale` on 127.0.0.1 and the tailnet addresses, plus
-`tailscale serve` of the port for the web client; `funnel` on 127.0.0.1 with Tailscale Funnel;
-`relay` on 127.0.0.1 and through the relay link; `off` on the pipe only. The listener
+bound one by one (never `0.0.0.0`); `tailscale` on 127.0.0.1, the LAN addresses and the tailnet addresses, plus
+`tailscale serve` of the port for the web client, and on 127.0.0.1 and the LAN alone while Tailscale does not answer (not
+running, signed out) or its addresses cannot be bound, so Loom PCs on the same network still reach and discover the host
+while the error shows and the mode retries; `funnel` on 127.0.0.1 and the LAN with Tailscale Funnel;
+`relay` on 127.0.0.1 and the LAN and through the relay link; `off` on the pipe only. The listener
 (`WebSocketHost`) is a minimal HTTP/1.1 server on `TcpListener`s, so it needs no URL
 reservation or administrator rights, and it does not match the `Host` header, so `tailscale
 serve` and Funnel proxying to 127.0.0.1 reach it. When an address cannot be bound (port taken,
@@ -403,7 +428,7 @@ Client → host requests (`control` scope needed where marked ●):
 
 | Frame | Answer | Meaning |
 |---|---|---|
-| `sync {}` | `{ projects: [ProjectInfo], conversations: [ConversationInfo], hostName, home, role, version, working: [ch], agents: {ch: [ChatSubagent]}, waiting: [ch], theme: {token: "#rrggbb"}, boot, rev, addrs? }` | Full store snapshot (no messages) of every profile, the chats whose agent works and the subagents each chat's agent lists (`agents`, by chat, only chats that list some), the chats whose session waits for the user's answer (`waiting`), the host's theme colors (`theme`: `canvas`, `panel`, `raised`, `hover`, `text`, `muted`, `border`, `divider`, `accent`, `attention`, `success`, `error` and the terminal hues `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, from `Theme.Current` at the time of the sync), the host's home folder (`home`, where a chat outside projects works until a folder is chosen; a paired PC's mirror uses it, never its own), the host's build (`version`), `boot`, a random id of the host process, `rev`, and the addresses devices dial now (`addrs`, as in pairing links), which a paired PC saves with the reported `hostName` in its entry of `remote-hosts.json`, so it follows the host's address changes without pairing again and names the host while it is offline. Host then pushes `store`, `working`, `agents` and `waiting` to every connection. A client holds the `store`, `working` and `agents` pushes that arrive before it applied the snapshot, then applies those with a higher `rev`. |
+| `sync {}` | `{ projects: [ProjectInfo], conversations: [ConversationInfo], hostName, os, home, role, version, working: [ch], agents: {ch: [ChatSubagent]}, waiting: [ch], theme: {token: "#rrggbb"}, boot, rev, addrs? }` | Full store snapshot (no messages) of every profile, the chats whose agent works and the subagents each chat's agent lists (`agents`, by chat, only chats that list some), the chats whose session waits for the user's answer (`waiting`), the host's theme colors (`theme`: `canvas`, `panel`, `raised`, `hover`, `text`, `muted`, `border`, `divider`, `accent`, `attention`, `success`, `error` and the terminal hues `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, from `Theme.Current` at the time of the sync), the host's home folder (`home`, where a chat outside projects works until a folder is chosen; a paired PC's mirror uses it, never its own), the host's operating system (`os`: `windows`, `macos` or `linux`; a host that leaves it out runs Windows), which a paired PC keeps as `LoknHost.Platform` for its paths, terminal shells and stream keys, the host's build (`version`), `boot`, a random id of the host process, `rev`, and the addresses devices dial now (`addrs`, as in pairing links), which a paired PC saves with the reported `hostName` in its entry of `remote-hosts.json`, so it follows the host's address changes without pairing again and names the host while it is offline. Host then pushes `store`, `working`, `agents` and `waiting` to every connection. A client holds the `store`, `working` and `agents` pushes that arrive before it applied the snapshot, then applies those with a higher `rev`. |
 | `attach { ch, since, panel? }` | `{ seq, messages: [ConversationMessage]?, pages?, state: ChatSessionState, tools: {callId: frame}, intents: {callId: text} }` | Starts pushes for the chat and attaches a panel id to the host's session, so it keeps running: `panel` (the client's panel showing the chat, `N` format), or else one of the connection's own. The last attached panel is the caller of the agent's tool calls (Host tools). `messages` is omitted when `since` is above 0 and equals the current `seq`. A client sends `since: -1` on its first attach and after `boot` changed. A transcript over 4 MiB is cut into pages of whole messages, taken at the attach: `messages` is the first and `pages` their count. |
 | `attach.page { ch, page }` | `{ messages }` | Page `page` (1 to `pages` - 1) of the transcript the connection's last `attach` of the chat took; the client asks for them in order before it applies the answer, holding the chat's pushes meanwhile. Another `attach` or a `detach` drops the pages. |
 | `detach { ch }` | `{}` | Stops pushes; detaches the client's panel. A closed connection detaches from every chat. |
@@ -631,7 +656,7 @@ data folder.
 | `cap.list {}` | `{ windows: [{ hwnd, title, process, w, h }] }` |
 | `cap.preview { hwnd, icon? }` | `{ jpeg?, minimized, icon? }` (base64): one capture at most 400 pixels wide, none while `minimized`; with `icon: true`, the window's icon as 32×32 premultiplied RGBA |
 | `cap.start { hwnd, fps, quality, maxWidth?, maxHeight?, codecs?, resolution?: { w, h } }` | `{ cap, codec, resolution?: { w?, h?, message? } }`; host pushes `cap.frame { cap, w, h, codec, jpeg \| data }` (base64) at most `fps` per second, with at most 3 frames waiting for the client's `cap.ack { cap }`; each ack frees one |
-| ● `cap.input { cap, kind: "move"|"down"|"up"|"wheel"|"key", x, y, button?, delta?, vk?, down? }` | `{}` (x, y in frame pixels) |
+| ● `cap.input { cap, kind: "move"|"down"|"up"|"wheel"|"key", x, y, button?, delta?, vk?, down? }` | `{}`, or `err failed` with a message when a click, wheel turn or key could not be delivered for a reason the user can fix (x, y in frame pixels) |
 | `cap.stop { cap }` | `{}` |
 
 `cap` ids are per connection; a connection may run up to 4 streams, and closing it stops them all.
@@ -641,7 +666,15 @@ the host pushes `cap.end` when a capture fails (for example the window closed) a
 Windows wheel units (120 per notch, positive scrolls up), `vk` a Windows virtual-key code, `down`
 true on press for `key`. `cap.list`, `cap.preview`, `cap.start` and `cap.input` answer `err scope` to a view-only
 device. Input requests are handled in arrival order. Keys and clicks are sent only while the
-streamed window, or a window it owns, is in the foreground; otherwise they are dropped.
+streamed window, or a window it owns, is in the foreground; otherwise they are dropped. A `down`, `up`, `wheel` or `key` the host
+drops for a reason the user can fix answers `err failed` with a readable `message` instead of `{}`: on a macOS host that Loom may not
+control yet, "macOS does not let Loom click and type in other apps yet. Allow Loom in System Settings › Privacy & Security ›
+Accessibility, then try again." (the host also asks macOS to prompt once per process); when the window could not be brought to the
+front, on macOS or Windows, a message saying so that asks the user to click the window on the host. A `move` is never refused, and
+events dropped for other reasons (window gone, unknown button or key) still answer `{}`. An older host always answers `{}`; an older
+client ignores `cap.input` answers. The stream panel shows a refusal's message as one line under its toolbar, updated only when the
+message changes; input keeps going out, and the line leaves once a click, wheel turn or key goes through, or another stream starts. A
+stream of this PC's own window (`LocalStreamSource`) shows the same messages.
 
 Screens: since Remote 2.9.0 `cap.list` lists the host's screens before its windows, with a negative
 `hwnd` (-1 the main screen, then -2, -3 in the order Windows lists them), `process` empty and the
@@ -669,11 +702,16 @@ of the screen its Loom window is on, while the toolbar's **Use this device's res
 (the default; it shows for screens only, and flipping it restarts the stream). The host picks the screen's
 supported mode (current orientation and color depth) closest to the size: the largest that fits within
 it, else the smallest; of the same aspect ratio (within 2 %) first; at the current refresh rate when that
-size has it, else its highest. It applies the mode with `ChangeDisplaySettingsEx` and `CDS_FULLSCREEN`,
-a temporary change never written to the registry, before it opens the capture, and answers the screen's
+size has it, else its highest. On Windows it applies the mode with `ChangeDisplaySettingsEx` and `CDS_FULLSCREEN`,
+a temporary change never written to the registry, before it opens the capture. On a Mac host the modes are Core Graphics'
+(`CGDisplayCopyAllDisplayModes` with the Retina duplicates, those usable for the desktop, sizes in pixels as the screen shows them,
+refresh rates rounded to whole hertz); of the modes with the picked pixel size it takes the one at the screen's current scale, else the
+lowest scale, and applies it with a display configuration completed for the login session (`kCGConfigureForSession`), never saved as
+the display's setting; restoring returns to the exact mode the screen had, and after a crash the recorded mode comes back by size and
+refresh rate, at the scale the screen has then. The host answers the screen's
 mode in `resolution { w, h }`. When the screen is not at the size asked for, `resolution.message` says
 why, and the panel shows it under the toolbar: `This screen has no 2560×1600 mode; streaming at
-1680×1050.`, `This screen could not switch to …; streaming at …` (Windows refused; the screen stays as it
+1680×1050.`, `This screen could not switch to …; streaming at …` (the system refused; the screen stays as it
 was), `Another viewer chose this screen's resolution; streaming at …`, or that the screen cannot change
 its resolution. The first stream that asks wins; later streams of that screen, from any connection, use
 its mode. The original mode returns when the last of those streams stops (`cap.stop`, a failed capture,
@@ -681,12 +719,18 @@ or its connection closing) and when the gateway stops (`StreamService.Dispose`).
 host writes the original modes to `screen-modes.json` in its data folder (the bare folder of a bare
 daemon); a daemon that starts and finds the file, because the last one ended with a screen switched,
 restores those modes and deletes it. Every mode change goes through `IDisplayModes`
-(`Win32DisplayModes` in the daemon), so the checks use a fake and never switch a real screen.
+(`Win32DisplayModes` in a Windows daemon, `MacDisplayModes` in a Mac one), so the checks use a fake and never switch a real screen.
 
 Codecs: a client lists in `codecs` what it decodes, best first; without the field the host sends JPEG.
-With `"h264"` listed, the host encodes H.264 with Media Foundation (a hardware encoder when the GPU has
+With `"h264"` listed, a Windows host encodes H.264 with Media Foundation (a hardware encoder when the GPU has
 one, else Windows' software one): baseline profile, low-latency mode, Annex B in `data`, one picture per
 frame and no B-frames; the first frame, and the first after the window's size changes, is a key frame.
+A Mac host encodes with VideoToolbox instead: low-latency rate control when it has it, else the hardware encoder, either one real time
+with no frame reordering, constrained baseline profile, at the same bitrate. It flushes each frame as it is encoded and writes
+VideoToolbox's length-prefixed units as Annex B with four-byte start codes, the SPS and PPS before each key frame. A frame the rate
+control drops is encoded again, up to three times, so an unchanged window still gets its latest picture. A Mac viewer decodes with
+VideoToolbox: it turns each frame's units back into length-prefixed ones, starts a new decoder session whenever the SPS or PPS change,
+and converts the NV12 picture with the same BT.601 limited-range math as Windows.
 A host that cannot encode H.264, or whose encoder fails, sends JPEG in `jpeg`, so a client decodes each
 frame by its `codec` (a frame with no `codec` is JPEG). Frames are never dropped after encoding: the ack
 window holds back the capture instead, so an H.264 stream stays decodable. The panel publishes decoded
@@ -978,7 +1022,7 @@ on the host's localhost instead and passes its `url`. `browser_screenshot` uploa
 Agents see and use the windows of the PC their chat runs on through tools the Remote module offers with
 `AgentToolRegistry.Offer` (module `remote`), in the daemon and in Loom in role `local`; Loom in role `daemon` leaves them to
 its daemon. They are offered only while `remote.agent-windows` (Global, default on; **Let agents see and use this PC's
-windows** in Remote access) is on, and only on Windows.
+windows** in Remote access) is on, on Windows and macOS (where capture needs Screen Recording and input needs Accessibility).
 
 | Tool | Arguments | Does |
 |---|---|---|
@@ -1013,3 +1057,11 @@ soft halo outside. It is four layered, click-through, top-most strips left out o
 moves and hiding while it is minimized. Captures ask Windows not to draw its yellow capture border
 (`IsBorderRequired = false`, Windows 11); Windows honors that only after the user allowed it once, which the first
 capture of each process asks for (`GraphicsCaptureAccess.RequestAccessAsync( Borderless )`).
+
+**macOS.** The bar, the frame's four strips and the pointer mark are panels (`MacControlBar`, behind `IControlBar` with the Windows
+`ControlBar`); the strips and the mark let clicks through. The frame follows the window's bounds from the window server and hides while
+the window is minimized, on another Space or closed; the bar sits at the top middle of that screen's visible area. The light
+(`ControlLight`, shared with Windows) is drawn on the bar's own thread at the screen's pixel scale and in its color space, and the main
+thread only moves the panels and hands them the images. Esc is caught by a global key monitor for the other apps, which needs
+Accessibility, as input does, and by a local one in Loom, which keeps Esc from Loom; unlike the Windows hot key, the focused app still
+receives Esc. A click released on Stop stops too.

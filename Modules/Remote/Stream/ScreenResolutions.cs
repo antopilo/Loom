@@ -27,7 +27,7 @@ internal sealed class ScreenResolutions : IDisposable
 	private readonly Dictionary<string, Hold> _holds = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>Creates a keeper over a display modes seam.</summary>
-	/// <param name="modes">The display modes: <see cref="Win32DisplayModes"/>, or a fake in checks.</param>
+	/// <param name="modes">The display modes: <see cref="Win32DisplayModes"/> or <see cref="MacDisplayModes"/>, or a fake in checks.</param>
 	/// <param name="recordFile">The file the original modes are recorded in while they are switched.</param>
 	public ScreenResolutions( IDisplayModes modes, string recordFile )
 	{

@@ -75,7 +75,7 @@ public sealed partial class ChatContent
 		foreach ( var property in new[] { "name", "fileName", "filename", "path" } )
 		{
 			if ( ReadText( block, property ) is { Length: > 0 } name )
-				return Path.GetFileName( name );
+				return ComputeFileName( name );
 		}
 		return ReadText( block, "mimeType" ) is { Length: > 0 } mime && mime.StartsWith( "image/", StringComparison.Ordinal )
 			? "image." + mime[6..].Replace( "jpeg", "jpg" ).Replace( "svg+xml", "svg" )
@@ -237,7 +237,10 @@ public sealed partial class ChatContent
 	}
 
 	/// <summary>Decodes an image's reduced pixels through a temporary file, which Goo's thumbnail decoder reads, and deletes the file.</summary>
-	private static ImageSource DecodeThumbnail( byte[] encoded )
+	/// <param name="encoded">The image file's bytes.</param>
+	/// <param name="maximumWidth">The widest the decoded pixels may be.</param>
+	/// <param name="maximumHeight">The tallest the decoded pixels may be.</param>
+	private static ImageSource DecodeThumbnail( byte[] encoded, int maximumWidth = ThumbnailMaxWidth, int maximumHeight = ThumbnailPixels )
 	{
 		var folder = Path.Combine( LoknPaths.TempRoot, "images" );
 		Directory.CreateDirectory( folder );
@@ -245,7 +248,7 @@ public sealed partial class ChatContent
 		File.WriteAllBytes( path, encoded );
 		try
 		{
-			return ImageSource.LoadThumbnail( path, ThumbnailMaxWidth, ThumbnailPixels );
+			return ImageSource.LoadThumbnail( path, maximumWidth, maximumHeight );
 		}
 		finally
 		{

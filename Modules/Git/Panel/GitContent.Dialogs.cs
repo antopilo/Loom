@@ -145,7 +145,7 @@ internal sealed partial class GitContent
 					BorderColor = theme.Border,
 					BorderWidth = theme.BorderWidth,
 					BorderRadius = theme.Radius + 3,
-					BoxShadow = new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithAlpha( 0.35 ) },
+					BoxShadows = VisualEffects.Lift( new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithAlpha( 0.35 ) } ),
 					AccessibilityRole = AccessibilityRole.Group,
 					AccessibilityName = dialog.Title,
 					Children = children,

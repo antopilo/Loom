@@ -27,6 +27,27 @@ call internal members such as `LoknApplication.ReportError`; source modules cann
 The application never references a feature module at compile time. A module the
 executable referenced would load with it and could not be replaced while it runs.
 
+Goo comes from its NuGet package (`Core/Lokn.Core.csproj`). To try a Goo change in Loom before Goo releases it, build Goo
+from source (a checkout of the package's release, such as the fork in `~/Dev/goo`) and set `LoknGooPath` to its `Goo.dll`
+while building Loom: `LoknGooPath=~/Dev/goo/Goo/bin/Release/net10.0/Goo.dll dotnet build`. `LocalGoo.targets` then swaps that
+`Goo.dll` in for the package's in every project, at compile time and in the output, and each project logs `Goo from <path>`;
+the package still supplies Goo's native libraries. Without the variable nothing changes.
+
+Loom for Mac ships such a Goo: `scripts/goo-mac.ps1` clones the fork (`antopilo/goo`, the package's release plus the macOS rendering
+fixes: partial redraws kept in a persistent color target, frames started as soon as the GPU frees their slot, occlusion culling, opaque box interiors cleared instead of shaded, no blink wakeups for an invisible caret, and focus returned to the previous text field when the window activates) at the tag it
+pins, builds it with the SDK the fork's `global.json` names, and prints its `Goo.dll`. The macOS jobs of the CI and Release
+workflows set `LoknGooPath` to it; Windows builds keep the package. Raise the pinned tag there to ship newer Goo changes.
+
+## Rendering on macOS
+
+On macOS Loom draws like a native AppKit app, so scrolling stays smooth at 120 Hz and an idle window costs the GPU nothing.
+`Lokn.Core.VisualEffects.IsNative` is the one switch the shell and every module read; never test the operating system for this. It is
+true on macOS, and there a view uses no Goo shader effects, no in-app blurs (`BackdropBlur`), no blurred shadows (use
+`VisualEffects.Lift` for a surface shadow; the surface's hairline border lifts it), no opacity fades or `OpacityAnim` on elements with
+children (Goo draws those into a layer of their own on every frame they play), and no animation that runs by itself. Each effect has a
+plain replacement: an ellipsis for a faded title, a still accent for a running light, appearing at once for an entrance. The window's own
+backdrop stays, since macOS composites it itself. Windows and Linux keep the effects.
+
 ## The application object
 
 `LoknApplication` is the one shared service object. Everything reaches the rest of

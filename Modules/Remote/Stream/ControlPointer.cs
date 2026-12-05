@@ -10,12 +10,6 @@ namespace Lokn.Modules.Remote;
 [SupportedOSPlatform( "windows" )]
 internal sealed unsafe partial class ControlPointer : IDisposable
 {
-	/// <summary>Defines, at 96 DPI, the window's size, the ring's radius and the glow's reach.</summary>
-	private const double Size = 120, Ring = 12, Glow = 22;
-
-	/// <summary>Defines how long a click's ripple spreads, and how far.</summary>
-	private const double RippleMilliseconds = 550, RippleGrowth = 34;
-
 	/// <summary>Stores the window.</summary>
 	private readonly nint _window;
 
@@ -40,7 +34,7 @@ internal sealed unsafe partial class ControlPointer : IDisposable
 	/// <summary>Creates the window, hidden, on the calling thread.</summary>
 	internal ControlPointer( char* className, nint instance, uint color )
 	{
-		_color = (((color >> 16) & 0xFF) / 255f, ((color >> 8) & 0xFF) / 255f, (color & 0xFF) / 255f);
+		_color = ControlLight.ReadColor( color );
 		_window = CreateWindowExW( 0x00080000 | 0x00000020 | 0x00000008 | 0x00000080 | 0x08000000, className, className, 0x80000000, 0, 0, 1, 1, 0, 0, instance, 0 );
 		if ( _window != 0 )
 			SetWindowDisplayAffinity( _window, 0x11 /* WDA_EXCLUDEFROMCAPTURE */ );
@@ -56,33 +50,16 @@ internal sealed unsafe partial class ControlPointer : IDisposable
 		if ( _window == 0 || GetPhysicalCursorPos( out var cursor ) == 0 )
 			return;
 
-		var side = (int)Math.Ceiling( Size * scale );
+		var side = (int)Math.Ceiling( ControlLight.PointerSize * scale );
 		if ( side != _side )
 			Allocate( side );
 		if ( _pixels is null )
 			return;
 
-		double center = side / 2.0, ring = Ring * scale, glow = Glow * scale, line = 1.6 * scale;
-		var ripple = _ripple.IsRunning ? _ripple.Elapsed.TotalMilliseconds / RippleMilliseconds : 2;
+		var ripple = _ripple.IsRunning ? _ripple.Elapsed.TotalMilliseconds / ControlLight.RippleMilliseconds : 2;
 		if ( ripple > 1 )
 			_ripple.Reset();
-		var eased = 1 - Math.Pow( 1 - Math.Min( ripple, 1 ), 3 );
-		var rippleRadius = ring + RippleGrowth * scale * eased;
-		var rippleAlpha = ripple <= 1 ? (1 - ripple) * 0.9 : 0;
-		for ( var y = 0; y < side; y++ )
-		{
-			for ( var x = 0; x < side; x++ )
-			{
-				var distance = Math.Sqrt( Math.Pow( x + 0.5 - center, 2 ) + Math.Pow( y + 0.5 - center, 2 ) );
-				var spread = distance / glow;
-				var alpha = Math.Exp( -spread * spread ) * 0.32;
-				alpha = Math.Max( alpha, Math.Max( 0, 1 - Math.Abs( distance - ring ) / line ) * 0.95 );
-				if ( rippleAlpha > 0 )
-					alpha = Math.Max( alpha, Math.Max( 0, 1 - Math.Abs( distance - rippleRadius ) / (line * 1.3) ) * rippleAlpha );
-				var a = (uint)(Math.Min( 1, alpha ) * 255);
-				_pixels[y * side + x] = (a << 24) | ((uint)(_color.R * a) << 16) | ((uint)(_color.G * a) << 8) | (uint)(_color.B * a);
-			}
-		}
+		ControlLight.PaintPointer( _pixels, side, scale, ripple, _color );
 
 		// The pointer's position is its tip; the arrow's body hangs down and right of it, so the ring centers on the body, not on the tip.
 		var position = new Point { X = cursor.X + (int)Math.Round( 5 * scale ) - side / 2, Y = cursor.Y + (int)Math.Round( 8 * scale ) - side / 2 };

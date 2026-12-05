@@ -153,8 +153,8 @@ internal static class ProjectIcons
 	/// conventional images. This PC's installed s&box does not count, since the project is on another PC.</summary>
 	internal static IEnumerable<string> ListCandidates( string directory )
 	{
-		IEnumerable<string> Images( IReadOnlyList<string> stems ) => stems.SelectMany( stem => _extensions.Select( extension => Path.Combine( directory, stem + extension ) ) );
-		return [.. Images( _explicitStems ), Path.Combine( directory, _sboxProgramIcon ), Path.Combine( directory, "game", _sboxProgramIcon ), .. Images( _conventionalStems )];
+		IEnumerable<string> Images( IReadOnlyList<string> stems ) => stems.SelectMany( stem => _extensions.Select( extension => HostPath.Combine( directory, stem + extension ) ) );
+		return [.. Images( _explicitStems ), HostPath.Combine( directory, _sboxProgramIcon ), HostPath.Combine( directory, "game", _sboxProgramIcon ), .. Images( _conventionalStems )];
 	}
 
 	/// <summary>Reads a paired host's project icon through its workspace and decodes it from a temporary copy, which the decoders read, then deletes the copy.</summary>
@@ -163,7 +163,7 @@ internal static class ProjectIcons
 		var bytes = await workspace.ReadAsync( path, cancellation );
 		var folder = Path.Combine( LoknPaths.TempRoot, "images" );
 		Directory.CreateDirectory( folder );
-		var copy = Path.Combine( folder, Guid.NewGuid().ToString( "N" ) + Path.GetExtension( path ) );
+		var copy = Path.Combine( folder, Guid.NewGuid().ToString( "N" ) + HostPath.GetExtension( path ) );
 		await File.WriteAllBytesAsync( copy, bytes, cancellation );
 		try
 		{

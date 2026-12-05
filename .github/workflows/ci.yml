@@ -52,6 +52,18 @@ jobs:
         with:
           global-json-file: global.json
 
+      # Goo's fork pins a newer SDK than Loom's global.json; both are installed side by side.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.404
+
+      # Loom for Mac ships the fork's Goo with the macOS rendering fixes (scripts/goo-mac.ps1); LocalGoo.targets swaps it in.
+      - name: Build Goo for macOS
+        shell: pwsh
+        run: |
+          $goo = ./scripts/goo-mac.ps1
+          "LoknGooPath=$goo" >> $env:GITHUB_ENV
+
       - name: Build
         shell: pwsh
         run: ./scripts/build.ps1

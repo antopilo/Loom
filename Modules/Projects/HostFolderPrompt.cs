@@ -112,7 +112,7 @@ internal sealed class HostFolderDialog : GuardedCell<HostFolderRequest>
 				Handle = _entry,
 				Value = path,
 				Controlled = true,
-				Placeholder = @"C:\path\to\folder",
+				Placeholder = input.Host.Platform == HostPlatform.Windows ? @"C:\path\to\folder" : "/path/to/folder",
 				AccessibilityName = $"Folder on {input.Host.Name}",
 				Height = theme.ControlHeight,
 				OnChange = value =>
@@ -175,7 +175,7 @@ internal sealed class HostFolderDialog : GuardedCell<HostFolderRequest>
 			BorderColor = theme.Border,
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius + 3,
-			BoxShadow = new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithAlpha( 0.35 ) },
+			BoxShadows = VisualEffects.Lift( new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithAlpha( 0.35 ) } ),
 			Children = card,
 		};
 		PopupMotion.Apply( surface, _appear?.Value ?? 1, PopupMotion.DialogRise );

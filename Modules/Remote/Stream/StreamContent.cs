@@ -66,7 +66,7 @@ public sealed partial class StreamContent : PanelContent
 	private readonly System.Runtime.CompilerServices.StrongBox<(int Generation, H264Decoder? Decoder)> _decoder = new( (0, null) );
 
 	/// <summary>Stores whether this PC decodes H.264, read once per process.</summary>
-	private static readonly Lazy<bool> CanDecodeH264 = new( () => OperatingSystem.IsWindows() && H264Decoder.IsAvailable() );
+	private static readonly Lazy<bool> CanDecodeH264 = new( H264Decoder.IsAvailable );
 
 	/// <summary>Creates the panel over a source and lists the source's windows, or streams the window it was opened for at once.</summary>
 	/// <param name="context">The panel's context.</param>
@@ -81,6 +81,7 @@ public sealed partial class StreamContent : PanelContent
 		_source.FrameReceived += QueueFrame;
 		_source.Ended += QueueEnded;
 		_source.AgentUsed += QueueAgent;
+		_source.InputRefusalChanged += QueueInputRefusal;
 		_open.Add( this );
 		if ( initial is not null )
 			UpdateStart( new( initial.Hwnd, initial.Title, "", 0, 0 ), isChosen: false );
@@ -95,6 +96,7 @@ public sealed partial class StreamContent : PanelContent
 		_source.FrameReceived -= QueueFrame;
 		_source.Ended -= QueueEnded;
 		_source.AgentUsed -= QueueAgent;
+		_source.InputRefusalChanged -= QueueInputRefusal;
 		ReleaseKeys();
 		if ( _streaming is not null )
 			_source.Stop();
@@ -140,7 +142,7 @@ public sealed partial class StreamContent : PanelContent
 			Padding = new Edges( theme.Spacing / 2, theme.Spacing ),
 			Children =
 			[
-				theme.BuildButton( "Windows", () => _context.Run( UpdateBack ) ),
+				theme.BuildButton( "All windows", () => _context.Run( UpdateBack ) ),
 				new Text { Content = window.Title, FlexShrink = 1, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis, },
 				.. BuildAgentLabel( theme ),
 				.. BuildResolutionSwitch( window, theme ),
@@ -181,6 +183,7 @@ public sealed partial class StreamContent : PanelContent
 			children.Add( new Text { Content = _status, Color = theme.Error, Selectable = true, Padding = new Edges( 0, theme.Spacing ), } );
 		if ( _resolutionNote.Length > 0 )
 			children.Add( new Text { Content = _resolutionNote, Color = theme.Muted, FontSize = ViewStyle.SmallSize, Selectable = true, Padding = new Edges( 0, theme.Spacing ), } );
+		children.AddRange( BuildInputRefusal( theme ) );
 
 		children.Add( surface );
 		return new Container
@@ -378,7 +381,7 @@ public sealed partial class StreamContent : PanelContent
 			if ( _decoder.Value.Generation != generation || _decoder.Value.Decoder is null )
 			{
 				_decoder.Value.Decoder?.Dispose();
-				_decoder.Value = (generation, new H264Decoder());
+				_decoder.Value = (generation, H264Decoder.Create());
 			}
 
 			return _decoder.Value.Decoder!.Decode( frame.Data, frame.Width, frame.Height ) is { } picture

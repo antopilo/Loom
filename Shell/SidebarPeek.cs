@@ -12,7 +12,8 @@ namespace Lokn;
 internal sealed record SidebarPeekInput( bool IsOpen, double Width, Blob Content, Action Enter, Action Leave );
 
 /// <summary>Floats the hidden sidebar over the workspace's left side while the pointer is at the window's edge, sliding it in and out, like Arc's.</summary>
-/// <remarks>Only this cell rebuilds while it slides. With reduced motion it shows and hides at once. While fully in, nothing is drawn, so it takes no pointer.</remarks>
+/// <remarks>Only this cell rebuilds while it slides. With reduced motion it shows and hides at once. While fully in, nothing is drawn, so it takes no pointer.
+/// Where Loom draws like a native app (<see cref="VisualEffects.IsNative"/>) it slides without fading or a soft shadow, which would draw it into a layer.</remarks>
 internal sealed class SidebarPeek : GuardedCell<SidebarPeekInput>
 {
 	/// <summary>Defines the slide's duration in milliseconds.</summary>
@@ -64,9 +65,9 @@ internal sealed class SidebarPeek : GuardedCell<SidebarPeekInput>
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius * 2,
 			Overflow = Overflow.Hidden,
-			BoxShadow = new BoxShadow { OffsetY = 12, Blur = 40, Color = Color.Black.WithAlpha( 0.45 ) },
+			BoxShadows = VisualEffects.Lift( new BoxShadow { OffsetY = 12, Blur = 40, Color = Color.Black.WithAlpha( 0.45 ) } ),
 			Transform = new PanelTransform { TranslateX = -hidden * (input.Width + Inset * 2) },
-			Opacity = 1 - hidden,
+			Opacity = VisualEffects.IsNative ? 1 : 1 - hidden,
 			AccessibilityRole = AccessibilityRole.Group,
 			AccessibilityName = "Sidebar",
 			OnPointerEnter = _ => input.Enter(),

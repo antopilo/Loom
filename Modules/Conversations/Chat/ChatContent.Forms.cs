@@ -82,8 +82,9 @@ public sealed partial class ChatContent
 				{
 					FormMarkdown { IsHeading: true } text => new Container { FontWeight = AuthorWeight, Children = [MarkdownView.Build( text.Markdown, OpenLink )] },
 					FormMarkdown text => MarkdownView.Build( text.Markdown, OpenLink ),
-					FormImage image => BuildFormPicture( $"{id}:{picture++}", image.Source, image.Alt, () => LoadFormImage( image.Source, folder ) ),
-					FormSvg svg => BuildFormPicture( $"{id}:{picture++}", "", svg.Alt, () => ParseSvg( svg.Markup ) ),
+					FormImage image => BuildFormPicture( $"{id}:{picture++}", image.Source, image.Alt,
+						() => LoadFormImageAsync( image.Source, folder, context.Host.IsLocal ? null : context.Workspace, context.Lifetime ) ),
+					FormSvg svg => BuildFormPicture( $"{id}:{picture++}", "", svg.Alt, () => Task.FromResult<object?>( ParseSvg( svg.Markup ) ) ),
 					FormFieldBlock { Field: FormChoiceField choice } => BuildFormChoice( dialog, choice, quick ),
 					FormFieldBlock { Field: FormTextField text } => BuildFormText( dialog, text ),
 					_ => new Container(),
@@ -175,7 +176,7 @@ public sealed partial class ChatContent
 	/// <param name="source">The image's address, for a link when it is on the web; empty for an SVG drawing.</param>
 	/// <param name="alt">The picture's description.</param>
 	/// <param name="load">Decodes the picture once, off the UI thread.</param>
-	private Blob BuildFormPicture( string key, string source, string alt, Func<object?> load )
+	private Blob BuildFormPicture( string key, string source, string alt, Func<Task<object?>> load )
 	{
 		if ( !_formPictures.TryGetValue( key, out var picture ) )
 		{
@@ -216,17 +217,17 @@ public sealed partial class ChatContent
 	}
 
 	/// <summary>Decodes a form picture off the UI thread, once per key, and shows it when it arrives unless its form has finished.</summary>
-	private void UpdateFormPictureLoad( string key, Func<object?> load )
+	private void UpdateFormPictureLoad( string key, Func<Task<object?>> load )
 	{
 		if ( !_formPictureLoads.Add( key ) )
 			return;
 
-		_ = Task.Run( () =>
+		_ = Task.Run( async () =>
 		{
 			object? picture = null;
 			try
 			{
-				picture = load();
+				picture = await load().ConfigureAwait( false );
 			}
 			catch ( Exception )
 			{
@@ -251,8 +252,12 @@ public sealed partial class ChatContent
 	}
 
 	/// <summary>Decodes a form image from a data URI or a file, relative to the chat's folder, as an image or an SVG drawing; null for a web address,
-	/// a missing file, such as one on another PC's disk, or a format that cannot be decoded.</summary>
-	private static object? LoadFormImage( string source, string folder )
+	/// a missing file or a format that cannot be decoded. A file of a chat on a paired host is read through that host's workspace.</summary>
+	/// <param name="source">The image's address: a data URI, a file URI, or the host's path, full or relative to <paramref name="folder"/>.</param>
+	/// <param name="folder">The chat's folder on its host.</param>
+	/// <param name="remote">The paired host's workspace, or null for a chat on This PC, whose files are read here.</param>
+	/// <param name="cancellation">Stops the read.</param>
+	private static async Task<object?> LoadFormImageAsync( string source, string folder, IWorkspaceHost? remote, CancellationToken cancellation )
 	{
 		try
 		{
@@ -274,18 +279,33 @@ public sealed partial class ChatContent
 
 			// A file path or file URI is read; any other address, such as a web image, is not.
 			string path;
-			if ( Uri.TryCreate( source, UriKind.Absolute, out var uri ) && uri.IsFile )
+			if ( HostPath.IsFullyQualified( source ) )
+				path = source;
+			else if ( !Uri.TryCreate( source, UriKind.Absolute, out var uri ) )
+				path = HostPath.Combine( folder, source );
+			else if ( !uri.IsFile )
+				return null;
+			else if ( remote is null )
 				path = uri.LocalPath;
-			else if ( uri is not null )
-				return null;
 			else
-				path = Path.Combine( folder, source );
-			if ( !File.Exists( path ) )
-				return null;
+			{
+				// A paired host's file:///C:/repo/a.png names C:/repo/a.png, whatever this PC's own rules make of it.
+				path = Uri.UnescapeDataString( uri.AbsolutePath );
+				if ( path.Length >= 3 && path[0] == '/' && HostPath.IsWindowsPath( path[1..] ) )
+					path = path[1..];
+			}
+			var isSvg = path.EndsWith( ".svg", StringComparison.OrdinalIgnoreCase );
+			if ( remote is null )
+			{
+				if ( !File.Exists( path ) )
+					return null;
+				return isSvg ? ParseSvg( File.ReadAllText( path ) ) : ImageSource.LoadThumbnail( path, ThumbnailMaxWidth, ThumbnailPixels );
+			}
 
-			return path.EndsWith( ".svg", StringComparison.OrdinalIgnoreCase )
-				? ParseSvg( File.ReadAllText( path ) )
-				: ImageSource.LoadThumbnail( path, ThumbnailMaxWidth, ThumbnailPixels );
+			if ( !await remote.FileExistsAsync( path, cancellation ).ConfigureAwait( false ) )
+				return null;
+			var read = await remote.ReadAsync( path, cancellation ).ConfigureAwait( false );
+			return isSvg ? ParseSvg( Encoding.UTF8.GetString( read ) ) : DecodeThumbnail( read );
 		}
 		// Goo rejects formats it cannot decode with NotSupportedException.
 		catch ( Exception error ) when ( error is FormatException or InvalidOperationException or ArgumentException or NotSupportedException or IOException

@@ -149,7 +149,7 @@ public sealed partial class ChatContent
 		var toggle = path.Length > 0 && diffs.Count <= 1
 			? BuildPathDisclosure( name, path, expanded, () => context.Run( () => UpdateExpanded( foldKey ) ), intent )
 			: BuildDisclosure( intent.Length > 0 ? intent : name, expanded, () => context.Run( () => UpdateExpanded( foldKey ) ),
-				diffs.Count > 0 ? string.Join( ", ", diffs.Select( file => Path.GetFileName( file.Path ) ) ) : ComputeToolTarget( arguments ) );
+				diffs.Count > 0 ? string.Join( ", ", diffs.Select( file => ComputeFileName( file.Path ) ) ) : ComputeToolTarget( arguments ) );
 		toggle.AccessibilityName = intent.Length > 0 ? $"{name} · {intent} · {status}" : $"{name} · {status}";
 		toggle.Key = "tool-toggle:" + key;
 		toggle.FlexShrink = 1;
@@ -251,7 +251,7 @@ public sealed partial class ChatContent
 	{
 		"eval" => (ReadText( arguments, "code" ), ReadText( arguments, "language" )),
 		"bash" => (ReadText( arguments, "command" ), "bash"),
-		"write" => (ReadText( arguments, "content" ), Path.GetExtension( ReadText( arguments, "path" ) ).TrimStart( '.' )),
+		"write" => (ReadText( arguments, "content" ), Path.GetExtension( ComputeFileName( ReadText( arguments, "path" ) ) ).TrimStart( '.' )),
 		_ => ("", ""),
 	};
 
@@ -284,7 +284,7 @@ public sealed partial class ChatContent
 	private void OpenDiff( string path )
 	{
 		var directory = store.GetDirectory( conversationId );
-		var focus = Path.GetFullPath( Path.Combine( directory, path ) );
+		var focus = HostPath.GetFullPath( path, directory );
 		if ( context.App.Modules.Any( module => module.Id == "git" ) )
 			context.App.GetModule<GitModule>().OpenPanel( context.App, context.Id, directory, focus );
 	}
@@ -312,6 +312,11 @@ public sealed partial class ChatContent
 		}
 		return DiffParser.ComputeInputPath( arguments );
 	}
+
+	/// <summary>Gets the last part of a path about the chat's host: a full path by its own system's rules, a relative one, as a tool or a diff reports
+	/// it, after its last separator of either kind, since a Windows host's <c>src\app.cs</c> reaches a Mac client as it is.</summary>
+	internal static string ComputeFileName( string path ) =>
+		HostPath.IsFullyQualified( path ) ? HostPath.GetFileName( path ) : path[(path.LastIndexOfAny( ['/', '\\'] ) + 1)..];
 
 	/// <summary>Builds a tool head as its verb, then the path's folder, its file name in bold, any line selector, and the agent's intent after it.</summary>
 	private static Button BuildPathDisclosure( string name, string path, bool expanded, Action action, string intent )

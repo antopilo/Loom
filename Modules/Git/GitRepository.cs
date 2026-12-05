@@ -190,7 +190,7 @@ public static partial class GitRepository
 		if ( await workspace.DirectoryExistsAsync( rebaseMerge, ct ).ConfigureAwait( false ) )
 			return GitOperation.Rebase;
 		if ( await workspace.DirectoryExistsAsync( rebaseApply, ct ).ConfigureAwait( false ) )
-			return await workspace.FileExistsAsync( Path.Combine( rebaseApply, "applying" ), ct ).ConfigureAwait( false ) ? GitOperation.None : GitOperation.Rebase;
+			return await workspace.FileExistsAsync( HostPath.Combine( rebaseApply, "applying" ), ct ).ConfigureAwait( false ) ? GitOperation.None : GitOperation.Rebase;
 		if ( await workspace.FileExistsAsync( merge, ct ).ConfigureAwait( false ) )
 			return GitOperation.Merge;
 		if ( await workspace.FileExistsAsync( cherryPick, ct ).ConfigureAwait( false ) )
@@ -253,7 +253,7 @@ public static partial class GitRepository
 	/// <returns>The lines, a last line without a newline counting; zero for a folder, a binary file or a file that vanished.</returns>
 	private static async Task<(int Lines, bool Binary)> CountLinesAsync( IWorkspaceHost workspace, string root, string relative, CancellationToken ct )
 	{
-		var path = Path.Combine( root, relative );
+		var path = HostPath.Combine( root, relative );
 		try
 		{
 			if ( workspace is LocalWorkspaceHost )

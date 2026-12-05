@@ -22,7 +22,30 @@ internal static class CoreChecks
 		CheckNotifications();
 		CheckExtensions();
 		CheckDockingStress();
-		Console.WriteLine( "PASS module registration, dependencies, unload/re-enable, cancellation, commands, docking invariants, a maximized panel, panel attention, the notification feed, slots, extension points, services, and routes." );
+		CheckHostPaths();
+		Console.WriteLine( "PASS module registration, dependencies, unload/re-enable, cancellation, commands, docking invariants, a maximized panel, panel attention, the notification feed, slots, extension points, services, routes, and the other system's host paths." );
+	}
+
+	/// <summary>Verifies a paired host's full paths of the other operating system survive joins, names, folders and comparisons on this PC.</summary>
+	private static void CheckHostPaths()
+	{
+		if ( OperatingSystem.IsWindows() )
+		{
+			Check( HostPath.IsFullyQualified( "/Users/me/repo" ) && HostPath.GetFullPath( "/Users/me/./repo/../repo/" ) == "/Users/me/repo/", "A Mac path stays a Mac path." );
+			Check( HostPath.Combine( "/Users/me/repo", @"src\a.cs" ) == "/Users/me/repo/src/a.cs" && HostPath.GetFileName( "/Users/me/repo" ) == "repo", "Mac paths join with /." );
+			Check( HostPath.GetDirectoryName( "/Users/me" ) == "/" && HostPath.GetDirectoryName( "/" ) is null, "A Mac path's folders end at /." );
+			Check( HostPath.GetRelativePath( "/Users/me/repo", "/Users/me/repo/src/a.cs" ) == "src/a.cs" && HostPath.IsWithin( "/Users/me/repo/src", "/Users/me/repo/" ), "Mac paths compare within their folder." );
+			Check( HostPath.GetFullPath( "src/a.cs", "/Users/me/repo" ) == "/Users/me/repo/src/a.cs", "A link resolves against a Mac folder." );
+			return;
+		}
+
+		Check( HostPath.IsFullyQualified( "C:/repo" ) && HostPath.GetFullPath( "C:/a/./b/../repo/" ) == @"C:\a\repo\", "A Windows path stays a Windows path." );
+		Check( HostPath.Combine( @"C:\repo", "src/a.cs" ) == @"C:\repo\src\a.cs" && HostPath.Combine( @"C:\", "a" ) == @"C:\a" && HostPath.GetFileName( @"C:\Users\me\repo" ) == "repo", "Windows paths join with \\." );
+		Check( HostPath.GetDirectoryName( @"C:\repo\a.cs" ) == @"C:\repo" && HostPath.GetDirectoryName( @"C:\repo" ) == @"C:\" && HostPath.GetDirectoryName( @"C:\" ) is null, "A Windows path's folders end at the drive." );
+		Check( HostPath.GetRelativePath( "C:/repo", @"c:\Repo\src\a.cs" ) == @"src\a.cs" && HostPath.GetRelativePath( @"C:\repo", @"D:\b" ) == @"D:\b", "Windows paths compare without case or separator kind." );
+		Check( HostPath.IsSame( @"C:\repo\", "c:/REPO" ) && HostPath.IsWithin( @"C:\repo\src", "C:/repo" ) && !HostPath.IsWithin( @"C:\repo2", @"C:\repo" ), "Windows folders match as Windows does." );
+		Check( HostPath.ContainsPart( @"C:\repo\.git\index", ".git" ) && !HostPath.ContainsPart( @"C:\repo\.github\a", ".git" ), "A .git part is found in a Windows path." );
+		Check( HostPath.GetFullPath( "src/a.cs", @"C:\repo" ) == @"C:\repo\src\a.cs" && HostPath.GetFullPath( @"D:\x", @"C:\repo" ) == @"D:\x", "A link resolves against a Windows folder." );
 	}
 
 	/// <summary>Verifies failed registration and startup leave no contributions behind.</summary>

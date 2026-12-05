@@ -1,4 +1,5 @@
 using Goo;
+using Lokn.Core;
 
 namespace Lokn.Modules.Remote;
 
@@ -8,8 +9,21 @@ public sealed partial class StreamContent
 	/// <summary>Defines the Windows wheel units of one notch.</summary>
 	private const int WheelNotch = 120;
 
-	/// <summary>Holds the virtual keys pressed through the panel and not yet released, so they are released when focus leaves.</summary>
-	private readonly HashSet<int> _heldKeys = [];
+	/// <summary>Defines the virtual key of the left Windows key, which macOS hosts read as the left Command key.</summary>
+	private const int VirtualLeftWindows = 0x5B;
+
+	/// <summary>Defines the virtual key of the right Windows key, which macOS hosts read as the right Command key.</summary>
+	private const int VirtualRightWindows = 0x5C;
+
+	/// <summary>Defines the virtual key of the left Ctrl key.</summary>
+	private const int VirtualLeftControl = 0xA2;
+
+	/// <summary>Defines the virtual key of the right Ctrl key.</summary>
+	private const int VirtualRightControl = 0xA3;
+
+	/// <summary>Holds the keys pressed through the panel and not yet released, by this PC's virtual key, with the virtual key the host was sent for each,
+	/// so they are released as sent when focus leaves.</summary>
+	private readonly Dictionary<int, int> _heldKeys = [];
 
 	/// <summary>Stores where the frame was last drawn, or null when no frame is on screen.</summary>
 	private FrameFit? _fit;
@@ -26,8 +40,18 @@ public sealed partial class StreamContent
 	/// <summary>Tracks whether the frame surface has keyboard focus.</summary>
 	private bool _isFocused;
 
-	/// <summary>Claims every key while the surface is focused and may control the host, so keys such as Ctrl+W reach the streamed window; Ctrl+Shift combinations stay with the application.</summary>
-	public override bool ClaimsKey( Key key, KeyModifiers modifiers ) => _isFocused && _streaming is not null && _source.CanControl && !(modifiers.Ctrl && modifiers.Shift) && !modifiers.Super;
+	/// <summary>Stores the host's message about refused input, empty while input goes through, with the stream it came during, so a new stream starts
+	/// without it.</summary>
+	private (int Generation, string Message) _inputRefusal = (0, "");
+
+	/// <summary>Claims every key while the surface is focused and may control the host, so keys such as Ctrl+W reach the streamed window; the chords of
+	/// this PC's primary modifier with Shift stay with the application, and on Windows the Windows-key chords with the system. A Mac streaming a Windows
+	/// host sends Command as Ctrl (<see cref="ComputeHostKey"/>), so its Command chords go to the host as Windows' own Ctrl chords do, all but
+	/// Command+Shift.</summary>
+	public override bool ClaimsKey( Key key, KeyModifiers modifiers ) => _isFocused && _streaming is not null && _source.CanControl
+		&& (OperatingSystem.IsMacOS() && _context.Host.Platform == HostPlatform.Windows
+			? !(modifiers.Super && modifiers.Shift)
+			: !(modifiers.Ctrl && modifiers.Shift) && !modifiers.Super);
 
 	/// <summary>Tracks focus and releases held keys when it leaves, so none stays down on the host.</summary>
 	private void UpdateFocus( bool isFocused )
@@ -37,7 +61,8 @@ public sealed partial class StreamContent
 			ReleaseKeys();
 	}
 
-	/// <summary>Sends a key press or release as its virtual key.</summary>
+	/// <summary>Sends a key press or release as the host's virtual key for it (<see cref="ComputeHostKey"/>).</summary>
+	/// <remarks>A key goes up as it went down, so a host that changed its system meanwhile is still sent the release of what it got.</remarks>
 	private void UpdateKey( KeyEvent e, bool isDown )
 	{
 		if ( e.IsComposing || !CanSend() || ComputeVirtualKey( e.Key ) is not (> 0 and var virtualKey) )
@@ -46,11 +71,35 @@ public sealed partial class StreamContent
 		e.PreventDefault();
 		e.StopPropagation();
 		if ( isDown )
-			_heldKeys.Add( virtualKey );
-		else if ( !_heldKeys.Remove( virtualKey ) )
+		{
+			var hostKey = ComputeHostKey( virtualKey, HostPlatforms.Current, _context.Host.Platform );
+			_heldKeys[virtualKey] = hostKey;
+			_source.Input( new( StreamInput.Key, Vk: hostKey, IsDown: true ) );
+			return;
+		}
+
+		if ( !_heldKeys.Remove( virtualKey, out var sent ) )
 			return;
 
-		_source.Input( new( StreamInput.Key, Vk: virtualKey, IsDown: isDown ) );
+		// macOS delivers no release of a key let go while Command is down, so the keys of a Command chord sent as Ctrl go up with Command, not stay
+		// held on the host.
+		if ( OperatingSystem.IsMacOS() && virtualKey is VirtualLeftWindows or VirtualRightWindows && sent != virtualKey )
+		{
+			foreach ( var (held, heldSent) in _heldKeys.Where( entry => !IsModifier( entry.Key ) ).ToArray() )
+			{
+				_heldKeys.Remove( held );
+				SendRelease( heldSent );
+			}
+		}
+		SendRelease( sent );
+	}
+
+	/// <summary>Sends the release of a host key unless another key still held was sent as the same one, such as Ctrl while Command sent as Ctrl is
+	/// down.</summary>
+	private void SendRelease( int hostKey )
+	{
+		if ( !_heldKeys.ContainsValue( hostKey ) )
+			_source.Input( new( StreamInput.Key, Vk: hostKey, IsDown: false ) );
 	}
 
 	/// <summary>Focuses the surface, then moves the host pointer to the press and presses the button.</summary>
@@ -117,17 +166,65 @@ public sealed partial class StreamContent
 	/// <summary>Reports whether input may go to the host: a frame is streaming and the source has the control scope.</summary>
 	private bool CanSend() => _streaming is not null && _source.CanControl;
 
-	/// <summary>Releases every key pressed through the panel.</summary>
+	/// <summary>Shows or clears the host's message about refused input, for the stream that runs when it arrives; the source raises it only on change,
+	/// so a burst of refused clicks or keys rebuilds the panel once.</summary>
+	private void QueueInputRefusal( string? message ) => _context.Post( () =>
+	{
+		var refusal = (_generation, message ?? "");
+		if ( refusal == _inputRefusal )
+			return;
+
+		_inputRefusal = refusal;
+		UpdateVersion();
+	} );
+
+	/// <summary>Builds the line under the toolbar that says why the host drops the panel's clicks and keys, such as a Mac host without the Accessibility
+	/// permission, while it does; input keeps going out, and the line leaves once one goes through or another stream starts.</summary>
+	private IEnumerable<Blob> BuildInputRefusal( Theme theme )
+	{
+		if ( _inputRefusal.Generation == _generation && _inputRefusal.Message.Length > 0 )
+			yield return new Text { Content = _inputRefusal.Message, Color = theme.Error, FontSize = ViewStyle.SmallSize, Selectable = true, Padding = new Edges( 0, theme.Spacing ), };
+	}
+
+	/// <summary>Releases every key pressed through the panel, each host key once.</summary>
 	private void ReleaseKeys()
 	{
 		if ( _streaming is not null && _source.CanControl )
 		{
-			foreach ( var key in _heldKeys )
+			foreach ( var key in _heldKeys.Values.Distinct() )
 				_source.Input( new( StreamInput.Key, Vk: key, IsDown: false ) );
 		}
 
 		_heldKeys.Clear();
 	}
+
+	/// <summary>Computes the virtual key the host is sent for a key of this PC, so a shortcut means there what it means here: a Mac's Command keys go
+	/// to a Windows host as Ctrl, never as the Windows key; a Windows PC's Ctrl keys go to a Mac host as Command, and its Windows keys as Control. Other
+	/// keys, and every key between PCs of one system, go as they are.</summary>
+	/// <param name="virtualKey">The key's Windows virtual key on this PC (<see cref="ComputeVirtualKey"/>).</param>
+	/// <param name="viewer">This PC's system.</param>
+	/// <param name="host">The streaming host's system.</param>
+	public static int ComputeHostKey( int virtualKey, HostPlatform viewer, HostPlatform host ) => (viewer, host) switch
+	{
+		(HostPlatform.MacOS, HostPlatform.Windows) => virtualKey switch
+		{
+			VirtualLeftWindows => VirtualLeftControl,
+			VirtualRightWindows => VirtualRightControl,
+			_ => virtualKey,
+		},
+		(HostPlatform.Windows, HostPlatform.MacOS) => virtualKey switch
+		{
+			VirtualLeftControl => VirtualLeftWindows,
+			VirtualRightControl => VirtualRightWindows,
+			VirtualLeftWindows => VirtualLeftControl,
+			VirtualRightWindows => VirtualRightControl,
+			_ => virtualKey,
+		},
+		_ => virtualKey,
+	};
+
+	/// <summary>Reports whether a virtual key is a modifier: Shift, Ctrl, Alt or a Windows key, either side or neither.</summary>
+	private static bool IsModifier( int virtualKey ) => virtualKey is 0x10 or 0x11 or 0x12 or VirtualLeftWindows or VirtualRightWindows or >= 0xA0 and <= 0xA5;
 
 	/// <summary>Computes the DOM button number <see cref="StreamInput.Button"/> uses, or null for no button.</summary>
 	internal static int? ComputeButton( PointerButton button ) => button switch

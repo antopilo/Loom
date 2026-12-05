@@ -35,6 +35,23 @@ public sealed record StreamInput(
 	public const string Key = "key";
 }
 
+/// <summary>Tells how one <see cref="StreamInput"/> event fared on the host.</summary>
+public enum InputOutcome
+{
+	/// <summary>The event went to the window or screen.</summary>
+	Sent,
+
+	/// <summary>The event was dropped for a reason the user cannot act on: the window or screen is gone, the frame size, kind, button or key is unknown,
+	/// or the system did not take the event.</summary>
+	Dropped,
+
+	/// <summary>macOS does not let Loom send input: it lacks the Accessibility permission.</summary>
+	Denied,
+
+	/// <summary>The window could not be brought to the front, so its click, wheel turn or key was dropped rather than sent to another window.</summary>
+	Background,
+}
+
 /// <summary>Sends <see cref="StreamInput"/> events to one window with <c>SendInput</c>, bringing the window to the foreground before presses, releases, wheel turns and keys.</summary>
 /// <remarks>Frame pixels map to the client area by the ratio of the client size to the frame size, then to the screen in physical pixels, so scaling and display DPI do not shift clicks. Windows refuses input into a window of a process with higher integrity, such as one run as administrator, unless the host runs elevated too.
 /// On macOS the events are Core Graphics events (<see cref="MacInput"/>), which need the Accessibility permission.</remarks>
@@ -101,14 +118,21 @@ public sealed class InputInjector( nint window )
 	/// <param name="frameHeight">The height of the frame the coordinates refer to.</param>
 	/// <returns>False when the window or screen is gone, the frame size is unknown, the kind or button is unknown, or Windows refused the input.</returns>
 	/// <remarks>On a screen (<see cref="ScreenCatalog"/>), input goes wherever the user's focus is, as at the PC; no window is raised.</remarks>
-	public bool Send( StreamInput input, int frameWidth, int frameHeight )
+	public bool Send( StreamInput input, int frameWidth, int frameHeight ) => Deliver( input, frameWidth, frameHeight ) == InputOutcome.Sent;
+
+	/// <summary>Sends one event as <see cref="Send"/> does and tells how it fared, so a viewer can say why a click or key did nothing
+	/// (<see cref="DescribeRefusal"/>).</summary>
+	/// <param name="input">The event.</param>
+	/// <param name="frameWidth">The width of the frame the coordinates refer to.</param>
+	/// <param name="frameHeight">The height of the frame the coordinates refer to.</param>
+	public InputOutcome Deliver( StreamInput input, int frameWidth, int frameHeight )
 	{
 		if ( OperatingSystem.IsMacOS() )
 			return MacInput.Send( window, input, frameWidth, frameHeight );
 
 		var isScreen = ScreenCatalog.IsScreen( window );
 		if ( !ScreenCatalog.Exists( window ) )
-			return false;
+			return InputOutcome.Dropped;
 
 		using var dpi = StreamNative.EnterPhysicalPixels();
 		// Hovering needs no focus; raising the window on every move would also pull it over whatever the user looks at.
@@ -117,14 +141,14 @@ public sealed class InputInjector( nint window )
 			UpdateForeground();
 			// Keys and clicks go wherever the focus is, so they are dropped unless the streamed window, or a popup it owns, really has it.
 			if ( !IsForeground() )
-				return false;
+				return InputOutcome.Background;
 		}
 
 		if ( input.Kind == StreamInput.Key )
-			return SendKey( input.Vk, input.IsDown );
+			return SendKey( input.Vk, input.IsDown ) ? InputOutcome.Sent : InputOutcome.Dropped;
 
 		if ( !TryMapToScreen( input.X, input.Y, frameWidth, frameHeight, out var screen ) )
-			return false;
+			return InputOutcome.Dropped;
 
 		var desktop = (Left: StreamNative.GetSystemMetrics( StreamNative.VirtualScreenLeft ), Top: StreamNative.GetSystemMetrics( StreamNative.VirtualScreenTop ),
 			Width: StreamNative.GetSystemMetrics( StreamNative.VirtualScreenWidth ), Height: StreamNative.GetSystemMetrics( StreamNative.VirtualScreenHeight ));
@@ -137,7 +161,7 @@ public sealed class InputInjector( nint window )
 				break;
 			case StreamInput.Down or StreamInput.Up:
 				if ( ComputeButtonFlags( input.Button, input.Kind == StreamInput.Down ) is not { } button )
-					return false;
+					return InputOutcome.Dropped;
 
 				flags |= button.Flags;
 				data = button.Data;
@@ -147,7 +171,7 @@ public sealed class InputInjector( nint window )
 				data = input.Delta;
 				break;
 			default:
-				return false;
+				return InputOutcome.Dropped;
 		}
 
 		var mouse = new StreamNative.Input
@@ -155,7 +179,28 @@ public sealed class InputInjector( nint window )
 			Type = MouseType,
 			Data = new() { Mouse = new() { X = x, Y = y, MouseData = data, Flags = flags } },
 		};
-		return StreamNative.SendInput( 1, [mouse], Marshal.SizeOf<StreamNative.Input>() ) == 1;
+		return StreamNative.SendInput( 1, [mouse], Marshal.SizeOf<StreamNative.Input>() ) == 1 ? InputOutcome.Sent : InputOutcome.Dropped;
+	}
+
+	/// <summary>Describes, for the user who sent it, why the host did not deliver a click, wheel turn or key, when they can do something about it.</summary>
+	/// <param name="input">The event.</param>
+	/// <param name="outcome">How it fared (<see cref="Deliver"/>).</param>
+	/// <returns>The message, or null when the event went through, was dropped for a reason the user cannot act on, or is a move: a dropped move does
+	/// nothing the user would see, and a burst of them would only repeat the message.</returns>
+	public static string? DescribeRefusal( StreamInput input, InputOutcome outcome )
+	{
+		if ( input.Kind == StreamInput.Move )
+			return null;
+
+		var isMac = OperatingSystem.IsMacOS();
+		return outcome switch
+		{
+			InputOutcome.Denied when isMac => MacInput.ControlDenied,
+			InputOutcome.Background => isMac
+				? "macOS did not bring the window to the front, so Loom dropped the click or key. Click the window on the Mac it runs on, then try again."
+				: "Windows did not let Loom bring the window to the front, so Loom dropped the click or key. Click the window on the PC it runs on, then try again.",
+			_ => null,
+		};
 	}
 
 	/// <summary>Maps a point in frame pixels to a screen point in physical pixels, clamped inside the window's client area or the screen.</summary>

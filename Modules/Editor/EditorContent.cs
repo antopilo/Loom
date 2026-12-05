@@ -74,7 +74,7 @@ internal sealed class EditorContent : PanelContent
 			_index = state.TryGetProperty( "index", out var index ) && index.TryGetInt32( out var value ) ? Math.Clamp( value, 0, _history.Count - 1 ) : _history.Count - 1;
 		}
 		else if ( context.Input is string path )
-			Navigate( Path.GetFullPath( path ) );
+			Navigate( HostPath.GetFullPath( path ) );
 
 		if ( _history.Count == 0 )
 		{
@@ -107,7 +107,7 @@ internal sealed class EditorContent : PanelContent
 		var file = File;
 		file.Editor.TabWidth = settings.Get( EditorModule.TabWidth );
 		file.Editor.IndentWidth = settings.Get( EditorModule.TabWidth );
-		var name = Current.Length == 0 ? "Untitled" : Path.GetFileName( Current );
+		var name = Current.Length == 0 ? "Untitled" : HostPath.GetFileName( Current );
 
 		var header = new Row
 		{
@@ -286,14 +286,14 @@ internal sealed class EditorContent : PanelContent
 			return;
 
 		var host = _context.Host;
-		if ( !Path.IsPathFullyQualified( typed ) )
+		if ( !HostPath.IsFullyQualified( typed ) )
 		{
-			_saveAsError = $"Type the full path of a file on {host.Name}, such as C:\\folder\\file.txt.";
+			_saveAsError = $"Type the full path of a file on {host.Name}, such as {host.Platform switch { HostPlatform.Windows => @"C:\folder\file.txt", HostPlatform.MacOS => "/Users/you/folder/file.txt", _ => "/home/you/folder/file.txt" }}.";
 			_version.Value++;
 			return;
 		}
 
-		var path = Path.GetFullPath( typed );
+		var path = HostPath.GetFullPath( typed );
 		_isSaveAsChecking = true;
 		_saveAsError = null;
 		_version.Value++;
@@ -328,8 +328,8 @@ internal sealed class EditorContent : PanelContent
 	/// <returns>Why the path cannot take the file, or null when it can.</returns>
 	private static async Task<string?> CheckSaveAsAsync( IWorkspaceHost workspace, string hostName, string path, CancellationToken cancellationToken )
 	{
-		if ( Path.GetDirectoryName( path ) is not { } folder || !await workspace.DirectoryExistsAsync( folder, cancellationToken ).ConfigureAwait( false ) )
-			return $"{hostName} has no folder at {Path.GetDirectoryName( path ) ?? path}.";
+		if ( HostPath.GetDirectoryName( path ) is not { } folder || !await workspace.DirectoryExistsAsync( folder, cancellationToken ).ConfigureAwait( false ) )
+			return $"{hostName} has no folder at {HostPath.GetDirectoryName( path ) ?? path}.";
 
 		return (await workspace.StatAsync( path, cancellationToken ).ConfigureAwait( false )).IsDirectory ? $"{path} is a folder on {hostName}." : null;
 	}
@@ -431,7 +431,7 @@ internal sealed class EditorContent : PanelContent
 			new MenuSeparator(),
 			new MenuAction( OperatingSystem.IsWindows() ? "Show in Explorer" : $"Show in {FileManager.Name}", () => Choose( () => ShowInFileManager( Current ) ) ) { IsEnabled = hasPath && _context.Host.IsLocal },
 			new MenuAction( "Copy path", () => Choose( () => Copy( Current ) ) ) { IsEnabled = hasPath },
-			new MenuAction( "Copy relative path", () => Choose( () => Copy( Path.GetRelativePath( root!, Current ) ) ) ) { IsEnabled = root is not null },
+			new MenuAction( "Copy relative path", () => Choose( () => Copy( HostPath.GetRelativePath( root!, Current ) ) ) ) { IsEnabled = root is not null },
 		];
 		button.Children =
 		[
@@ -487,9 +487,9 @@ internal sealed class EditorContent : PanelContent
 	/// <summary>Finds the nearest folder above a file that holds a git repository, which relative paths start from; null when there is none.</summary>
 	private static async Task<string?> FindRepositoryAsync( IWorkspaceHost workspace, string path, CancellationToken cancellationToken )
 	{
-		for ( var directory = Path.GetDirectoryName( path ); directory is not null; directory = Path.GetDirectoryName( directory ) )
+		for ( var directory = HostPath.GetDirectoryName( path ); directory is not null; directory = HostPath.GetDirectoryName( directory ) )
 		{
-			if ( (await workspace.StatAsync( Path.Combine( directory, ".git" ), cancellationToken ).ConfigureAwait( false )).Exists )
+			if ( (await workspace.StatAsync( HostPath.Combine( directory, ".git" ), cancellationToken ).ConfigureAwait( false )).Exists )
 				return directory;
 		}
 		return null;
@@ -666,7 +666,7 @@ internal sealed class EditorContent : PanelContent
 		}
 		catch ( Exception failure ) when ( failure is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException )
 		{
-			error = $"Could not open {Path.GetFileName( path )}: {failure.Message}";
+			error = $"Could not open {HostPath.GetFileName( path )}: {failure.Message}";
 		}
 
 		string? repository;
@@ -715,9 +715,9 @@ internal sealed class EditorContent : PanelContent
 			_error = error;
 
 		var text = loaded.Text;
-		var newLine = text.Contains( "\r\n", StringComparison.Ordinal ) ? "\r\n" : text.Contains( '\n' ) ? "\n" : Environment.NewLine;
+		var newLine = text.Contains( "\r\n", StringComparison.Ordinal ) ? "\r\n" : text.Contains( '\n' ) ? "\n" : _context.Host.Platform == HostPlatform.Windows ? "\r\n" : "\n";
 		var editor = new TextEditorController( new TextDocument( text.Replace( "\r\n", "\n", StringComparison.Ordinal ) ) );
-		var file = new OpenFile( editor, loaded.Encoding, newLine, path.Length == 0 ? null : CodeHighlighter.FindForPath( path ) )
+		var file = new OpenFile( editor, loaded.Encoding, newLine, path.Length == 0 ? null : CodeHighlighter.FindForPath( HostPath.GetFileName( path ) ) )
 		{
 			SavedVersion = editor.Document.Version,
 			Repository = loaded.Repository,

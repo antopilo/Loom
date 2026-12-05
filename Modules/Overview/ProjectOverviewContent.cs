@@ -557,7 +557,7 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 	/// <summary>Lists each design folder with its variants and newest change, then shows them on the UI thread.</summary>
 	private async Task ScanDesignsAsync( IWorkspaceHost workspace, string project, CancellationToken cancellation )
 	{
-		var root = Path.Combine( project, ".lokn", "design" );
+		var root = HostPath.Combine( project, ".lokn", "design" );
 		var designs = new List<DesignEntry>();
 		try
 		{
@@ -565,7 +565,7 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 			{
 				foreach ( var folder in (await workspace.ListAsync( root, cancellation )).Where( entry => entry.IsDirectory ) )
 				{
-					var entries = await workspace.ListAsync( Path.Combine( root, folder.Name ), cancellation );
+					var entries = await workspace.ListAsync( HostPath.Combine( root, folder.Name ), cancellation );
 					var variants = entries.Count( entry => entry.IsDirectory && entry.Name != "exports" );
 					var modified = entries.Select( entry => entry.Modified ).Append( folder.Modified ).Max();
 					designs.Add( new DesignEntry( folder.Name, project, variants, new DateTimeOffset( DateTime.SpecifyKind( modified, DateTimeKind.Local ) ) ) );
@@ -603,7 +603,7 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 		{
 			_designWatch = workspace.Watch( folder, recursive: folder.EndsWith( "design", StringComparison.OrdinalIgnoreCase ), ( path, _ ) =>
 			{
-				if ( path.Contains( $"{Path.DirectorySeparatorChar}.lokn", StringComparison.OrdinalIgnoreCase ) )
+				if ( HostPath.ContainsPart( path, ".lokn" ) )
 					_context.Post( ScheduleScan );
 			} );
 		}

@@ -18,6 +18,8 @@ internal sealed record RevealInput( Blob Content, bool Animate, double DelayMs =
 /// an input snapshot that later builds reuse. The wrapper sizes like an ordinary block; overlays set <see cref="RevealInput.Cover"/>.
 /// Goo removes unmounted content at once, so nothing can animate out from here; an owner that controls the removal wraps the
 /// cell in <see cref="BuildExit"/>, keeps it for <see cref="ChatMotion.FastMs"/> while it leaves, then removes it.
+/// Where Loom draws like a native app (<see cref="VisualEffects.IsNative"/>) content appears and leaves at once, as a native list's rows do: a fade draws
+/// the content into a layer on every frame it plays, and the blur samples what is behind it.
 /// </remarks>
 internal sealed class Reveal : GuardedCell<RevealInput>
 {
@@ -46,7 +48,7 @@ internal sealed class Reveal : GuardedCell<RevealInput>
 			return;
 
 		_hasInput = true;
-		if ( !input.Animate )
+		if ( !input.Animate || VisualEffects.IsNative )
 			return;
 
 		_opacity = AnimateValue( 0.0 );
@@ -126,14 +128,22 @@ internal sealed class Reveal : GuardedCell<RevealInput>
 	/// <param name="content">The content that leaves; a <see cref="Reveal"/> goes inside, so its entrance and this exit move different elements.</param>
 	/// <param name="isLeaving">Whether the content fades out and sinks back by <see cref="ChatMotion.Rise"/>, the entrance reversed.</param>
 	/// <remarks>The wrapper is a plain container: Goo styles are write-only, so it cannot copy the content's flex sizing. Use it where the content needs none.</remarks>
-	internal static Container BuildExit( string key, Blob content, bool isLeaving ) => new()
-	{
-		Key = key,
-		Opacity = isLeaving ? 0 : 1,
-		Transform = isLeaving ? new PanelTransform { TranslateY = ChatMotion.Rise } : new PanelTransform(),
-		TransitionMs = ChatMotion.FastMs,
-		TransitionEasing = ChatMotion.Ease,
-		TransitionProperties = [TransitionProperty.Opacity, TransitionProperty.Transform],
-		Children = [content],
-	};
+	internal static Container BuildExit( string key, Blob content, bool isLeaving ) => VisualEffects.IsNative
+		? new()
+		{
+			Key = key,
+			// Hidden at once: content at no opacity draws nothing, and its owner removes it once the exit would have played.
+			Opacity = isLeaving ? 0 : 1,
+			Children = [content],
+		}
+		: new()
+		{
+			Key = key,
+			Opacity = isLeaving ? 0 : 1,
+			Transform = isLeaving ? new PanelTransform { TranslateY = ChatMotion.Rise } : new PanelTransform(),
+			TransitionMs = ChatMotion.FastMs,
+			TransitionEasing = ChatMotion.Ease,
+			TransitionProperties = [TransitionProperty.Opacity, TransitionProperty.Transform],
+			Children = [content],
+		};
 }

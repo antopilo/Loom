@@ -270,7 +270,9 @@ internal static class ChatIcons
 	private sealed record SpinnerInput( Color Color, int Size, double Width );
 
 	/// <summary>Turns a three-quarter arc once per period with a linear transition, so it spins smoothly between rare rebuilds.</summary>
-	/// <remarks>It turns while it is attended (<see cref="LiveMotion.IsAttended"/>) and otherwise comes to rest after the turn in progress.</remarks>
+	/// <remarks>It turns while it is attended (<see cref="LiveMotion.IsAttended"/>) and otherwise comes to rest after the turn in progress. Where Loom draws
+	/// like a native app (<see cref="VisualEffects.IsNative"/>) it steps an eighth of a turn at a time instead, as a native progress spinner does, so it
+	/// draws <see cref="NativeSteps"/> frames per turn rather than one per display refresh.</remarks>
 	private sealed class Spinner : GuardedCell<SpinnerInput>
 	{
 		/// <summary>Defines the time for one full turn in milliseconds.</summary>
@@ -279,7 +281,13 @@ internal static class ChatIcons
 		/// <summary>Defines how much of the ring the arc covers.</summary>
 		private const double ArcLength = 0.7;
 
-		/// <summary>Counts completed turns; each one adds a full rotation for the transition to animate.</summary>
+		/// <summary>Defines the steps per turn where Loom draws like a native app.</summary>
+		private const int NativeSteps = 8;
+
+		/// <summary>Gets the steps per turn: one smooth transition, or <see cref="NativeSteps"/> still steps where Loom draws like a native app.</summary>
+		private static int Steps => VisualEffects.IsNative ? NativeSteps : 1;
+
+		/// <summary>Counts completed steps; each one adds its share of a rotation, which the transition animates when a turn is one step.</summary>
 		private readonly State<int> _turns = new( 0 );
 
 		/// <summary>Starts and stops turning as the spinner comes into and out of view.</summary>
@@ -291,7 +299,7 @@ internal static class ChatIcons
 		/// <summary>Creates the spinner; a build that finds it attended starts it turning.</summary>
 		public Spinner() => _motion = new( UpdateTurning );
 
-		/// <summary>Starts a turn at once and one per period while live; otherwise stops after the turn in progress.</summary>
+		/// <summary>Starts a step at once and one per period while live; otherwise stops after the step in progress.</summary>
 		private void UpdateTurning( bool isLive )
 		{
 			_clock?.Dispose();
@@ -300,16 +308,19 @@ internal static class ChatIcons
 				return;
 
 			_turns.Value++;
-			_clock = Every( TurnMs, () => _turns.Value++ );
+			_clock = Every( TurnMs / Steps, () => _turns.Value++ );
 		}
 
-		/// <summary>Builds the arc at its next whole turn.</summary>
+		/// <summary>Builds the arc at its next step.</summary>
 		protected override Blob BuildView( SpinnerInput input )
 		{
 			_motion.Update( Host, LiveMotion.IsAttended( Host ) );
 			var arc = BuildStroke( Ring, input.Color, input.Width, input.Size );
 			arc.StrokeEnd = ArcLength;
-			arc.Transform = new PanelTransform { Rotate = _turns.Value * 360.0 };
+			arc.Transform = new PanelTransform { Rotate = _turns.Value * 360.0 / Steps };
+			if ( VisualEffects.IsNative )
+				return arc;
+
 			arc.TransitionMs = TurnMs;
 			arc.TransitionEasing = Easing.Linear;
 			arc.TransitionProperties = [TransitionProperty.Transform];

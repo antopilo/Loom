@@ -547,8 +547,11 @@ public sealed class RemoteClient
 		{
 			UpdatePairedReport( paired, Frame.ReadStrings( sync, "addrs" ), HostName );
 			Host.Host.Name = ComputeName( _paired ?? paired, HostName );
-			// A chat outside projects works in the host's home folder, never in a folder named after This PC's.
-			_store.HostHome = Frame.ReadString( sync, "home" );
+			// Paths, shells and keys follow the host's system; set before its workspace comes in, so panels that start on it read it. A chat outside
+			// projects, and a terminal without a folder, works in the host's home folder, never in a folder named after This PC's.
+			var home = Frame.ReadString( sync, "home" );
+			Host.Host.SetSystem( HostPlatforms.FromWire( Frame.ReadString( sync, "os" ) ), home );
+			_store.HostHome = home;
 		}
 		Scopes = carrier.Scopes;
 		Stream?.Bind( stream );

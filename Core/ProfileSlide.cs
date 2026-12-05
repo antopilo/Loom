@@ -8,7 +8,8 @@ namespace Lokn.Core;
 public sealed record ProfileSlideInput( SettingsProfile Profile, Blob Content );
 
 /// <summary>Swipes content that differs between profiles in from the side of the profile chosen: Personal from the right, Work from the left, like the switcher's order.</summary>
-/// <remarks>Wrap only what changes with the profile; actions both profiles share stay outside, so they keep still during a switch.</remarks>
+/// <remarks>Wrap only what changes with the profile; actions both profiles share stay outside, so they keep still during a switch. Where Loom draws like a
+/// native app (<see cref="VisualEffects.IsNative"/>) the content changes at once, since the fade draws all of it into a layer while it plays.</remarks>
 public sealed class ProfileSlide : GuardedCell<ProfileSlideInput>
 {
 	/// <summary>Defines the swipe's duration in milliseconds.</summary>
@@ -23,11 +24,11 @@ public sealed class ProfileSlide : GuardedCell<ProfileSlideInput>
 	/// <summary>Stores the profile shown, to tell which way a switch swipes.</summary>
 	private SettingsProfile? _profile;
 
-	/// <summary>Starts a swipe when the profile changes; the first input shows the content at rest.</summary>
+	/// <summary>Starts a swipe when the profile changes, unless Loom draws like a native app; the first input shows the content at rest.</summary>
 	protected override void InputChanged( ProfileSlideInput input )
 	{
 		_offset ??= Animate( 0.0 );
-		if ( _profile is { } previous && previous != input.Profile )
+		if ( _profile is { } previous && previous != input.Profile && !VisualEffects.IsNative )
 			_offset.Play( input.Profile > previous ? 1 : -1, 0, Motion.Tween( SlideMs, Easing.EaseOut ) );
 		_profile = input.Profile;
 	}
