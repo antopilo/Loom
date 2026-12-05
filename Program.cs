@@ -190,6 +190,7 @@ internal static class Program
 				window.X = Math.Max( 0, window.X - (InitialWidth - (int)MinimumSize.Width) / 2 );
 				window.Y = Math.Max( 0, window.Y - (InitialHeight - (int)MinimumSize.Height) / 2 );
 			} );
+			MacFullRedraw.Attach( window );
 		}
 		PerfTrace.Mark( "open" );
 		// The theme is part of the shell; it loads first so every module's views draw with it.

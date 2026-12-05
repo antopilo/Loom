@@ -167,7 +167,8 @@ as a normal workspace panel, with the titlebar, sidebar, and pane navigation sti
 available. **Open Settings** in the command palette opens the same panel.
 
 **Window backdrop** under Settings › Shell › Appearance chooses an opaque window,
-wallpaper-based **Mica**, or desktop-blurring **Acrylic**. Mica is the default.
+wallpaper-based **Mica**, or desktop-blurring **Acrylic**. Mica is the default. On a Mac
+the same two choices are named **Tinted** and **Translucent**, and on Linux there is one, **Glass**.
 The titlebar, sidebar, status bar, and space around opaque content panels reveal the
 material; unsupported system compositors use the theme's normal canvas color.
 
