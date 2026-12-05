@@ -179,7 +179,7 @@ internal sealed class HostMenuBar : IDisposable
 				if ( _isClosed )
 					return;
 			}
-			// SDL reads this when it starts AppKit: the daemon becomes a menu bar app, without a Dock icon or a menu of its own.
+			// SDL reads this when it starts AppKit: it then leaves the app's kind alone instead of making it a regular app with a menu of its own.
 			_ = SetEnvironment( "SDL_MAC_BACKGROUND_APP", "1", 1 );
 			Application.Configure( "Loom", typeof( HostMenuBar ).Assembly.GetName().Version?.ToString( 3 ) ?? "1.0.0", _applicationId );
 			// macOS asks for the notification service before the first window opens; it needs Loom.app's identity, which a bare build run from its
@@ -197,6 +197,9 @@ internal sealed class HostMenuBar : IDisposable
 				Size = new LayoutSize( 1, 1 ),
 			};
 			window.Open();
+			// An executable inside Loom.app starts as a regular app with a Dock icon, which the window's process needs. The daemon runs the same
+			// executable, so it gave Loom a second Dock icon; an accessory app has none and keeps its menu bar icon.
+			MakeAccessoryApp();
 		}
 		catch ( Exception error ) when ( error is GraphicsUnavailableException or InvalidOperationException or PlatformNotSupportedException )
 		{
@@ -425,6 +428,33 @@ internal sealed class HostMenuBar : IDisposable
 		image.CopyPixels( pixels );
 		return (pixels, image.Width, image.Height);
 	}
+
+	/// <summary>Defines <c>NSApplicationActivationPolicyAccessory</c>: an app without a Dock icon or menus of its own that still shows menu bar icons.</summary>
+	private const long AccessoryPolicy = 1;
+
+	/// <summary>Takes the daemon out of the Dock: sets AppKit's application, which SDL created when the window opened, to an accessory app.</summary>
+	private void MakeAccessoryApp()
+	{
+		var application = SendPointer( GetClass( "NSApplication" ), RegisterSelector( "sharedApplication" ) );
+		if ( application == 0 || SendBool( application, RegisterSelector( "setActivationPolicy:" ), AccessoryPolicy ) == 0 )
+			_actions.Log( "TRAY macOS refused to take the daemon out of the Dock" );
+	}
+
+	/// <summary>Finds an Objective-C class by name.</summary>
+	[DllImport( "/usr/lib/libobjc.A.dylib", EntryPoint = "objc_getClass" )]
+	private static extern nint GetClass( [MarshalAs( UnmanagedType.LPUTF8Str )] string name );
+
+	/// <summary>Finds or registers an Objective-C selector by name.</summary>
+	[DllImport( "/usr/lib/libobjc.A.dylib", EntryPoint = "sel_registerName" )]
+	private static extern nint RegisterSelector( [MarshalAs( UnmanagedType.LPUTF8Str )] string name );
+
+	/// <summary>Sends a message without arguments that returns an object.</summary>
+	[DllImport( "/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend" )]
+	private static extern nint SendPointer( nint receiver, nint selector );
+
+	/// <summary>Sends a message with one integer argument that returns a <c>BOOL</c>.</summary>
+	[DllImport( "/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend" )]
+	private static extern byte SendBool( nint receiver, nint selector, long value );
 
 	/// <summary>Sets a variable in the process's native environment, where SDL reads its hints; .NET keeps its own copy and never changes this one.</summary>
 	[DllImport( "libc", EntryPoint = "setenv", SetLastError = true )]

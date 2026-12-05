@@ -10,7 +10,7 @@ namespace Lokn;
 /// <remarks>
 /// Off unless the variable is set, so a normal start pays one environment read. Each line is <c>&lt;ms since the process started&gt; &lt;event&gt;</c>:
 /// a startup phase, <c>first-frame</c> once the window presented, <c>interactive</c> once the UI thread ran work queued after it, one
-/// <c>frames &lt;n&gt;</c> line per second with the frames presented in it, and the window's focus and state changes. A step, measured with
+/// <c>frames &lt;n&gt;</c> line per second with the frames presented in it, and the window's focus, state, visibility and occlusion changes. A step, measured with
 /// <see cref="Step"/>, writes <c>step &lt;name&gt; &lt;ms&gt; jit &lt;methods&gt; &lt;ms&gt;</c> when it ends: how long it took on its thread, and
 /// how many methods that thread compiled in it and for how long.
 /// </remarks>
@@ -134,6 +134,7 @@ internal static class PerfTrace
 		window.FocusChanged += isFocused => Mark( isFocused ? "focused" : "unfocused" );
 		window.StateChanged += state => Mark( "state " + state );
 		window.VisibilityChanged += isVisible => Mark( isVisible ? "visible" : "hidden" );
+		window.OcclusionChanged += occlusion => Mark( "occlusion " + occlusion );
 		_counter = new Timer( _ => Mark( "frames " + Interlocked.Exchange( ref _frames, 0 ) ), null, CountMs, CountMs );
 	}
 

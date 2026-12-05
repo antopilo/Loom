@@ -3,6 +3,16 @@
 Each release's section becomes its release notes: `scripts/installer.ps1` passes the section whose heading is the
 version being packed. Write for users: what changed for them, not how.
 
+## 0.4.45
+
+- **Longer battery life on a Mac while agents work.** A streaming reply no longer keeps Loom drawing at the display's full rate: the chat
+  shows new text as it arrives instead of sliding down to it, and replies update up to 20 times a second. A Loom window that is covered,
+  on another Space or behind a locked screen draws nothing until you see it again.
+- **Scrolling feels like a Mac app.** The trackpad moves the chat with your fingers, without lag, and a flick keeps scrolling after you
+  lift them.
+- **One Loom in the Dock.** The background service keeps only its menu bar icon, and Loom's Dock icon is the grey square app icon.
+- **⌘W closes the panel, not Loom.** In the main window ⌘W closes the active panel, as it closes a tab in other Mac apps.
+
 ## 0.4.44
 
 - **Correct drawing at clip edges on a Mac.** Content under a rotated clip, and the edge pixel of a clip that does not end on a whole

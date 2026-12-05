@@ -38,7 +38,9 @@ public sealed record MeasuredRowsSource<TRow>( IReadOnlyList<TRow> Rows, Func<TR
 /// keeps its place in the viewport when rows above it change height. While following the end, growth of up to one
 /// viewport glides to the new end, each frame closing a share of the distance left that grows with the frame's time
 /// (<see cref="GlideMs"/>), and lands on it exactly; an end that keeps moving is chased without restarting. The
-/// first placement, a resize, a longer distance or motion turned off still jump. Every change stays pending until <see cref="Commit"/>.
+/// first placement, a resize, a longer distance or motion turned off still jump, and so does every growth where Loom draws like a native app
+/// (<see cref="VisualEffects.IsNative"/>): a glide draws a frame per display refresh for about a quarter second after each update, so a reply
+/// streaming in kept the window drawing at the display rate for as long as an agent worked. Every change stays pending until <see cref="Commit"/>.
 /// </remarks>
 /// <typeparam name="TRow">The immutable row value.</typeparam>
 internal sealed class MeasuredRowsState<TRow> : VirtualState
@@ -238,7 +240,7 @@ internal sealed class MeasuredRowsState<TRow> : VirtualState
 	{
 		var distance = end - offset;
 		var isResized = Math.Abs( size.Width - _size.Width ) > Tolerance || Math.Abs( size.Height - _size.Height ) > Tolerance;
-		if ( _source is null || isResized || Motion.TimeScale <= 0 || distance <= Tolerance || distance > size.Height )
+		if ( _source is null || isResized || VisualEffects.IsNative || Motion.TimeScale <= 0 || distance <= Tolerance || distance > size.Height )
 			return end;
 
 		var now = Stopwatch.GetTimestamp();

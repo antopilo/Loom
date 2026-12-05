@@ -126,7 +126,8 @@ internal static class Program
 		var window = new Window
 		{
 			Title = bare is null ? "Loom" : "Loom (bare)",
-			IconPng = ReadIcon(),
+			// On macOS a window icon replaces the app's Dock icon, so Loom.app's own loom.icns, the mark on its dark plate at every size, shows there instead.
+			IconPng = OperatingSystem.IsMacOS() ? null : ReadIcon(),
 			// Windows and Linux get Loom's own frame and window controls; macOS keeps its native frame, with its rounded corners and traffic lights over
 			// Loom's content.
 			Decorated = WindowControls.AreNative,
@@ -194,6 +195,8 @@ internal static class Program
 				window.Size = new LayoutSize( InitialWidth, InitialHeight );
 				window.X = Math.Max( 0, window.X - (InitialWidth - (int)MinimumSize.Width) / 2 );
 				window.Y = Math.Max( 0, window.Y - (InitialHeight - (int)MinimumSize.Height) / 2 );
+				if ( OperatingSystem.IsMacOS() )
+					MacCloseKey.Attach( app, window );
 			} );
 		}
 		PerfTrace.Mark( "open" );

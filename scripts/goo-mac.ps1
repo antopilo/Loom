@@ -14,7 +14,7 @@ $env:LoknGooPath = pwsh scripts/goo-mac.ps1; pwsh scripts/publish.ps1
 #>
 param(
 	# The fork's tag or commit to build. Raise it, in this one place, to ship newer Goo changes.
-	[string] $Ref = 'loom-mac-4',
+	[string] $Ref = 'loom-mac-5',
 
 	# Where the fork is cloned and built.
 	[string] $Folder = ( Join-Path ( [IO.Path]::GetTempPath() ) "loom-goo-$Ref" )

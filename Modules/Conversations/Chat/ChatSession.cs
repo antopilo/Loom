@@ -857,8 +857,60 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 		}
 	}
 
-	/// <summary>Marshals every background RPC notification onto the UI thread while the session lives.</summary>
-	private void MarkFrameReceived( JsonElement frame ) => Post( () => UpdateFrame( frame ) );
+	/// <summary>Defines the shortest time between two applied updates of one streaming message, in milliseconds: at most 20 a second, about as often as
+	/// a reader notices text arrive, where a model streaming token by token sent several times that and each update drew a frame.</summary>
+	private const int StreamUpdateMs = 50;
+
+	/// <summary>Guards <see cref="_pendingUpdate"/>, which the RPC reader sets and the UI thread applies.</summary>
+	private readonly Lock _streamGate = new();
+
+	/// <summary>Holds the newest <c>message_update</c> not applied yet, or null; each carries the whole message so far, so a newer one replaces it.</summary>
+	private JsonElement? _pendingUpdate;
+
+	/// <summary>Marshals every background RPC notification onto the UI thread while the session lives, merging a message's streaming updates.</summary>
+	/// <remarks>Of a message's updates arriving within <see cref="StreamUpdateMs"/>, only the newest is applied. Any other frame, or an update of another
+	/// message, first sends the pending update on, so frames apply in the order they came.</remarks>
+	private void MarkFrameReceived( JsonElement frame )
+	{
+		var isUpdate = ReadText( frame, "type" ) == "message_update";
+		lock ( _streamGate )
+		{
+			if ( _pendingUpdate is { } pending )
+			{
+				if ( isUpdate && ReadText( pending, "messageId" ) == ReadText( frame, "messageId" ) )
+				{
+					_pendingUpdate = frame;
+					return;
+				}
+
+				_pendingUpdate = null;
+				Post( () => UpdateFrame( pending ) );
+			}
+
+			if ( isUpdate )
+			{
+				_pendingUpdate = frame;
+				_ = Task.Delay( StreamUpdateMs ).ContinueWith( _ => Post( ApplyPendingUpdate ), TaskScheduler.Default );
+				return;
+			}
+		}
+
+		Post( () => UpdateFrame( frame ) );
+	}
+
+	/// <summary>Applies the pending streaming update, if a later frame did not already send it on.</summary>
+	private void ApplyPendingUpdate()
+	{
+		JsonElement? update;
+		lock ( _streamGate )
+		{
+			update = _pendingUpdate;
+			_pendingUpdate = null;
+		}
+
+		if ( update is { } frame )
+			UpdateFrame( frame );
+	}
 
 	/// <summary>Applies full streaming snapshots and live tool state using stable backend identifiers.</summary>
 	internal void UpdateFrame( JsonElement frame )
