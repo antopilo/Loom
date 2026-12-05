@@ -237,7 +237,7 @@ internal sealed class UpdatesModule( ModuleHost host ) : ILoknModule
 		} ), null, _waitInterval, _waitInterval );
 	}
 
-	/// <summary>Closes Loom and restarts it on the downloaded version; the update's hook stops the daemon gracefully and starts it again afterwards.</summary>
+	/// <summary>Closes Loom and restarts it on the downloaded version; the daemon stops gracefully first and starts again afterwards.</summary>
 	private void Restart( LoknApplication app )
 	{
 		if ( app.Window is not { } window || !_appUpdater.Restart( window ) )

@@ -1,6 +1,10 @@
 # Text is stored with LF and checked out with CRLF, as .editorconfig asks.
 * text=auto eol=crlf
 
+# codesign cannot parse entitlements with CRLF line endings, so the bundle's property lists keep LF everywhere.
+*.entitlements text eol=lf
+*.plist text eol=lf
+
 # Binary files are never converted.
 *.png binary
 *.jpg binary

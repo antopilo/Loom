@@ -5,7 +5,7 @@
 <h1 align="center">Loom</h1>
 
 <p align="center">
-	A native Windows and Linux workspace for AI coding agents.<br>
+	A native Windows, macOS and Linux workspace for AI coding agents.<br>
 	Chats, terminals, Git, a browser and your own tools, docked side by side.
 </p>
 
