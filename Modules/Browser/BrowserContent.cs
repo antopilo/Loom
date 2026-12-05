@@ -2,16 +2,15 @@ using System.Diagnostics;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
-using Microsoft.Web.WebView2.Core;
 
 namespace Lokn.Modules.Browser;
 
-/// <summary>Shows session browser tabs: a tab strip and an address bar with navigation buttons over the selected tab's WebView2 page placed on the panel.</summary>
+/// <summary>Shows session browser tabs: a tab strip and an address bar with navigation buttons over the selected tab's page placed on the panel.</summary>
 /// <remarks>
 /// The tabs are the session's (<see cref="BrowserTabs"/>), which outlive the panel and the window; the panel shows some of them, each with this
 /// window's own page, and saves their ids. Closing a tab closes it in every window. Closing the panel leaves its tabs to the other windows of a daemon
 /// or paired host; in the <c>local</c> role, which has no other window, it closes those no other panel shows.
-/// Each page is a native child window over Lokn's window, so it stays hidden while a shell overlay must draw over its area.
+/// Each page is a native view over Lokn's window, so it stays hidden while a shell overlay must draw over its area.
 /// <see cref="BrowserView"/> keeps the selected tab's page on the panel's page area; the others, and every page while the panel or native surfaces are hidden, stay hidden.
 /// </remarks>
 internal sealed partial class BrowserContent : PanelContent
@@ -28,7 +27,7 @@ internal sealed partial class BrowserContent : PanelContent
 	/// <summary>Stores the panel's dispatch and lifetime.</summary>
 	private readonly PanelContext _context;
 
-	/// <summary>Stores the module that shares the WebView2 environment.</summary>
+	/// <summary>Stores the module that shares each host's browser engine.</summary>
 	private readonly BrowserModule _module;
 
 	/// <summary>Stores the settings profile whose cookies and history this panel's new tabs use, fixed when it opens.</summary>
@@ -98,7 +97,7 @@ internal sealed partial class BrowserContent : PanelContent
 	/// <summary>Gets the panel's dispatch and lifetime.</summary>
 	internal PanelContext Context => _context;
 
-	/// <summary>Gets the module that shares the WebView2 environment.</summary>
+	/// <summary>Gets the module that shares each host's browser engine.</summary>
 	internal BrowserModule Module => _module;
 
 	/// <summary>Gets the settings profile whose cookies and history the panel's new tabs use; never null for a browser.</summary>
@@ -183,11 +182,11 @@ internal sealed partial class BrowserContent : PanelContent
 			Padding = new Edges( theme.Spacing / 2, theme.Spacing ),
 			Children =
 			[
-				BuildButton( theme, "\uE72B", "Back", navigation.Back, () => tab?.Controller?.CoreWebView2.GoBack() ),
-				BuildButton( theme, "\uE72A", "Forward", navigation.Forward, () => tab?.Controller?.CoreWebView2.GoForward() ),
+				BuildButton( theme, "\uE72B", "Back", navigation.Back, () => tab?.Page?.GoBack() ),
+				BuildButton( theme, "\uE72A", "Forward", navigation.Forward, () => tab?.Page?.GoForward() ),
 				navigation.Loading
-					? BuildButton( theme, "\uE711", "Stop", true, () => tab?.Controller?.CoreWebView2.Stop() )
-					: BuildButton( theme, "\uE72C", "Reload", tab?.Controller is not null, () => tab?.Controller?.CoreWebView2.Reload() ),
+					? BuildButton( theme, "\uE711", "Stop", true, () => tab?.Page?.Stop() )
+					: BuildButton( theme, "\uE72C", "Reload", tab?.Page is not null, () => tab?.Page?.Reload() ),
 				new TextEntry
 				{
 					Key = "address",
@@ -311,24 +310,25 @@ internal sealed partial class BrowserContent : PanelContent
 			tab.Place( handle, tab == _selected.Value && !_isMenuOpen.Value ? _placement : null );
 	}
 
-	/// <summary>Hands Lokn's shortcuts, such as Ctrl+K and Ctrl+W, back to Lokn while a page has the keyboard; Ctrl+L or F6 leaves the page for the address bar.</summary>
+	/// <summary>Hands Lokn's shortcuts, such as Ctrl+K and Ctrl+W (Cmd on macOS), back to Lokn while a page has the keyboard; Ctrl+L or F6 leaves the page for the address bar.</summary>
 	/// <remarks>Every other key reaches the page, Escape included, so a page can close its own dialogs with it.</remarks>
-	internal void UpdateAccelerator( CoreWebView2AcceleratorKeyPressedEventArgs e )
+	internal void UpdateAccelerator( BrowserPage page, BrowserAccelerator e )
 	{
-		if ( e.KeyEventKind is not (CoreWebView2KeyEventKind.KeyDown or CoreWebView2KeyEventKind.SystemKeyDown) || _host is not var (window, handle) || BrowserKeys.Map( e.VirtualKey ) is not { } key )
+		if ( _host is not var (window, _) )
 			return;
 
-		var modifiers = BrowserKeys.ReadModifiers();
+		var key = e.Key;
+		var modifiers = e.Modifiers;
 		if ( ((key == Key.L && modifiers == KeyModifiers.Primary) || (key == Key.F6 && modifiers == KeyModifiers.None)) && _selected.Value?.IsImmersive != true )
 		{
 			e.Handled = true;
-			BrowserKeys.Focus( handle );
+			page.ReturnKeyboard();
 			_addressBar.Focus();
 			_addressBar.SelectText( 0, _selected.Value?.Address.Length ?? 0 );
 			return;
 		}
 
-		if ( !modifiers.Ctrl )
+		if ( !modifiers.HasPrimary )
 			return;
 
 		var isPalette = (key == Key.K && modifiers == KeyModifiers.Primary) || (key == Key.P && modifiers == KeyModifiers.PrimaryShift);
@@ -336,19 +336,19 @@ internal sealed partial class BrowserContent : PanelContent
 			return;
 
 		// Lokn's window takes the keyboard back first, so the palette or the next panel gets typing. The shortcut is replayed on a later pump:
-		// this event blocks the page until it returns, so Windows has not finished moving the keyboard yet.
+		// this event blocks the page until it returns, so the system has not finished moving the keyboard yet.
 		e.Handled = true;
-		BrowserKeys.Focus( handle );
+		page.ReturnKeyboard();
 		_context.Post( () =>
 		{
-			BrowserKeys.Reclaim( handle );
+			page.ReclaimKeyboard();
 			window.PlatformInput.KeyPress( key, modifiers );
 			window.PlatformInput.KeyRelease( key, modifiers );
 		} );
 	}
 
 	/// <summary>Clears Lokn's own keyboard focus once a page takes the keyboard, so the address bar or another control stops showing focus it no longer has.</summary>
-	/// <remarks>The page is a native window inside Lokn's, which stays the foreground window, so Goo is not told it lost the keyboard.</remarks>
+	/// <remarks>The page is a native view inside Lokn's window, which stays the foreground window, so Goo is not told it lost the keyboard.</remarks>
 	internal void UpdatePageFocus()
 	{
 		if ( _host is var (window, _) )
