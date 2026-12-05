@@ -4,7 +4,8 @@
 # and the Mac builds of the modules (modules-osx.json) to the "modules" release.
 #
 #   Push a tag:      git tag v0.2.0 && git push origin v0.2.0   (must match <Version> in Lokn.csproj)
-#   Or run it:       Actions › Release › Run workflow           (tick "modules only" for module updates alone)
+#   Or run it:       Actions › Release › Run workflow           (tick "modules only" for module updates alone; "platforms"
+#                    publishes Windows or macOS alone, and a later run of the other adds its packages to the same release)
 #
 # The Mac app is signed ad hoc unless these repository secrets hold a Developer ID (scripts/installer.ps1):
 #   MACOS_CERTIFICATES            base64 of a .p12 with the "Developer ID Application" and "Developer ID Installer" certificates and keys
@@ -23,6 +24,11 @@ on:
         description: Publish module updates only, not the app
         type: boolean
         default: false
+      platforms:
+        description: Which platforms to publish; one platform's release takes the other's packages when it runs later
+        type: choice
+        options: [both, windows, macos]
+        default: both
 
 permissions:
   contents: write
@@ -33,6 +39,8 @@ concurrency:
 
 jobs:
   release:
+    # A pushed tag publishes both platforms; "Run workflow" may pick one.
+    if: inputs.platforms != 'macos'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -59,6 +67,8 @@ jobs:
 
   release-macos:
     needs: release
+    # Runs after the Windows job, or alone when only macOS was picked and the Windows job was skipped.
+    if: always() && inputs.platforms != 'windows' && (needs.release.result == 'success' || needs.release.result == 'skipped')
     runs-on: macos-latest
     timeout-minutes: 45
     env:
