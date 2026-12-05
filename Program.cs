@@ -18,7 +18,7 @@ internal static class Program
 	private static readonly LayoutSize MinimumSize = new( 640, 400 );
 
 	/// <summary>Defines the app ID Windows groups Lokn's windows and notifications under.</summary>
-	private const string ApplicationId = "dev.lokn.desktop";
+	internal const string ApplicationId = "dev.lokn.desktop";
 
 	/// <summary>Names the marker file in the data folder that makes Loom open an opaque window, written when no GPU could present a transparent one.</summary>
 	private const string OpaqueWindowMarker = "opaque-window";
@@ -36,9 +36,9 @@ internal static class Program
 		var bare = BareInstance.Parse( args );
 		if ( bare is not null )
 			BareInstance.Enter( bare );
-		// --host runs the headless daemon (docs/remote.md). Velopack still locates the install, so the daemon takes module updates, but the daemon never
-		// applies a downloaded app update itself; the installer never passes --host, so its hook arguments still reach the desktop path below.
-		var isHost = OperatingSystem.IsWindows() && args.Contains( "--host" );
+		// --host runs the headless daemon (docs/remote.md), on Windows and macOS. Velopack still locates the install, so the daemon takes module updates, but
+		// the daemon never applies a downloaded app update itself; the installer never passes --host, so its hook arguments still reach the desktop path below.
+		var isHost = (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && args.Contains( "--host" );
 		// The installer starts Loom with a hook argument and expects it to exit at once, before any window or single-instance election.
 		// An update or uninstall first stops the user's daemon gracefully, so it saves its chats and releases the installed files; after an update the
 		// daemon starts again from the new build when it ran before the update or its sign-in entry is on, and uninstalling removes that entry, which
@@ -72,7 +72,7 @@ internal static class Program
 			VelopackApp.Build().SetArgs( args ).Run();
 		PerfTrace.Mark( "installer-hooks" );
 
-		if ( isHost && OperatingSystem.IsWindows() )
+		if ( isHost && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) )
 		{
 			HostRunner.Run( bare, isStop: args.Contains( "--stop" ) );
 			return;
@@ -91,7 +91,7 @@ internal static class Program
 		var version = typeof( Program ).Assembly.GetName().Version?.ToString( 3 ) ?? "1.0.0";
 		var dataFolder = LoknPaths.DataRoot;
 		// A restore the user asked for replaces the chats, so the daemon that holds them stops first and saves.
-		if ( OperatingSystem.IsWindows() && DataUpgrade.ReadPendingRestore( dataFolder ) is not null )
+		if ( (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && DataUpgrade.ReadPendingRestore( dataFolder ) is not null )
 			HostRunner.Stop( bare );
 		// Before anything reads or writes the data: copy a restore the user asked for back, and back the data up when a newer Loom first runs on it.
 		// The daemon does the same under the same mutex, so whichever starts first backs up once.

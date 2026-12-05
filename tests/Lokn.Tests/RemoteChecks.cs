@@ -36,7 +36,8 @@ internal static class RemoteChecks
 			await CheckMemoryRpcAsync();
 			await CheckBusyAsync();
 			CheckSendQueue();
-			await CheckPipeRpcAsync();
+			if ( DaemonControl.IsSupported )
+				await CheckPipeRpcAsync( folder );
 			await CheckWebSocketRpcAsync( folder );
 			await CheckHttpHostAsync();
 		}
@@ -66,6 +67,13 @@ internal static class RemoteChecks
 				CoreChecks.Check( security.AreAccessRulesProtected && rules.Length == 1 && rules[0].IdentityReference == WindowsIdentity.GetCurrent().User
 					&& rules[0].AccessControlType == AccessControlType.Allow, $"{Path.GetFileName( file )} grants only the current user, whatever its folder grants." );
 			}
+		}
+		else if ( OperatingSystem.IsMacOS() )
+		{
+			var devices = new DeviceStore( Path.Combine( folder, "keys", "devices.json" ) );
+			Pair( devices, created );
+			foreach ( var file in new[] { path, Path.Combine( folder, "keys", "devices.json" ) } )
+				CoreChecks.Check( File.GetUnixFileMode( file ) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), $"{Path.GetFileName( file )} is readable by the current user only (0600)." );
 		}
 	}
 
@@ -485,17 +493,34 @@ internal static class RemoteChecks
 		CoreChecks.Check( overflow && first.IsClosed, "A full send queue drops the connection." );
 	}
 
-	/// <summary>Checks requests, answers, errors and pushes over a real named pipe with a unique name.</summary>
-	private static async Task CheckPipeRpcAsync()
+	/// <summary>Checks requests, answers, errors and pushes over a real named pipe with a unique name, or on macOS a Unix domain socket in the folder.</summary>
+	/// <remarks>Named pipes with a user-only ACL exist on Windows, and the daemon's socket on macOS, as Loom does.</remarks>
+	[System.Runtime.Versioning.SupportedOSPlatform( "windows" )]
+	[System.Runtime.Versioning.SupportedOSPlatform( "macos" )]
+	private static async Task CheckPipeRpcAsync( string folder )
 	{
-		// Named pipes with a user-only ACL exist on Windows only, as Loom does.
-		if ( !OperatingSystem.IsWindows() )
-			return;
+		string name;
+		if ( OperatingSystem.IsWindows() )
+		{
+			name = PipeHost.ComputePipeName() + "-check-" + Guid.NewGuid().ToString( "N" )[..8];
+			CoreChecks.Check( PipeHost.ComputePipeName().StartsWith( "loom-host-S-1-", StringComparison.Ordinal ), "The pipe name carries the user's SID." );
+			CoreChecks.Check( PipeHost.ComputePipeName( @"C:\Bare" ) == PipeHost.ComputePipeName( @"c:\bare\" ) && PipeHost.ComputePipeName( @"C:\Bare" ) != PipeHost.ComputePipeName(), "A bare daemon's pipe name adds a stable hash of its folder." );
+		}
+		else
+		{
+			// The temporary folder is too deep for a socket path beside the check's other files.
+			name = Path.Combine( "/tmp", "lokn-pipe-" + Guid.NewGuid().ToString( "N" )[..8], "host.sock" );
+			CoreChecks.Check( PipeHost.ComputePipeName() == Path.Combine( Lokn.Core.LoknPaths.DefaultDataRoot, "host.sock" ), "The user's daemon listens on host.sock in the user's data folder." );
+			CoreChecks.Check( PipeHost.ComputePipeName( "/tmp/Bare" ) == "/tmp/Bare/host.sock" && PipeHost.ComputePipeName( "/tmp/Bare/" ) == "/tmp/Bare/host.sock",
+				"A bare daemon's socket is in its folder, with or without a trailing separator." );
+			var deep = "/tmp/" + new string( 'x', 120 );
+			CoreChecks.Check( PipeHost.ComputePipeName( deep ) == "loom-host-" + PipeHost.ComputeBareHash( deep ),
+				"A folder too deep for a socket path uses a name with its hash in the user's temporary folder." );
+		}
 
-		var name = PipeHost.ComputePipeName() + "-check-" + Guid.NewGuid().ToString( "N" )[..8];
-		CoreChecks.Check( PipeHost.ComputePipeName().StartsWith( "loom-host-S-1-", StringComparison.Ordinal ), "The pipe name carries the user's SID." );
-		CoreChecks.Check( PipeHost.ComputePipeName( @"C:\Bare" ) == PipeHost.ComputePipeName( @"c:\bare\" ) && PipeHost.ComputePipeName( @"C:\Bare" ) != PipeHost.ComputePipeName(), "A bare daemon's pipe name adds a stable hash of its folder." );
 		CoreChecks.Check( await PipeDialer.ConnectAsync( name, TimeSpan.FromMilliseconds( 200 ), CancellationToken.None ) is null, "Dialing an absent pipe answers null." );
+		if ( OperatingSystem.IsMacOS() )
+			LeaveStaleSocket( name );
 
 		var served = new TaskCompletionSource<IFrameConnection>( TaskCreationOptions.RunContinuationsAsynchronously );
 		var finished = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
@@ -508,8 +533,43 @@ internal static class RemoteChecks
 		var client = await PipeDialer.ConnectAsync( name, Patience, CancellationToken.None );
 		CoreChecks.Check( client is not null, "The pipe host accepts a client." );
 		var server = await served.Task.WaitAsync( Patience );
+		if ( OperatingSystem.IsMacOS() )
+		{
+			CoreChecks.Check( (File.GetUnixFileMode( name ) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0, "Only the user may connect to the daemon's socket." );
+			var isRefused = false;
+			try
+			{
+				await using var second = new PipeHost( name, _ => Task.CompletedTask );
+				second.Start();
+			}
+			catch ( UnauthorizedAccessException )
+			{
+				isRefused = true;
+			}
+			CoreChecks.Check( isRefused && File.Exists( name ), "A second daemon cannot take a socket another one listens on, nor delete it." );
+		}
 		await ExerciseAsync( server, client!, "named pipe" );
 		finished.TrySetResult();
+		if ( OperatingSystem.IsMacOS() )
+		{
+			await host.DisposeAsync();
+			RemoteGatewayChecks.TryDelete( Path.GetDirectoryName( name )! );
+		}
+	}
+
+	/// <summary>Leaves a socket file nobody listens on at a path, as a daemon that crashed does; the next pipe host must replace it.</summary>
+	[System.Runtime.Versioning.SupportedOSPlatform( "macos" )]
+	private static void LeaveStaleSocket( string path )
+	{
+		Directory.CreateDirectory( Path.GetDirectoryName( path )! );
+		var bound = path + ".bound";
+		using ( var socket = new Socket( AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified ) )
+		{
+			socket.Bind( new UnixDomainSocketEndPoint( bound ) );
+			// A socket file renamed away from where it was bound stays when the socket closes, as after a crash.
+			File.Move( bound, path );
+		}
+		CoreChecks.Check( File.Exists( path ), "A stale socket file is left for the pipe host to replace." );
 	}
 
 	/// <summary>Checks a device pairing, connecting and making requests through a WebSocket host on a loopback port the system picks, and a mapped GET path.</summary>
@@ -558,7 +618,9 @@ internal static class RemoteChecks
 	private static async Task CheckHttpHostAsync()
 	{
 		var port = FindFreePort();
-		var second = IPAddress.Parse( "127.0.0.2" );
+		// macOS has only 127.0.0.1 on its loopback interface, so the second address there is ::1.
+		var second = OperatingSystem.IsMacOS() ? IPAddress.IPv6Loopback : IPAddress.Parse( "127.0.0.2" );
+		var secondHost = new IPEndPoint( second, port ).ToString();
 		var echoed = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
 		await using var host = new WebSocketHost( [new IPEndPoint( IPAddress.Loopback, port ), new IPEndPoint( second, port )], async connection =>
 		{
@@ -569,17 +631,17 @@ internal static class RemoteChecks
 		} );
 		host.MapGet( "/hello", request => new HostResponse( 200 ) { Headers = { ["Content-Type"] = "text/plain" }, Body = Encoding.UTF8.GetBytes( "hi " + request["Host"] ) } );
 		host.Start();
-		CoreChecks.Check( host.Endpoints.Select( endpoint => endpoint.ToString() ).SequenceEqual( [$"127.0.0.1:{port}", $"127.0.0.2:{port}"] ), "The host listens on each address it is given." );
+		CoreChecks.Check( host.Endpoints.Select( endpoint => endpoint.ToString() ).SequenceEqual( [$"127.0.0.1:{port}", secondHost] ), "The host listens on each address it is given." );
 
 		using ( var http = new HttpClient() )
 		{
-			foreach ( var address in new[] { "127.0.0.1", "127.0.0.2" } )
+			foreach ( var address in new[] { $"127.0.0.1:{port}", secondHost } )
 			{
-				var text = await http.GetStringAsync( $"http://{address}:{port}/hello" ).WaitAsync( Patience );
-				CoreChecks.Check( text == $"hi {address}:{port}", $"The host serves mapped GET paths on {address}." );
+				var text = await http.GetStringAsync( $"http://{address}/hello" ).WaitAsync( Patience );
+				CoreChecks.Check( text == $"hi {address}", $"The host serves mapped GET paths on {address}." );
 			}
 
-			using var proxied = new HttpRequestMessage( HttpMethod.Get, $"http://127.0.0.2:{port}/hello" );
+			using var proxied = new HttpRequestMessage( HttpMethod.Get, $"http://{secondHost}/hello" );
 			proxied.Headers.Host = "desk.tail1234.ts.net";
 			using var proxiedAnswer = await http.SendAsync( proxied ).WaitAsync( Patience );
 			CoreChecks.Check( proxiedAnswer.StatusCode == HttpStatusCode.OK && await proxiedAnswer.Content.ReadAsStringAsync() == "hi desk.tail1234.ts.net",
@@ -594,7 +656,7 @@ internal static class RemoteChecks
 
 		using ( var socket = new ClientWebSocket() )
 		{
-			await socket.ConnectAsync( new Uri( $"ws://127.0.0.2:{port}/loom" ), CancellationToken.None ).WaitAsync( Patience );
+			await socket.ConnectAsync( new Uri( $"ws://{secondHost}/loom" ), CancellationToken.None ).WaitAsync( Patience );
 			await using var connection = new WebSocketConnection( socket, "host" );
 			await connection.SendMessageAsync( new CarrierMessage( true, "ping"u8.ToArray() ) );
 			var reply = await connection.ReceiveMessageAsync( CancellationToken.None ).WaitAsync( Patience );

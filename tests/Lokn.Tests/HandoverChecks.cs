@@ -28,9 +28,9 @@ internal static class HandoverChecks
 	{
 		CheckFailureWindow();
 		Console.WriteLine( $"PASS daemon failure count: {DaemonFailures.Limit} failures within {DaemonFailures.Window.TotalMinutes:0} minutes give up on the daemon, older ones no longer count, and the count starts over." );
-		if ( !OperatingSystem.IsWindows() )
+		if ( !DaemonControl.IsSupported )
 		{
-			Console.WriteLine( "SKIP live handover: the daemon runs on Windows only." );
+			Console.WriteLine( "SKIP live handover: the daemon runs on Windows and macOS only." );
 			return;
 		}
 
@@ -226,7 +226,7 @@ internal static class HandoverChecks
 		var seed = new LoknApplication( Path.Combine( bare, "settings.json" ) );
 		CoreChecks.Check( seed.Load( new OmpModule() ) && seed.Load( new FixtureModule( "remote", builder => builder.Setting( RemoteModule.Role ).Setting( RemoteModule.Tray ) ) ),
 			"The seed settings register." );
-		seed.Settings.Set( OmpModule.Executable, SettingsScope.Global, Path.Combine( AppContext.BaseDirectory, "Lokn.Tests.exe" ) );
+		seed.Settings.Set( OmpModule.Executable, SettingsScope.Global, RemoteGatewayChecks.FixtureExecutable );
 		seed.Settings.Set( RemoteModule.Tray, SettingsScope.Global, false );
 		seed.Settings.Set( RemoteModule.Role, SettingsScope.Global, role );
 		seed.Shutdown();
@@ -286,7 +286,7 @@ internal static class HandoverChecks
 	}
 
 	/// <summary>Reports whether the daemon of the data folder <see cref="LoknPaths.DataRoot"/> names runs.</summary>
-	private static bool DaemonIsRunning() => OperatingSystem.IsWindows() && DaemonControl.IsRunning;
+	private static bool DaemonIsRunning() => DaemonControl.IsSupported && DaemonControl.IsRunning;
 
 	/// <summary>Takes a bare folder's chats lock, or answers null while another process holds it.</summary>
 	private static DataLock? TakeLock( string bare ) => DataLock.TryTake( bare );

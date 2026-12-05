@@ -17,13 +17,18 @@ public sealed record CaptureWindow(
 	[property: JsonPropertyName( "w" )] int Width,
 	[property: JsonPropertyName( "h" )] int Height );
 
-/// <summary>Lists the host's visible top-level windows, the ones Alt+Tab would offer.</summary>
+/// <summary>Lists the host's visible top-level windows, the ones Alt+Tab would offer, or on macOS the window server's application windows on the current
+/// Space.</summary>
 public static class WindowCatalog
 {
 	/// <summary>Lists visible, titled, uncloaked top-level windows that are not tool windows, top of the Z order first.</summary>
-	/// <remarks>A minimized window is listed with its restored size, since starting a stream restores it.</remarks>
+	/// <remarks>A minimized window is listed with its restored size, since starting a stream restores it. On macOS a window macOS hides the title of, as it
+	/// does without the Screen Recording permission, is named after its app.</remarks>
 	public static IReadOnlyList<CaptureWindow> List()
 	{
+		if ( OperatingSystem.IsMacOS() )
+			return ListMac();
+
 		var windows = new List<CaptureWindow>();
 		var processes = new Dictionary<uint, string>();
 		var shell = StreamNative.GetShellWindow();
@@ -37,6 +42,22 @@ public static class WindowCatalog
 		};
 		_ = StreamNative.EnumWindows( visitor, 0 );
 		GC.KeepAlive( visitor );
+		return windows;
+	}
+
+	/// <summary>Lists this Mac's application windows on the current Space, front first, with their size in physical pixels.</summary>
+	[System.Runtime.Versioning.SupportedOSPlatform( "macos" )]
+	private static List<CaptureWindow> ListMac()
+	{
+		var windows = new List<CaptureWindow>();
+		foreach ( var window in MacDesktop.ListWindows() )
+		{
+			var title = window.Name.Length > 0 ? window.Name : window.Owner;
+			if ( title.Length == 0 )
+				continue;
+			var (width, height) = MacDesktop.ToPixels( window.Bounds );
+			windows.Add( new( window.Id, title, window.Owner, width, height ) );
+		}
 		return windows;
 	}
 

@@ -98,10 +98,11 @@ internal static class WorkspaceGuard
 	private static bool IsWithin( string path, string folder ) =>
 		path.StartsWith( Path.TrimEndingDirectorySeparator( folder ) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase );
 
-	/// <summary>Resolves the deepest existing part of a full path to its final path, through links, junctions and short names, and appends the rest.</summary>
+	/// <summary>Resolves the deepest existing part of a full path to its final path, through links, junctions and short names (on macOS through symbolic
+	/// links, such as <c>/tmp</c> to <c>/private/tmp</c>), and appends the rest.</summary>
 	internal static string Canonicalize( string full )
 	{
-		if ( !OperatingSystem.IsWindows() )
+		if ( !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() )
 			return full;
 
 		var existing = full;
@@ -114,9 +115,32 @@ internal static class WorkspaceGuard
 			rest = rest.Length == 0 ? Path.GetFileName( existing ) : Path.Combine( Path.GetFileName( existing ), rest );
 			existing = parent;
 		}
-		var final = ReadFinalPath( existing ) ?? existing;
+		var final = (OperatingSystem.IsWindows() ? ReadFinalPath( existing ) : ReadRealPath( existing )) ?? existing;
 		return Path.TrimEndingDirectorySeparator( rest.Length == 0 ? final : Path.Combine( final, rest ) );
 	}
+
+	/// <summary>Reads the path of an existing file or folder with every symbolic link resolved, or null when macOS cannot give it.</summary>
+	[SupportedOSPlatform( "macos" )]
+	private static string? ReadRealPath( string path )
+	{
+		var resolved = RealPath( path, 0 );
+		if ( resolved == 0 )
+			return null;
+		try
+		{
+			return Marshal.PtrToStringUTF8( resolved );
+		}
+		finally
+		{
+			// realpath allocates the result with malloc, which FreeHGlobal releases on Unix.
+			Marshal.FreeHGlobal( resolved );
+		}
+	}
+
+	/// <summary>Resolves every symbolic link, <c>.</c> and <c>..</c> of an existing path into a buffer it allocates when given none.</summary>
+	[SupportedOSPlatform( "macos" )]
+	[DllImport( "libc", EntryPoint = "realpath", SetLastError = true )]
+	private static extern nint RealPath( [MarshalAs( UnmanagedType.LPUTF8Str )] string path, nint resolved );
 
 	/// <summary>Reads the final path of an existing file or folder, without the <c>\\?\</c> prefix, or null when Windows cannot give it.</summary>
 	[SupportedOSPlatform( "windows" )]

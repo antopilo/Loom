@@ -36,7 +36,8 @@ public sealed record StreamInput(
 }
 
 /// <summary>Sends <see cref="StreamInput"/> events to one window with <c>SendInput</c>, bringing the window to the foreground before presses, releases, wheel turns and keys.</summary>
-/// <remarks>Frame pixels map to the client area by the ratio of the client size to the frame size, then to the screen in physical pixels, so scaling and display DPI do not shift clicks. Windows refuses input into a window of a process with higher integrity, such as one run as administrator, unless the host runs elevated too.</remarks>
+/// <remarks>Frame pixels map to the client area by the ratio of the client size to the frame size, then to the screen in physical pixels, so scaling and display DPI do not shift clicks. Windows refuses input into a window of a process with higher integrity, such as one run as administrator, unless the host runs elevated too.
+/// On macOS the events are Core Graphics events (<see cref="MacInput"/>), which need the Accessibility permission.</remarks>
 public sealed class InputInjector( nint window )
 {
 	/// <summary>Defines the INPUT type of mouse events.</summary>
@@ -102,6 +103,9 @@ public sealed class InputInjector( nint window )
 	/// <remarks>On a screen (<see cref="ScreenCatalog"/>), input goes wherever the user's focus is, as at the PC; no window is raised.</remarks>
 	public bool Send( StreamInput input, int frameWidth, int frameHeight )
 	{
+		if ( OperatingSystem.IsMacOS() )
+			return MacInput.Send( window, input, frameWidth, frameHeight );
+
 		var isScreen = ScreenCatalog.IsScreen( window );
 		if ( !ScreenCatalog.Exists( window ) )
 			return false;
@@ -186,6 +190,9 @@ public sealed class InputInjector( nint window )
 	/// <returns>False when the point cannot be mapped to the screen.</returns>
 	public async Task<bool> GlideAsync( double x, double y, int frameWidth, int frameHeight, CancellationToken cancellation )
 	{
+		if ( OperatingSystem.IsMacOS() )
+			return await MacInput.GlideAsync( window, x, y, frameWidth, frameHeight, cancellation ).ConfigureAwait( false );
+
 		StreamNative.NativePoint target, start;
 		using ( StreamNative.EnterPhysicalPixels() )
 		{
@@ -300,6 +307,9 @@ public sealed class InputInjector( nint window )
 	/// <returns>False when the window or screen is gone, the window could not be brought to the foreground, or Windows refused the input.</returns>
 	public bool SendText( string text )
 	{
+		if ( OperatingSystem.IsMacOS() )
+			return MacInput.SendText( window, text );
+
 		if ( !ScreenCatalog.Exists( window ) )
 			return false;
 
@@ -336,8 +346,11 @@ public sealed class InputInjector( nint window )
 
 	/// <summary>Reports whether Windows would refuse this process's input into a window: its process runs elevated, such as as administrator, and this one does not.</summary>
 	/// <param name="window">The window.</param>
+	/// <remarks>macOS refuses no single window; it refuses all input until the user trusts Loom in Accessibility (<see cref="MacInput.EnsureControl"/>).</remarks>
 	public static bool IsRefused( nint window )
 	{
+		if ( !OperatingSystem.IsWindows() )
+			return false;
 		if ( StreamNative.IsElevated( StreamNative.GetCurrentProcess() ) == true )
 			return false;
 

@@ -52,7 +52,7 @@ public sealed class LocalStreamSource : IStreamSource, IDisposable
 		var handle = (nint)window;
 		if ( ScreenCatalog.IsScreen( window ) )
 			throw new InvalidOperationException( "Loom cannot stream the screen of the PC it runs on." );
-		if ( _open is null && !StreamNative.IsWindow( handle ) )
+		if ( _open is null && !ScreenCatalog.Exists( window ) )
 			throw new InvalidOperationException( "The window was closed." );
 
 		CaptureSession? session = null;

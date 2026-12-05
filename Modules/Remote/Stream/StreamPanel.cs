@@ -27,7 +27,7 @@ public static class StreamPanel
 	public static void Register( ModuleBuilder builder, Func<PanelContext, IStreamSource?> source ) =>
 		builder.Panel( Id, Title, context => source( context ) is { } found
 			? new StreamContent( context, found, initial: ReadInput( context ) )
-			: new UnavailableContent( context.Host.IsLocal && !OperatingSystem.IsWindows() ), "\uE7F4", onHost: true );
+			: new UnavailableContent( context.Host.IsLocal && !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() ), "\uE7F4", onHost: true );
 
 	/// <summary>Shows a host's window streamed for an agent that works with it: in the stream panel already open for an agent on that host, switching it to
 	/// the window, or else in one opened beside the agent's panel. The active pane, and so the chat composer's focus, stays where it was.</summary>

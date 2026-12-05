@@ -277,7 +277,7 @@ public sealed class HostGateway
 		_app.Settings.Changed += FollowSettings;
 		NetworkChange.NetworkAddressChanged += MarkAddressesChanged;
 
-		if ( _paths.PipeName is { } pipeName && OperatingSystem.IsWindows() )
+		if ( _paths.PipeName is { } pipeName && DaemonControl.IsSupported )
 		{
 			var pipe = new PipeHost( pipeName, connection => RunConnectionAsync( connection, LocalDevice, LocalName, DeviceScopes.Controlling ) );
 			pipe.Failed += error => _post( () => _app.ReportError( "Remote pipe", error ) );

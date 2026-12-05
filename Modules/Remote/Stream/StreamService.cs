@@ -230,7 +230,7 @@ public sealed class StreamService : IHostService, IDisposable
 		if ( ListWindows is { } list )
 			return list();
 
-		return !OperatingSystem.IsWindows() ? [] : withScreens ? ScreenCatalog.ListSources() : WindowCatalog.List();
+		return !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() ? [] : withScreens ? ScreenCatalog.ListSources() : WindowCatalog.List();
 	}
 
 	/// <summary>Builds the capturer of a window or a screen, refusing ones that do not exist and platforms without capture.</summary>
@@ -240,7 +240,7 @@ public sealed class StreamService : IHostService, IDisposable
 		if ( CreateCapturer is { } create )
 			return create( window );
 
-		if ( !OperatingSystem.IsWindows() )
+		if ( !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() )
 			throw new RemoteException( RemoteErrors.Failed, "Window streaming needs Windows." );
 
 		if ( !ScreenCatalog.Exists( window ) )

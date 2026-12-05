@@ -6,8 +6,8 @@ using Windows.Graphics.Imaging;
 
 namespace Lokn.Modules.Remote;
 
-/// <summary>Encodes BGRA frames to JPEG and back with the Windows imaging component, for <c>cap.frame</c>.</summary>
-/// <remarks>Safe on any thread; the Windows Runtime calls run on the caller's thread pool.</remarks>
+/// <summary>Encodes BGRA frames to JPEG and back with the Windows imaging component, or Image I/O on macOS, for <c>cap.frame</c>.</summary>
+/// <remarks>Safe on any thread; the Windows Runtime calls run on the caller's thread pool, and macOS's on a thread-pool thread.</remarks>
 public static class JpegEncoder
 {
 #if LOKN_WINDOWS
@@ -27,7 +27,9 @@ public static class JpegEncoder
 		if ( OperatingSystem.IsWindowsVersionAtLeast( 10, 0, ImagingBuild ) )
 			return EncodeCoreAsync( frame, (float)Math.Clamp( quality, 0, 1 ), cancellation );
 #endif
-		throw new PlatformNotSupportedException( "JPEG encoding needs Windows 10 or later." );
+		if ( OperatingSystem.IsMacOS() )
+			return EncodeMacAsync( frame, Math.Clamp( quality, 0, 1 ), cancellation );
+		throw new PlatformNotSupportedException( "JPEG encoding needs Windows 10 or later, or macOS." );
 	}
 
 	/// <summary>Decodes a JPEG, or any format Windows decodes, to BGRA pixels.</summary>
@@ -41,8 +43,19 @@ public static class JpegEncoder
 		if ( OperatingSystem.IsWindowsVersionAtLeast( 10, 0, ImagingBuild ) )
 			return DecodeCoreAsync( data, cancellation );
 #endif
-		throw new PlatformNotSupportedException( "JPEG decoding needs Windows 10 or later." );
+		if ( OperatingSystem.IsMacOS() )
+			return DecodeMacAsync( data, cancellation );
+		throw new PlatformNotSupportedException( "JPEG decoding needs Windows 10 or later, or macOS." );
 	}
+
+	/// <summary>Encodes with Image I/O on a thread-pool thread.</summary>
+	[System.Runtime.Versioning.SupportedOSPlatform( "macos" )]
+	private static Task<byte[]> EncodeMacAsync( BgraFrame frame, double quality, CancellationToken cancellation ) =>
+		Task.Run( () => MacDesktop.EncodeJpeg( frame, quality ), cancellation );
+
+	/// <summary>Decodes with Image I/O on a thread-pool thread.</summary>
+	[System.Runtime.Versioning.SupportedOSPlatform( "macos" )]
+	private static Task<BgraFrame> DecodeMacAsync( byte[] data, CancellationToken cancellation ) => Task.Run( () => MacDesktop.DecodeImage( data ), cancellation );
 
 #if LOKN_WINDOWS
 	/// <summary>Encodes through <see cref="BitmapEncoder"/> into memory.</summary>

@@ -22,12 +22,28 @@ public static class ScreenCatalog
 
 	/// <summary>Determines whether a stream source still exists: a connected screen or an open window.</summary>
 	/// <param name="source">The <c>hwnd</c> of a <c>cap.start</c>.</param>
-	public static bool Exists( long source ) => IsScreen( source ) ? Find( source ) is not null : StreamNative.IsWindow( (nint)source );
+	public static bool Exists( long source )
+	{
+		if ( OperatingSystem.IsMacOS() )
+			return IsScreen( source ) ? -source <= MacDesktop.ListScreens().Count : MacDesktop.FindWindow( source ) is not null;
+		return IsScreen( source ) ? Find( source ) is not null : StreamNative.IsWindow( (nint)source );
+	}
 
 	/// <summary>Lists the connected screens, the main one first.</summary>
-	public static IReadOnlyList<CaptureWindow> List() =>
-		[.. ReadScreens().Select( ( screen, index ) => new CaptureWindow( -(index + 1), index == 0 ? $"Screen {index + 1} (main)" : $"Screen {index + 1}", "",
+	public static IReadOnlyList<CaptureWindow> List()
+	{
+		if ( OperatingSystem.IsMacOS() )
+			return ListMac();
+		return [.. ReadScreens().Select( ( screen, index ) => new CaptureWindow( -(index + 1), index == 0 ? $"Screen {index + 1} (main)" : $"Screen {index + 1}", "",
 			screen.Bounds.Right - screen.Bounds.Left, screen.Bounds.Bottom - screen.Bounds.Top ) )];
+	}
+
+	/// <summary>Lists this Mac's displays, the main one first, with their size in physical pixels.</summary>
+	[System.Runtime.Versioning.SupportedOSPlatform( "macos" )]
+	private static CaptureWindow[] ListMac() =>
+		[.. MacDesktop.ListScreens().Select( ( screen, index ) => (Index: index, Size: MacDesktop.ReadPixelSize( screen.Display ) ?? MacDesktop.ToPixels( screen.Bounds )) )
+			.Select( screen => new CaptureWindow( -(screen.Index + 1), screen.Index == 0 ? $"Screen {screen.Index + 1} (main)" : $"Screen {screen.Index + 1}", "",
+				screen.Size.Width, screen.Size.Height ) )];
 
 	/// <summary>Finds a screen's monitor handle and bounds in physical pixels, or null when no such screen is connected.</summary>
 	/// <param name="source">The screen's negative <c>hwnd</c>.</param>

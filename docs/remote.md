@@ -99,6 +99,27 @@ Loom is connected, which asks itself, is never announced later); a click opens L
 icon is added again when Explorer restarts (`TaskbarCreated`) and removed (`NIM_DELETE`) before the
 daemon exits; the log records `TRAY added` and `TRAY removed`.
 
+**macOS.** `Loom --host` works the same with these differences. The pipe is a Unix domain socket, `host.sock` in the
+data folder (a bare daemon's in its folder; a folder too deep for a socket path uses `loom-host-<hash>` in the user's
+temporary folder), which only the user may connect to; a socket a crashed daemon left behind is replaced, one another
+daemon listens on is refused. The mutex has the same name without `Local\` and is opened for every login session of the
+user (`NamedWaitHandleOptions`), since launchd starts the sign-in daemon in another session than the Dock's Loom. macOS
+has no named events: the daemon writes its process id to `host.pid` in the data folder once it holds the mutex and
+handles `SIGTERM`, and `--host --stop`, Loom and logging out stop it with `SIGTERM` (`STOP SIGTERM` in `host.log`). A
+daemon Loom starts leaves Loom's session (`setsid`), so it has no terminal and outlives the window. The sign-in entry
+is the LaunchAgent `~/Library/LaunchAgents/dev.lokn.desktop.host.plist` (`RunAtLoad`, no `KeepAlive`, graphical
+sessions only, with Loom's `TMPDIR`), written and deleted like the Run value; launchd reads it at the next sign-in. The
+icon is a status item in the menu bar (Goo `TrayIcon` on a hidden window that runs Goo's loop on the main thread, while
+the daemon's loop runs on its own thread; the daemon has no Dock icon), with the same menu, tooltip and dot; the log
+records `TRAY status <Goo status>`, `TRAY added` and `TRAY removed`. Its notifications use macOS's notification centre
+and need Loom.app's identity, so a bare daemon or a build run from its folder logs `TRAY notifications are unavailable`.
+Keys and pairing state are written with mode 0600. Window streams and the `window_*` tools list the window server's application
+windows on the current Space (`CGWindowListCopyWindowInfo`; without Screen Recording macOS hides their titles, so a window is named
+after its app) and the displays, capture them with Core Graphics and send JPEG (Image I/O; no H.264 encoder on macOS, so a viewer
+that asks for H.264 gets JPEG), and send input as Core Graphics events, raising the window through Accessibility. Capture needs
+Screen Recording and input needs Accessibility: without them Loom asks macOS to prompt once and refuses with a message naming the
+setting to allow. Screen resolution switches for a viewer, window icons in the picker and the control bar are Windows-only.
+
 `settings.json` is shared by the desktop and the daemon. `SettingsService` saves by merging:
 under the mutex `Local\Lokn.settings.<hash of the path>` it reads the file, applies only the
 values this process changed since it last read or wrote the file, and writes only when the

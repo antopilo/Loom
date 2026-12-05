@@ -9,7 +9,8 @@ namespace Lokn.Modules.Remote;
 public static class SecretFile
 {
 	/// <summary>Writes text through a temporary file that grants only the current user access, then moves it over <paramref name="path"/>, creating the folder.</summary>
-	/// <remarks>The temporary file's protected ACL moves with it, so a <c>--bare</c> folder on a shared or synced location does not expose the file.</remarks>
+	/// <remarks>The temporary file's protected ACL, or on macOS its mode 0600, moves with it, so a <c>--bare</c> folder on a shared or synced location does
+	/// not expose the file.</remarks>
 	public static void WriteAllText( string path, string text )
 	{
 		Directory.CreateDirectory( Path.GetDirectoryName( Path.GetFullPath( path ) )! );
@@ -21,9 +22,27 @@ public static class SecretFile
 		else
 			File.WriteAllBytes( temporary, bytes );
 #else
-		File.WriteAllBytes( temporary, bytes );
+		if ( OperatingSystem.IsMacOS() )
+			WriteUserOnly( temporary, bytes );
+		else
+			File.WriteAllBytes( temporary, bytes );
 #endif
 		File.Move( temporary, path, overwrite: true );
+	}
+
+	/// <summary>Creates or replaces a file that only its owner may read and write, mode 0600, and writes its bytes.</summary>
+	[UnsupportedOSPlatform( "windows" )]
+	private static void WriteUserOnly( string path, byte[] bytes )
+	{
+		File.Delete( path );
+		using var stream = new FileStream( path, new FileStreamOptions
+		{
+			Mode = FileMode.CreateNew,
+			Access = FileAccess.Write,
+			Share = FileShare.None,
+			UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+		} );
+		stream.Write( bytes );
 	}
 
 #if LOKN_WINDOWS

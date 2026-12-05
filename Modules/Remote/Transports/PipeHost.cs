@@ -1,16 +1,20 @@
 using System.IO.Pipes;
+using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using Lokn.Core;
 
 namespace Lokn.Modules.Remote;
 
-/// <summary>Accepts any number of plaintext connections on the daemon's named pipe, which only the current user can open.</summary>
-/// <param name="pipeName">The pipe name without <c>\\.\pipe\</c>, usually <see cref="ComputePipeName"/>.</param>
+/// <summary>Accepts any number of plaintext connections on the daemon's named pipe, which only the current user can open: a Windows named pipe, or on
+/// macOS a Unix domain socket in the data folder.</summary>
+/// <param name="pipeName">The pipe name without <c>\\.\pipe\</c>, or on macOS the socket's path, usually <see cref="ComputePipeName"/>.</param>
 /// <param name="accept">Runs each connection; it owns the connection and the pipe closes when it ends.</param>
 [SupportedOSPlatform( "windows" )]
+[SupportedOSPlatform( "macos" )]
 public sealed class PipeHost( string pipeName, Func<PipeConnection, Task> accept ) : IAsyncDisposable
 {
 	/// <summary>Ends the accept loop.</summary>
@@ -25,7 +29,15 @@ public sealed class PipeHost( string pipeName, Func<PipeConnection, Task> accept
 	/// <summary>Gets the pipe name.</summary>
 	public string PipeName => pipeName;
 
-	/// <summary>Builds the daemon's pipe name, <c>loom-host-&lt;user SID&gt;</c>, with <c>-&lt;hash&gt;</c> for a bare daemon.</summary>
+	/// <summary>Defines the socket's file name in the data folder on macOS.</summary>
+	private const string SocketFileName = "host.sock";
+
+	/// <summary>Defines the longest socket path macOS accepts, in bytes with the terminating null (<c>sockaddr_un.sun_path</c>).</summary>
+	private const int MaxSocketPathBytes = 104;
+
+	/// <summary>Builds the daemon's pipe name, <c>loom-host-&lt;user SID&gt;</c>, with <c>-&lt;hash&gt;</c> for a bare daemon. On macOS it is the socket
+	/// <c>host.sock</c> in the data folder (the bare folder, or the user's), which only its owner can enter; a folder whose path is too long for a
+	/// socket uses <c>loom-host-&lt;hash&gt;</c> in the user's own temporary folder instead.</summary>
 	/// <param name="bareFolder">The bare daemon's folder, or null for the user's daemon.</param>
 	public static string ComputePipeName( string? bareFolder = null )
 	{
@@ -33,7 +45,12 @@ public sealed class PipeHost( string pipeName, Func<PipeConnection, Task> accept
 		var name = "loom-host-" + WindowsIdentity.GetCurrent().User!.Value;
 		return bareFolder is null ? name : name + "-" + ComputeBareHash( bareFolder );
 #else
-		throw new PlatformNotSupportedException( "The Loom daemon is only supported on Windows." );
+		if ( !OperatingSystem.IsMacOS() )
+			throw new PlatformNotSupportedException( "The Loom daemon is only supported on Windows and macOS." );
+
+		var folder = Path.TrimEndingDirectorySeparator( Path.GetFullPath( bareFolder ?? LoknPaths.DefaultDataRoot ) );
+		var path = Path.Combine( folder, SocketFileName );
+		return Encoding.UTF8.GetByteCount( path ) < MaxSocketPathBytes ? path : "loom-host-" + ComputeBareHash( folder );
 #endif
 	}
 
@@ -54,6 +71,8 @@ public sealed class PipeHost( string pipeName, Func<PipeConnection, Task> accept
 	{
 		if ( _loop is not null )
 			throw new InvalidOperationException( "The pipe host has already started." );
+		if ( OperatingSystem.IsMacOS() )
+			RemoveStaleSocket();
 		var first = CreateServer( true );
 		_loop = Task.Run( () => AcceptLoopAsync( first ) );
 	}
@@ -66,7 +85,7 @@ public sealed class PipeHost( string pipeName, Func<PipeConnection, Task> accept
 			await loop.ConfigureAwait( false );
 	}
 
-	/// <summary>Creates one pipe instance whose ACL grants only the current user.</summary>
+	/// <summary>Creates one pipe instance whose ACL grants only the current user; on macOS a socket only the current user may connect to.</summary>
 	private NamedPipeServerStream CreateServer( bool first )
 	{
 #if LOKN_WINDOWS
@@ -75,8 +94,31 @@ public sealed class PipeHost( string pipeName, Func<PipeConnection, Task> accept
 		var options = PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : PipeOptions.None);
 		return NamedPipeServerStreamAcl.Create( pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, options, 0, 0, security );
 #else
-		throw new PlatformNotSupportedException( "The Loom daemon is only supported on Windows." );
+		// CurrentUserOnly refuses a client that runs as another user; FirstPipeInstance fails while another process listens on the socket.
+		var options = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly | (first ? PipeOptions.FirstPipeInstance : PipeOptions.None);
+		return new NamedPipeServerStream( pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, options );
 #endif
+	}
+
+	/// <summary>Deletes the socket file a daemon that crashed left behind, which nobody listens on any more and which would keep the socket from opening;
+	/// a socket another daemon listens on stays, so <see cref="CreateServer"/> fails as on Windows.</summary>
+	[SupportedOSPlatform( "macos" )]
+	private void RemoveStaleSocket()
+	{
+		var path = Path.IsPathRooted( pipeName ) ? pipeName : Path.Combine( Path.GetTempPath(), "CoreFxPipe_" + pipeName );
+		Directory.CreateDirectory( Path.GetDirectoryName( path )! );
+		if ( !File.Exists( path ) )
+			return;
+
+		try
+		{
+			using var probe = new Socket( AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified );
+			probe.Connect( new UnixDomainSocketEndPoint( path ) );
+		}
+		catch ( SocketException exception ) when ( exception.SocketErrorCode == SocketError.ConnectionRefused )
+		{
+			File.Delete( path );
+		}
 	}
 
 	/// <summary>Waits for a client on one instance, hands it to the handler, and opens the next instance, until stopped.</summary>
