@@ -3,6 +3,11 @@
 Each release's section becomes its release notes: `scripts/installer.ps1` passes the section whose heading is the
 version being packed. Write for users: what changed for them, not how.
 
+## 0.4.44
+
+- **Correct drawing at clip edges on a Mac.** Content under a rotated clip, and the edge pixel of a clip that does not end on a whole
+  pixel, now draw as they should; 0.4.43 could leave out a corner of rotated content or a pixel column at such an edge.
+
 ## 0.4.43
 
 - **Loom on a Mac is fast now.** Scrolling a long chat runs at around 90–100 frames per second instead of about 25, parts of the window no
