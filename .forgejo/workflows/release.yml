@@ -1,11 +1,13 @@
-# Publishes a release with scripts/release.ps1: the app as release v<Version>, and every module whose
-# <Version> is new to the "modules" release. Installed copies of Loom pick both up. The Windows job runs first;
+# Publishes a release with scripts/release.ps1 to this Forgejo repository: the app as release v<Version>, and every module whose
+# <Version> is new to the "modules" release. Installed copies of Loom pick both up. The Windows job runs first, on the owner's PC;
 # the macOS job then adds Loom-osx-Setup.pkg, Loom-osx.dmg and the osx update packages to the same release,
 # and the Mac builds of the modules (modules-osx.json) to the "modules" release.
 #
 #   Push a tag:      git tag v0.2.0 && git push origin v0.2.0   (must match <Version> in Lokn.csproj)
 #   Or run it:       Actions › Release › Run workflow           (tick "modules only" for module updates alone; "platforms"
 #                    publishes Windows or macOS alone, and a later run of the other adds its packages to the same release)
+#
+# RELEASE_TOKEN is a Forgejo access token with write access to this repository: release.ps1 creates the release and uploads with it.
 #
 # The Mac app is signed ad hoc unless these repository secrets hold a Developer ID (scripts/installer.ps1):
 #   MACOS_CERTIFICATES            base64 of a .p12 with the "Developer ID Application" and "Developer ID Installer" certificates and keys
@@ -30,9 +32,6 @@ on:
         options: [both, windows, macos]
         default: both
 
-permissions:
-  contents: write
-
 concurrency:
   group: release
   cancel-in-progress: false
@@ -49,14 +48,14 @@ jobs:
           # Every tag, so the script can find the last app release and what changed since.
           fetch-depth: 0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: https://github.com/actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
       - name: Release
         shell: pwsh
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           # The account service's address stays out of the source; the Account module is built with it (scripts/release.ps1).
           LOOM_SERVICE_URL: ${{ secrets.LOOM_SERVICE_URL }}
           MODULES_ONLY: ${{ inputs.modules-only }}
@@ -78,12 +77,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: https://github.com/actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
       # Goo's fork pins a newer SDK than Loom's global.json; both are installed side by side.
-      - uses: actions/setup-dotnet@v4
+      - uses: https://github.com/actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.404
 
@@ -119,7 +118,7 @@ jobs:
       - name: Release
         shell: pwsh
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           LOOM_SERVICE_URL: ${{ secrets.LOOM_SERVICE_URL }}
           MODULES_ONLY: ${{ inputs.modules-only }}
           LOOM_MAC_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}

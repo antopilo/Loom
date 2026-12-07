@@ -872,7 +872,7 @@ says to add the page to the Home Screen. It sends its subscription again on ever
 subscription of every paired device but `skipDevices` an RFC 8291 `aes128gcm` body (one 4096-byte record) holding
 `{ title, body, ch }`, with `TTL: 86400`, `Urgency: high` and `Authorization: vapid t=<JWT>, k=<key>`, where the
 JWT (RFC 8292, ES256) has `aud` = the endpoint's origin, `exp` = 12 hours ahead and
-`sub` = `https://github.com/antopilo/Loom` (Apple refuses a `localhost` contact). Posts use no proxy and follow no redirect, and connect only when
+`sub` = `https://git.antopilo.dev/antopilo/Loom` (Apple refuses a `localhost` contact). Posts use no proxy and follow no redirect, and connect only when
 every address the endpoint's name resolves to is public, so a subscription cannot reach this PC
 or its networks. Answers `404` and `410` drop the subscription; other failures
 raise `PushService.Failed`. The service worker shows the notification (tagged by chat) and a

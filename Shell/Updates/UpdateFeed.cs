@@ -5,11 +5,12 @@ namespace Lokn;
 
 /// <summary>Where Loom finds new versions of itself and of its modules, read from the <see cref="UpdatesModule.Source"/> setting.</summary>
 /// <remarks>
-/// The feed holds Velopack's application releases and a <c>modules.json</c> index with module DLLs beside it. On GitHub the application
-/// releases are the repository's releases and the module files are assets of the pre-release tagged <c>modules</c>, which Velopack skips
-/// because it reads stable releases only. A web address or a folder holds the application releases at its root and the module files in
-/// its <c>modules</c> folder; <c>scripts/release.ps1</c> writes both layouts. A Loom on macOS reads <c>modules-osx.json</c> instead, which
-/// lists modules built for macOS: a module can build differently per platform, such as Remote with its Windows window capture.
+/// The feed holds Velopack's application releases and a <c>modules.json</c> index with module DLLs beside it. On a GitHub or Forgejo
+/// repository the application releases are the repository's releases and the module files are assets of the pre-release tagged
+/// <c>modules</c>, which Velopack skips because it reads stable releases only. A web address or a folder holds the application releases
+/// at its root and the module files in its <c>modules</c> folder; <c>scripts/release.ps1</c> writes both layouts. A Loom on macOS reads
+/// <c>modules-osx.json</c> instead, which lists modules built for macOS: a module can build differently per platform, such as Remote
+/// with its Windows window capture.
 /// </remarks>
 /// <param name="App">The source Velopack reads application releases from.</param>
 /// <param name="ReadModuleFile">Reads a file of the module feed, such as <c>modules.json</c> or a module DLL, by name.</param>
@@ -18,13 +19,16 @@ internal sealed record UpdateFeed( IUpdateSource App, Func<string, CancellationT
 	/// <summary>Gets the module index file name: <c>modules.json</c>, or <c>modules-osx.json</c> on macOS.</summary>
 	internal static string IndexFile { get; } = OperatingSystem.IsMacOS() ? "modules-osx.json" : "modules.json";
 
-	/// <summary>Defines the tag of the GitHub release holding the module files.</summary>
+	/// <summary>Defines the tag of the repository release holding the module files.</summary>
 	internal const string ModulesTag = "modules";
+
+	/// <summary>Defines the hosts whose repositories serve releases through the Forgejo (Gitea) API: Loom's own, and the public Forgejo and Gitea hosts.</summary>
+	private static readonly string[] _forgeHosts = ["git.antopilo.dev", "codeberg.org", "gitea.com"];
 
 	/// <summary>Stores the client every download shares.</summary>
 	private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes( 5 ) };
 
-	/// <summary>Reads a feed from the setting's value: a GitHub repository address, another web address, or a folder.</summary>
+	/// <summary>Reads a feed from the setting's value: a GitHub or Forgejo repository address, another web address, or a folder.</summary>
 	/// <returns>The feed, or null when the value is blank and updates are off.</returns>
 	internal static UpdateFeed? Parse( string value )
 	{
@@ -34,13 +38,15 @@ internal sealed record UpdateFeed( IUpdateSource App, Func<string, CancellationT
 
 		if ( Uri.TryCreate( value, UriKind.Absolute, out var uri ) && uri.Scheme is "http" or "https" )
 		{
-			if ( string.Equals( uri.Host, "github.com", StringComparison.OrdinalIgnoreCase ) )
+			var isGithub = string.Equals( uri.Host, "github.com", StringComparison.OrdinalIgnoreCase );
+			if ( isGithub || _forgeHosts.Contains( uri.Host, StringComparer.OrdinalIgnoreCase ) )
 			{
 				var repository = uri.GetLeftPart( UriPartial.Path ).TrimEnd( '/' );
 				if ( repository.EndsWith( ".git", StringComparison.OrdinalIgnoreCase ) )
 					repository = repository[..^4];
 
-				return new( new GithubSource( repository, null, false ), ( name, token ) => DownloadAsync( $"{repository}/releases/download/{ModulesTag}/{name}", token ) );
+				IUpdateSource app = isGithub ? new GithubSource( repository, null, false ) : new GiteaSource( repository, null, false );
+				return new( app, ( name, token ) => DownloadAsync( $"{repository}/releases/download/{ModulesTag}/{name}", token ) );
 			}
 
 			var root = value.TrimEnd( '/' );

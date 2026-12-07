@@ -52,7 +52,8 @@ internal static class UpdateChecks
 		CheckCompatibility();
 		CheckSelection();
 		CheckFeed();
-		Console.WriteLine( "PASS module compatibility gate, version-independent binding to Core, newest-fitting update selection, refusal with fallback to the bundled module, staged updates, and downloading updates from a feed." );
+		CheckFeedSources();
+		Console.WriteLine( "PASS module compatibility gate, version-independent binding to Core, newest-fitting update selection, refusal with fallback to the bundled module, staged updates, downloading updates from a feed, and reading the update source." );
 	}
 
 	/// <summary>Verifies the gate passes a real module and reads module versions; refusals are checked through the host, which binds Core by name.</summary>
@@ -106,6 +107,16 @@ internal static class UpdateChecks
 		host.Stop();
 		app.Shutdown();
 		Directory.Delete( root, recursive: true );
+	}
+
+	/// <summary>Verifies the update source picks the release API of the repository's host: GitHub's, Forgejo's for the default feed, and plain files for any other web address.</summary>
+	private static void CheckFeedSources()
+	{
+		CoreChecks.Check( UpdateFeed.Parse( UpdatesModule.DefaultSource )?.App is Velopack.Sources.GiteaSource, "The default update source reads its releases through the Forgejo API." );
+		CoreChecks.Check( UpdateFeed.Parse( "https://git.antopilo.dev/antopilo/Loom.git/" )?.App is Velopack.Sources.GiteaSource { RepoUri.AbsoluteUri: "https://git.antopilo.dev/antopilo/Loom" },
+			"A Forgejo clone address with .git and a trailing slash reads the same repository." );
+		CoreChecks.Check( UpdateFeed.Parse( "https://github.com/antopilo/Loom" )?.App is Velopack.Sources.GithubSource, "A GitHub repository still reads its releases through the GitHub API." );
+		CoreChecks.Check( UpdateFeed.Parse( "https://example.com/loom" )?.App is Velopack.Sources.SimpleWebSource, "Any other web address is a plain feed of files." );
 	}
 
 	/// <summary>Verifies the updater downloads the newest version that fits from a folder feed, skipping a newer one that does not, and refuses a corrupt download.</summary>
