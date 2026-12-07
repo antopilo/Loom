@@ -695,7 +695,7 @@
 		} );
 		pen( 'end', [ [ x0 + 150, 592 ], [ x0 + 240, 620 ], [ x0 + 330, 580 ], [ x0 + 420, 610 ], [ x0 + total + 30, 576 ] ], seg( t, L0 + 0.4, L0 + 1.4 ), 1, 3.2, 9 );
 		pill( 'Built for Omp  ·  Windows 11', W / 2, 720, ease( seg( t, L0 + 0.9, L0 + 1.4 ) ) );
-		L.alpha( ease( seg( t, L0 + 1.4, L0 + 2.0 ) ), () => L.txt( 'github.com/antopilo/Loom', W / 2, 810, 28, '#3d4540', { align: 'center' } ) );
+		L.alpha( ease( seg( t, L0 + 1.4, L0 + 2.0 ) ), () => L.txt( 'git.antopilo.dev/antopilo/Loom', W / 2, 810, 28, '#3d4540', { align: 'center' } ) );
 	}
 
 	/* ======================================================================

@@ -1,5 +1,6 @@
-# Builds Loom and runs the headless check suites on every push to main and every pull request.
-# Window suites (-Ui, chat-view, startup …) need a desktop and a Vulkan GPU, which hosted runners lack.
+# Builds Loom and runs the headless check suites on every push to main and every pull request, on Forgejo Actions.
+# windows-latest and macos-latest are the owner's own PC and Mac, registered as Forgejo runners that run jobs on the machine itself.
+# Window suites (-Ui, chat-view, startup …) still stay out of CI: a job runs without a desktop session.
 # On a Mac it builds Loom and packs Loom.app, its installer package and disk image as a release would; the check suites still assume Windows in places, so they run on Windows only.
 name: CI
 
@@ -20,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@v4
+      - uses: https://github.com/actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
@@ -48,12 +49,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@v4
+      - uses: https://github.com/actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
       # Goo's fork pins a newer SDK than Loom's global.json; both are installed side by side.
-      - uses: actions/setup-dotnet@v4
+      - uses: https://github.com/actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.404
 

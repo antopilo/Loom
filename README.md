@@ -41,7 +41,7 @@ See [Using Loom](docs/features.md) for the full guide.
 
 ## Install
 
-Download `Loom-win-Setup.exe` from the [releases](https://github.com/antopilo/Loom/releases)
+Download `Loom-win-Setup.exe` from the [releases](https://git.antopilo.dev/antopilo/Loom/releases)
 and run it. It installs for the current user, needs no administrator rights and no .NET, and
 you can remove it from **Settings › Apps**. Your data in `%LOCALAPPDATA%\Lokn` stays when you
 uninstall. Loom updates itself and its modules in the background and asks before it applies
@@ -66,7 +66,7 @@ Git, worktree and change features.
 You need the .NET SDK 10.0.401 or a later 10.0.4xx patch, and PowerShell 7.
 
 ```powershell
-git clone https://github.com/antopilo/Loom.git
+git clone https://git.antopilo.dev/antopilo/Loom.git
 cd Loom
 pwsh scripts/run.ps1          # build and start Loom
 pwsh scripts/check.ps1        # build and run the default checks
@@ -92,12 +92,12 @@ Each script prints a final status line and exits non-zero when it fails. Run
 |`new-module.ps1`, `check-module.ps1`|Creates and compile-checks a source module|
 |`publish.ps1`|Self-contained build in `artifacts\publish\win-x64`, or `Loom.app` in `artifacts/publish/osx-arm64` on a Mac|
 |`installer.ps1`|Windows installer, or the Mac installer package and disk image, in `artifacts\installer`|
-|`release.ps1`|Publishes the app and new module versions to GitHub; `-DryRun` only shows what it would publish|
+|`release.ps1`|Publishes the app and new module versions to the Forgejo repository; `-DryRun` only shows what it would publish|
 
-GitHub Actions runs the build and the headless checks on every push and pull request, and builds
-`Loom.app` on a Mac (`.github/workflows/ci.yml`). Pushing a `v<Version>` tag, or running the
-**Release** workflow, publishes a release for Windows and then for macOS with `release.ps1`
-(`.github/workflows/release.yml`).
+Forgejo Actions runs the build and the headless checks on every push to `main` and every pull request, on a Windows PC
+and a Mac registered as runners, and builds `Loom.app` on the Mac (`.forgejo/workflows/ci.yml`). Pushing a `v<Version>`
+tag, or running the **Release** workflow, publishes a release for Windows and then for macOS with `release.ps1`
+(`.forgejo/workflows/release.yml`).
 
 ## How it is built
 
