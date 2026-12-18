@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -83,7 +84,7 @@ internal sealed class StitchMark : GuardedCell
 		return new Shape
 		{
 			Path = Seam,
-			Fit = ShapeFit.Contain,
+			Fit = ContentFit.Contain,
 			Width = Width,
 			Height = Height,
 			FlexShrink = 0,
@@ -91,11 +92,8 @@ internal sealed class StitchMark : GuardedCell
 			StrokeStart = Math.Min( tail, head ),
 			StrokeEnd = head,
 			// Dashes restart at the trimmed start, so their phase moves with it and the stitches stay put in the fabric.
-			Stroke = new VectorStroke( ThreadWidth, Theme.Current.Accent )
-			{
-				Cap = StrokeCap.Round,
-				Dashes = new DashPattern( [StitchLength, StitchGap], tail * Length ),
-			},
+			Stroke = new Stroke( new Paint( Theme.Current.Accent ), ThreadWidth, cap: StrokeCap.Round,
+				dashes: [StitchLength, StitchGap], dashOffset: tail * Length ),
 		};
 	}
 
@@ -108,7 +106,7 @@ internal sealed class StitchMark : GuardedCell
 			// A cycle reduced motion ended does not restart itself, so it plays again once motion is back.
 			if ( !isLive )
 				cycle.Pause();
-			else if ( cycle.Running )
+			else if ( cycle.IsRunning )
 				cycle.Resume();
 			else
 				Play();
@@ -131,7 +129,7 @@ internal sealed class StitchMark : GuardedCell
 	private bool IsStill() => Motion.TimeScale <= 0 || Host.Preferences.ReducedMotion == true;
 
 	/// <summary>Plays one cycle at an even speed; the easing is in the thread's ends, not in the clock.</summary>
-	private void Play() => _cycle?.Play( 0, 1, Motion.Tween( CycleMs, Easing.Linear ) );
+	private void Play() => _cycle?.Play( 0, 1, Motion.Tween( TimeSpan.FromMilliseconds( CycleMs ), Easing.Linear ) );
 
 	/// <summary>Eases a share from 0 to 1, clamped, slow at both ends.</summary>
 	private static double Ease( double share )

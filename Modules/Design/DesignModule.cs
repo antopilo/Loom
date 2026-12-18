@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Conversations;
 
@@ -450,7 +451,7 @@ public sealed partial class DesignModule : ILoknModule
 
 	/// <summary>Formats a color as CSS.</summary>
 	private static string Css( Color color ) =>
-		$"rgba({Math.Round( color.R * 255 )}, {Math.Round( color.G * 255 )}, {Math.Round( color.B * 255 )}, {color.A.ToString( System.Globalization.CultureInfo.InvariantCulture )})";
+		$"rgba({color.R}, {color.G}, {color.B}, {(color.A / 255.0).ToString( System.Globalization.CultureInfo.InvariantCulture )})";
 
 	/// <summary>Names a variant for the agent.</summary>
 	private static string Describe( string variant ) => variant.Length == 0 ? "main (index.html)" : variant;

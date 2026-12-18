@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Markdown;
 
@@ -49,7 +50,7 @@ public static partial class MarkdownView
 	private static Dictionary<string, int>? _footnotes;
 
 	/// <summary>Stores one run of visible inline text, its emphasis, the link it opens, and the color math gave it.</summary>
-	/// <remarks>A math box's background is dropped: Goo draws no background behind part of a text, and fails on one.</remarks>
+	/// <remarks>A math box's background is not rendered here; use <see cref="TextSpan.Style"/> if inline highlight backgrounds are needed.</remarks>
 	private readonly record struct InlineRun( string Text, InlineKind Kind, Uri? Link, Color? Color = null );
 
 	/// <summary>Stores one masked piece: its kind and its text.</summary>
@@ -119,9 +120,9 @@ public static partial class MarkdownView
 			{
 				// A code span split for its padded last character still gets one box.
 				if ( marks.Count > 0 && marks[^1] is { Boxed: true } box && box.Range.Start + box.Range.Length == offset )
-					marks[^1] = box with { Range = new TextRange( box.Range.Start, box.Range.Length + run.Text.Length ), Text = box.Text + run.Text };
+					marks[^1] = box with { Range = new TextRange( box.Range.Start, box.Range.Length + run.Text.Length ) };
 				else
-					marks.Add( new( new TextRange( offset, run.Text.Length ), run.Text, IsCode: true, Boxed: true, PadBefore: offset > 0, Glyph: null ) );
+					marks.Add( new( new TextRange( offset, run.Text.Length ), Boxed: true, Glyph: null ) );
 			}
 			else if ( run.Link is { } target && run.Text.Length > 0 )
 			{
@@ -129,22 +130,16 @@ public static partial class MarkdownView
 				// character before it leaves.
 				if ( previous is { Link: var before } && before == target && marks.Count > 0 && marks[^1] is { IsLink: true } joined
 					&& joined.Range.Start + joined.Range.Length == offset )
-					marks[^1] = joined with { Range = new TextRange( joined.Range.Start, joined.Range.Length + run.Text.Length ), Text = joined.Text + run.Text };
+					marks[^1] = joined with { Range = new TextRange( joined.Range.Start, joined.Range.Length + run.Text.Length ) };
 				else
-					marks.Add( new( new TextRange( offset, run.Text.Length ), run.Text, run.Kind.HasFlag( InlineKind.Code ), Boxed: false, PadBefore: false,
+					marks.Add( new( new TextRange( offset, run.Text.Length ), Boxed: false,
 						previous is { } prior && prior.Kind.HasFlag( InlineKind.Mention ) ? ComputeMentionGlyph( target ) : null, IsLink: true ) );
 			}
-			// Goo places ranges after bold text as if it were regular, so bold runs are marked to move what follows them on their line.
-			else if ( run.Kind.HasFlag( InlineKind.Bold ) && !run.Kind.HasFlag( InlineKind.Code ) && run.Text.Length > 0 )
-				marks.Add( new( new TextRange( offset, run.Text.Length ), run.Text, IsCode: false, Boxed: false, PadBefore: false, Glyph: null, Weight: EmphasisWeight ) );
 			if ( run.Link is { } link )
 				links.Add( (offset, offset + run.Text.Length, link) );
 			offset += run.Text.Length;
 			previous = run;
 		}
-		// Bold alone draws nothing, so it needs no layout reading.
-		if ( marks.TrueForAll( mark => mark.Weight > 0 ) )
-			marks.Clear();
 		if ( marks.Count == 0 && (openLink is null || links.Count == 0) )
 			return view;
 
@@ -173,7 +168,7 @@ public static partial class MarkdownView
 			int offset;
 			if ( CodeBoxes.FindLinkAt( handle, end ) is { } drawn )
 				offset = drawn;
-			else if ( handle.TryGetTextPositionAt( end, TextCoordinateSpace.Window, out var position ) )
+			else if ( handle.GetTextPositionAt( end, TextCoordinateSpace.Window ) is { } position )
 				offset = position.Offset;
 			else
 				return;
@@ -784,7 +779,7 @@ public static partial class MarkdownView
 			: kind.HasFlag( InlineKind.Code ) ? Theme.Current.AnsiMagenta
 			: kind.HasFlag( InlineKind.Note ) ? Theme.Current.Accent : Theme.Current.Text);
 		if ( alpha < 1 )
-			style.Color = color.WithAlpha( color.A * alpha );
+			style.Color = color.WithOpacity( (color.A / 255.0) * alpha );
 		else if ( color != Theme.Current.Text )
 			style.Color = color;
 		return style;

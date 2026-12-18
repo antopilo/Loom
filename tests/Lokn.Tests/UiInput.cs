@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Goo;
+using Goo.Embedding;
 
 namespace Lokn.Tests;
 
@@ -24,8 +25,11 @@ internal static class UiInput
 	internal static void Click( Window window, Func<AccessibilityNode?> find, Action pump, string what )
 	{
 		var (node, bounds) = Settle( window, find, pump, what );
-		Focus( window, node );
-		Press( window, bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2, PointerButton.Primary );
+		UiTestLoop.Invoke( () =>
+		{
+			Focus( window, node );
+			Press( window, bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2, PointerButton.Primary );
+		} );
 		pump();
 	}
 
@@ -39,7 +43,7 @@ internal static class UiInput
 
 	/// <summary>Finds the node with an identifier in the window's current accessibility tree, or null.</summary>
 	private static AccessibilityNode? FindById( Window window, AccessibilityId id ) =>
-		window.AccessibilityAdapter is SemanticAdapter { Tree.Root: { } root } ? Flatten( root ).FirstOrDefault( node => node.Id == id ) : null;
+		AccessibilityHost.GetAdapter( window ) is SemanticAdapter { Tree.Root: { } root } ? Flatten( root ).FirstOrDefault( node => node.Id == id ) : null;
 
 	/// <summary>Enumerates a semantic subtree in source order.</summary>
 	private static IEnumerable<AccessibilityNode> Flatten( AccessibilityNode node )
@@ -56,7 +60,7 @@ internal static class UiInput
 	/// reading the nodes from the window's <see cref="SemanticAdapter"/>.</summary>
 	internal static void Activate( Window window )
 	{
-		if ( window.AccessibilityAdapter is SemanticAdapter { Tree.Root: { } root } )
+		if ( AccessibilityHost.GetAdapter( window ) is SemanticAdapter { Tree.Root: { } root } )
 			Activate( window, Flatten( root ) );
 	}
 
@@ -70,11 +74,14 @@ internal static class UiInput
 	{
 		Click( window, find, pump, what );
 		// The click may have left another element focused, such as when it landed while the entry moved; the keys go to the entry.
-		if ( find() is { Focused: false } entry )
-			Focus( window, entry );
-		window.PlatformInput.KeyPress( Key.A, KeyModifiers.Primary );
-		window.PlatformInput.KeyRelease( Key.A );
-		window.PlatformInput.CommitText( text );
+		UiTestLoop.Invoke( () =>
+		{
+			if ( find() is { Focused: false } entry )
+				Focus( window, entry );
+			PlatformInput.For( window ).KeyPress( Key.A, KeyModifiers.Primary );
+			PlatformInput.For( window ).KeyRelease( Key.A );
+			PlatformInput.For( window ).CommitText( text );
+		} );
 		pump();
 	}
 
@@ -85,15 +92,18 @@ internal static class UiInput
 	/// <param name="modifiers">The modifiers held.</param>
 	internal static void PressKey( Window window, AccessibilityNode node, Key key, KeyModifiers modifiers )
 	{
-		Focus( window, node );
-		window.PlatformInput.KeyPress( key, modifiers );
-		window.PlatformInput.KeyRelease( key );
+		UiTestLoop.Invoke( () =>
+		{
+			Focus( window, node );
+			PlatformInput.For( window ).KeyPress( key, modifiers );
+			PlatformInput.For( window ).KeyRelease( key );
+		} );
 	}
 
 	/// <summary>Focuses a node in code, which also lets the window take native input again after it lost the system focus.</summary>
 	/// <returns>Whether the node took the focus; a node that takes none leaves the focus as it was.</returns>
 	internal static bool Focus( Window window, AccessibilityNode node ) =>
-		window.PerformAccessibilityAction( node.Id, new AccessibilityActionRequest( AccessibilityAction.Focus ) );
+		AccessibilityHost.PerformAction( window,  node.Id, new AccessibilityActionRequest( AccessibilityAction.Focus ) );
 
 	/// <summary>Lets the window take native input again after it lost the system focus, by focusing a node in code, for input that targets no focusable
 	/// node itself, such as a drag of a divider or a window shortcut: the node that has the focus keeps it, and otherwise the first enabled button takes it.</summary>
@@ -119,9 +129,9 @@ internal static class UiInput
 	internal static void Press( Window window, double x, double y, PointerButton button )
 	{
 		var (pixelX, pixelY) = (x * window.UiScale, y * window.UiScale);
-		window.PlatformInput.PointerMove( 1, PointerDevice.Mouse, pixelX, pixelY, KeyModifiers.None, 0.0f );
-		window.PlatformInput.PointerPress( 1, PointerDevice.Mouse, pixelX, pixelY, button, KeyModifiers.None, 0.0f );
-		window.PlatformInput.PointerRelease( 1, PointerDevice.Mouse, pixelX, pixelY, button, KeyModifiers.None, 0.0f );
+		PlatformInput.For( window ).PointerMove( 1, PointerDevice.Mouse, pixelX, pixelY, KeyModifiers.None, 0.0f );
+		PlatformInput.For( window ).PointerPress( 1, PointerDevice.Mouse, pixelX, pixelY, button, KeyModifiers.None, 0.0f );
+		PlatformInput.For( window ).PointerRelease( 1, PointerDevice.Mouse, pixelX, pixelY, button, KeyModifiers.None, 0.0f );
 	}
 
 	/// <summary>Waits until a node shows enabled, scrolls it into view, and waits until its visible bounds are the same across two pumps.</summary>
@@ -129,19 +139,19 @@ internal static class UiInput
 	internal static (AccessibilityNode Node, ElementRect Bounds) Settle( Window window, Func<AccessibilityNode?> find, Action pump, string what )
 	{
 		var clock = Stopwatch.StartNew();
-		AccessibilityNode? node;
-		while ( (node = find()) is not { Disabled: false } )
+		AccessibilityNode? node = null;
+		while ( (node = UiTestLoop.Invoke( find )) is not { Disabled: false } )
 		{
 			CoreChecks.Check( clock.Elapsed < SettleTimeout, $"{what} shows and is enabled ({(node is null ? "not shown" : "disabled")})." );
 			pump();
 		}
 
-		_ = window.PerformAccessibilityAction( node.Id, new AccessibilityActionRequest( AccessibilityAction.ScrollIntoView ) );
+		UiTestLoop.Invoke( () => AccessibilityHost.PerformAction( window, node.Id, new AccessibilityActionRequest( AccessibilityAction.ScrollIntoView ) ) );
 		ElementRect? previous = null;
 		while ( true )
 		{
 			pump();
-			node = find();
+			node = UiTestLoop.Invoke( find );
 			CoreChecks.Check( node is not null, $"{what} still shows while it settles." );
 			var bounds = node!.VisibleBounds ?? node.Bounds;
 			if ( bounds.Width > 0 && bounds.Height > 0 && previous == bounds )

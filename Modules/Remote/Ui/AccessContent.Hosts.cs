@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Remote;
 
@@ -232,7 +233,7 @@ internal sealed partial class AccessContent
 	{
 		var name = link.Host.Name;
 		var hostId = link.Host.Id;
-		return Cell.Mount<ConfirmDialogInput, ConfirmDialog>( "remove-host", new ConfirmDialogInput( _context.App, $"Remove {name}?",
+		return Cell.Mount<ConfirmDialogInput, ConfirmDialog>( new ConfirmDialogInput( _context.App, $"Remove {name}?",
 			$"Its chats and panels close in this Loom. {name} keeps this device until you revoke it there.", "Remove",
 			() => _context.Run( () =>
 			{
@@ -244,7 +245,7 @@ internal sealed partial class AccessContent
 			{
 				_removing = null;
 				_version.Value++;
-			} ) ) );
+			} ) ), "remove-host" );
 	}
 
 	/// <summary>Pairs with the host whose link was pasted and adds it, showing what failed, such as a used or expired link.</summary>

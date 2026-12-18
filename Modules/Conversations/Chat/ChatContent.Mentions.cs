@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -125,7 +126,7 @@ public sealed partial class ChatContent
 
 		_promptLayerState = (text, images);
 		var theme = Theme.Current;
-		var spans = new List<TextStyleSpan>();
+		var spans = new List<TextStyleRange>();
 		foreach ( var (start, length, isImage) in ComputePromptMarks( text, images ) )
 			spans.Add( new( $"mark:{start}", new( start, length ), new Style { Color = isImage ? theme.AnsiMagenta : theme.AnsiBlue } ) );
 		_promptLayer.ReplaceStyles( spans );
@@ -253,7 +254,7 @@ public sealed partial class ChatContent
 			BackgroundColor = theme.Raised,
 			Children = children,
 		};
-		return Cell.Mount<RevealInput, Reveal>( "conversation-mentions-reveal", new( card, true ) );
+		return Cell.Mount<RevealInput, Reveal>( new( card, true ), "conversation-mentions-reveal" );
 	}
 
 	/// <summary>Builds one file row: its name, then its folder muted, highlighted when selected.</summary>
@@ -269,12 +270,12 @@ public sealed partial class ChatContent
 			FlexDirection = FlexDirection.Row,
 			AlignItems = AlignItems.Center,
 			// A button centers its content by default; file names read down a left edge, as the command list does.
-			JustifyContent = JustifyContent.FlexStart,
+			JustifyContent = JustifyContent.Start,
 			Gap = theme.Spacing,
 			Padding = new Edges( 0, theme.Spacing ),
 			BorderRadius = theme.Radius,
 			BackgroundColor = isSelected ? theme.Hover : theme.Raised,
-			TransitionMs = ChatMotion.FastMs,
+			TransitionDuration = TimeSpan.FromMilliseconds( ChatMotion.FastMs ),
 			TransitionEasing = ChatMotion.Ease,
 			TransitionProperties = [TransitionProperty.BackgroundColor],
 			Color = theme.Text,
@@ -334,7 +335,7 @@ public sealed partial class ChatContent
 		var mention = file.Contains( ' ' ) ? $"@\"{file}\" " : $"@{file} ";
 		_composer.Selection = new( new( _mentionStart, TextAffinity.Downstream ), new( caret, TextAffinity.Downstream ) );
 		_composer.Execute( new TextCommand( TextCommandKind.Insert, mention, false ) );
-		_composer.Focus();
+		_promptHandle.Focus();
 		UpdateMentionQuery();
 		UpdatePromptLayer();
 		MarkChanged();

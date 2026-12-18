@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Files;
 
@@ -175,7 +176,7 @@ internal sealed partial class FileTreeContent
 			AccessibilityName = $"{name} {mode.Name}",
 			Children = [content is null
 				? new Text { Content = $"{mode.Name} could not open: {failure}", Color = Theme.Current.Muted, Padding = Theme.Current.Spacing * 2 }
-				: Cell.Mount<ModeSurfaceInput, ModeSurface>( "mode:" + mode.Key, new( content, Root, mode.Name ) )],
+				: Cell.Mount<ModeSurfaceInput, ModeSurface>( new( content, Root, mode.Name ), "mode:" + mode.Key )],
 		};
 	}
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Projects;
 
@@ -309,7 +310,7 @@ internal sealed partial class ProjectOverviewContent
 		Blob[] picture = _painting.Value is { } source
 			?
 			[
-				new Image { Key = "painting", Source = source, Fit = ImageFit.Cover, Position = PositionType.Absolute, Left = 0, Top = 0, Right = 0, Bottom = 0 },
+				new Image { Key = "painting", Source = source, Fit = ContentFit.Cover, Position = PositionType.Absolute, Left = 0, Top = 0, Right = 0, Bottom = 0 },
 				new Container
 				{
 					Key = "shade",
@@ -318,7 +319,7 @@ internal sealed partial class ProjectOverviewContent
 					Top = 0,
 					Right = 0,
 					Bottom = 0,
-					BackgroundGradient = new RadialGradient( Color.Black.WithAlpha( TitleShade ), Color.Black.WithAlpha( TitleShade / 2 ), Color.Black.WithAlpha( 0 ) ),
+					BackgroundGradient = new RadialGradient( Color.Black.WithOpacity( TitleShade ), Color.Black.WithOpacity( TitleShade / 2 ), Color.Black.WithOpacity( 0 ) ),
 				},
 			]
 			: [];
@@ -399,7 +400,7 @@ internal sealed partial class ProjectOverviewContent
 		credit.FlexBasis = 0;
 		credit.TextAlign = TextAlign.Right;
 		credit.Padding = new Edges( 4, 0, 0, 0 );
-		return new Row { Key = "lede", Gap = 40, AlignItems = AlignItems.FlexStart, Padding = new Edges( 14, 0, 0, 0 ), Children = [lede, credit] };
+		return new Row { Key = "lede", Gap = 40, AlignItems = AlignItems.Start, Padding = new Edges( 14, 0, 0, 0 ), Children = [lede, credit] };
 	}
 
 	/// <summary>Builds one margin beside the column with a text set along it, turned to face the column, level with the painting's middle.</summary>
@@ -431,7 +432,7 @@ internal sealed partial class ProjectOverviewContent
 						FontStyle = FontStyle.Italic,
 						FontSize = 32,
 						Color = BriefPaper.Current.Ink,
-						Transform = new PanelTransform { Rotate = rotation },
+						Transform = new Transform { Rotate = rotation },
 					},
 				],
 			},

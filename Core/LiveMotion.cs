@@ -21,7 +21,7 @@ public static class LiveMotion
 	public static bool IsSeen( Window window )
 	{
 		// Windows without the shell, such as checks and popup windows, have no provider: their views are shown.
-		if ( !IsShown.TryRead( window, out _ ) )
+		if ( !IsShown.HasValue( window ) )
 			IsShown.Set( window, true );
 
 		return IsShown.Read() && window.State != WindowState.Minimized;
@@ -51,7 +51,7 @@ public sealed class MotionSwitch( Action<bool> apply )
 		if ( isLive != _wanted )
 		{
 			_wanted = isLive;
-			window.Post( Apply );
+			Application.Post( Apply );
 		}
 
 		return isLive;

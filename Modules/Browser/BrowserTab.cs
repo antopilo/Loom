@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Browser;
 
@@ -178,10 +179,12 @@ internal sealed partial class BrowserTab
 
 	/// <summary>Shows the page at a placement in Lokn's window pixels, or hides it with null, creating the page the first time it is shown once the session has the tab.</summary>
 	/// <remarks>Hiding a page that holds the keyboard gives it back to Lokn's window: the system leaves it on the hidden page, where typing goes nowhere.</remarks>
-	internal void Place( nint parent, System.Drawing.Rectangle? placement )
+	internal void Place( nint parent, System.Drawing.Rectangle? placement, object? visualTarget = null )
 	{
 		if ( Page is { } page )
 		{
+			if ( page.UsesGpuSurface )
+				page.AttachVisualTarget( placement is not null ? visualTarget : null );
 			page.Place( placement );
 			if ( placement is null )
 				page.ReleaseKeyboard( _hasFocus );
@@ -192,7 +195,7 @@ internal sealed partial class BrowserTab
 		if ( placement is not null && !_isStarting && !IsClosed && Info is not null )
 		{
 			_isStarting = true;
-			_ = StartAsync( parent );
+			_ = StartAsync( parent, visualTarget is not null );
 		}
 	}
 
@@ -246,12 +249,12 @@ internal sealed partial class BrowserTab
 	}
 
 	/// <summary>Creates the page in the tab's profile, wires its events, and loads the session's address.</summary>
-	private async Task StartAsync( nint parent )
+	private async Task StartAsync( nint parent, bool composition )
 	{
 		var context = _owner.Context;
 		try
 		{
-			var page = await _owner.Module.GetEngine( _owner.Host ).CreatePageAsync( parent, $"{Info?.Profile ?? _owner.Profile}" );
+			var page = await _owner.Module.GetEngine( _owner.Host ).CreatePageAsync( parent, $"{Info?.Profile ?? _owner.Profile}", composition );
 			if ( context.Lifetime.IsCancellationRequested || IsClosed )
 			{
 				page.Close();
@@ -262,6 +265,7 @@ internal sealed partial class BrowserTab
 
 			Page = page;
 			page.SetBackground( Theme.Current.Panel );
+			page.CursorChanged += cursor => context.Run( () => _owner.UpdateCursor( page, cursor ) );
 			page.AcceleratorKeyPressed += e => context.Run( () => _owner.UpdateAccelerator( page, e ) );
 			page.GotFocus += () => context.Run( UpdateGotFocus );
 			page.LostFocus += () => context.Run( () => _hasFocus = false );
@@ -410,7 +414,7 @@ internal sealed partial class BrowserTab
 	private static void PostTheme( BrowserPage page )
 	{
 		var theme = Theme.Current;
-		static string Hex( Color color ) => $"#{(int)Math.Round( color.R * 255 ):x2}{(int)Math.Round( color.G * 255 ):x2}{(int)Math.Round( color.B * 255 ):x2}";
+		static string Hex( Color color ) => $"#{color.R:x2}{color.G:x2}{color.B:x2}";
 		try
 		{
 			page.PostMessage( JsonSerializer.Serialize( new

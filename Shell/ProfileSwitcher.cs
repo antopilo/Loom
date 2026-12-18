@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -108,7 +109,7 @@ internal sealed class ProfileSwitcher : GuardedCell<ProfileSwitcherInput>
 			BorderRadius = ButtonSize / 2.0,
 			BackgroundColor = isActive ? theme.Hover : Color.Transparent,
 			Opacity = isActive ? 1 : InactiveOpacity,
-			TransitionMs = 120,
+			TransitionDuration = TimeSpan.FromMilliseconds( 120 ),
 			TransitionProperties = [TransitionProperty.Opacity, TransitionProperty.BackgroundColor],
 			Focusable = true,
 			Cursor = Cursor.Pointer,
@@ -129,11 +130,6 @@ internal sealed class ProfileSwitcher : GuardedCell<ProfileSwitcherInput>
 				item.PreventDefault();
 				UpdateEditing( profile );
 			},
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Activate ),
-				new( Key.Space, KeyModifiers.None, Activate ),
-			],
 			Children = [BuildIcon( profile, icon )],
 		};
 	}
@@ -144,7 +140,7 @@ internal sealed class ProfileSwitcher : GuardedCell<ProfileSwitcherInput>
 		var theme = Theme.Current;
 		void Choose( string icon )
 		{
-			InvokeInputCallback( input.SetIcon, profile, icon );
+			InvokeInputCallback( () => input.SetIcon( profile, icon ) );
 			_editing.Value = "";
 		}
 
@@ -161,7 +157,6 @@ internal sealed class ProfileSwitcher : GuardedCell<ProfileSwitcherInput>
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			OnClick = () => Choose( emoji ),
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, () => Choose( emoji ) )],
 			Children = [BuildEmoji( emoji )],
 		} ).ToList();
 		return new Container
@@ -201,7 +196,7 @@ internal sealed class ProfileSwitcher : GuardedCell<ProfileSwitcherInput>
 					Children =
 					[
 						BuildAction( "Use initial", () => Choose( "" ) ),
-						new Spacer(),
+						new Container { FlexGrow = 1 },
 						BuildAction( "Done", () => _editing.Value = "" ),
 					],
 				},

@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -175,7 +176,7 @@ internal sealed partial class GitContent
 			ScrollbarY = ViewStyle.GetScrollbar(),
 			Padding = theme.Spacing,
 			Gap = theme.Spacing / 2,
-			BackgroundColor = theme.Accent.WithAlpha( 0.08 ),
+			BackgroundColor = theme.Accent.WithOpacity( 0.08 ),
 			BorderWidth = new Edges( 0, 0, theme.BorderWidth, 0 ),
 			BorderColor = theme.Border,
 			Children = children,

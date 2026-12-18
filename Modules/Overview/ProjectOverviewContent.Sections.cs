@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Browser;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Workspaces;
@@ -163,12 +164,11 @@ internal sealed partial class ProjectOverviewContent
 			Focusable = true,
 			AccessibilityName = isDone ? $"Mark {entry.Title} as not done" : $"Mark {entry.Title} as done for today",
 			OnClick = Toggle,
-			KeyBindings = [new( Key.Space, KeyModifiers.None, Toggle )],
 			Children = isDone ? [new Text { Content = "\uE73E", FontFamily = ViewStyle.SymbolFontFamily, FontSize = 10, Color = paper.Paper }] : [],
 		};
 		var body = BuildItem( entry, sourceInline: false );
 		body.Opacity = isDone ? 0.45 : 1;
-		return new Row { Key = "todo", Gap = 14, AlignItems = AlignItems.FlexStart, Padding = new Edges( 0, 0, 20, 0 ), Children = [check, body] };
+		return new Row { Key = "todo", Gap = 14, AlignItems = AlignItems.Start, Padding = new Edges( 0, 0, 20, 0 ), Children = [check, body] };
 	}
 
 	/// <summary>Builds an update: its headline with its source in a faint italic, and what changed under it.</summary>
@@ -223,7 +223,6 @@ internal sealed partial class ProjectOverviewContent
 			Focusable = true,
 			AccessibilityName = $"{entry.Title}. {entry.Source}",
 			OnClick = Run,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, Run )],
 			Children =
 			[
 				new Row
@@ -288,7 +287,7 @@ internal sealed partial class ProjectOverviewContent
 						Key = id,
 						FlexDirection = FlexDirection.Row,
 						AlignItems = AlignItems.Center,
-						JustifyContent = JustifyContent.FlexStart,
+						JustifyContent = JustifyContent.Start,
 						Gap = 10,
 						MinHeight = 30,
 						Padding = new Edges( 0, 8 ),
@@ -299,7 +298,6 @@ internal sealed partial class ProjectOverviewContent
 						Focusable = true,
 						AccessibilityName = $"{chat.Conversation.Title}, {When( chat )}",
 						OnClick = Pick,
-						KeyBindings = [new( Key.Enter, KeyModifiers.None, Pick )],
 						Children =
 						[
 							new Text { Content = When( chat ), FontFamily = ViewStyle.CodeFontFamily, FontSize = 10, Color = paper.Ink3, Width = 58, FlexShrink = 0, TextMaxLines = 1 },
@@ -344,7 +342,7 @@ internal sealed partial class ProjectOverviewContent
 				new Row
 				{
 					Key = "actions",
-					JustifyContent = JustifyContent.FlexEnd,
+					JustifyContent = JustifyContent.End,
 					Children = [BuildSticker( picked.State == ChatState.Working ? "Look in" : "Pick it up", () => OpenChat( host.Ref( picked.Conversation.Id ) ) )],
 				},
 			],
@@ -353,7 +351,7 @@ internal sealed partial class ProjectOverviewContent
 		{
 			Key = "day",
 			FlexDirection = layout.IsWide ? FlexDirection.Row : FlexDirection.Column,
-			AlignItems = layout.IsWide ? AlignItems.FlexStart : AlignItems.Stretch,
+			AlignItems = layout.IsWide ? AlignItems.Start : AlignItems.Stretch,
 			Gap = layout.IsWide ? 16 : 14,
 			Children = [list, detail],
 		};
@@ -374,7 +372,7 @@ internal sealed partial class ProjectOverviewContent
 			Height = square,
 			BorderRadius = 5,
 			BackgroundColor = StickerColor,
-			Transform = new PanelTransform { Rotate = angle },
+			Transform = new Transform { Rotate = angle },
 		};
 		return new Button
 		{
@@ -385,13 +383,12 @@ internal sealed partial class ProjectOverviewContent
 			AlignItems = AlignItems.Center,
 			JustifyContent = JustifyContent.Center,
 			BackgroundColor = Color.Transparent,
-			Transform = new PanelTransform { Rotate = -8 },
-			HoverStyle = new Style { Transform = new PanelTransform { Rotate = -8, Scale = 1.06 } },
+			Transform = new Transform { Rotate = -8 },
+			HoverStyle = new Style { Transform = new Transform { Rotate = -8, Scale = 1.06 } },
 			Cursor = Cursor.Pointer,
 			Focusable = true,
 			AccessibilityName = label,
 			OnClick = Run,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, Run ), new( Key.Space, KeyModifiers.None, Run )],
 			Children =
 			[
 				Ray( 0 ),

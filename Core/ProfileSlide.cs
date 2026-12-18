@@ -28,7 +28,7 @@ public sealed class ProfileSlide : GuardedCell<ProfileSlideInput>
 	{
 		_offset ??= Animate( 0.0 );
 		if ( _profile is { } previous && previous != input.Profile )
-			_offset.Play( input.Profile > previous ? 1 : -1, 0, Motion.Tween( SlideMs, Easing.EaseOut ) );
+			_offset.Play( input.Profile > previous ? 1 : -1, 0, Motion.Tween( TimeSpan.FromMilliseconds( SlideMs ), Easing.EaseOut ) );
 		_profile = input.Profile;
 	}
 
@@ -41,7 +41,7 @@ public sealed class ProfileSlide : GuardedCell<ProfileSlideInput>
 			FlexGrow = 1,
 			MinHeight = 0,
 			Gap = 2,
-			Transform = new PanelTransform { TranslateX = offset * SlideDistance },
+			Transform = new Transform { TranslateX = offset * SlideDistance },
 			Opacity = 1 - Math.Abs( offset ),
 			Children = [input.Content],
 		};

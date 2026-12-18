@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -190,15 +191,15 @@ internal sealed partial class GitContent : PanelContent
 		AddNotices( children );
 		// The graph and each file's diff enter with a short fade and rise, so switching between them reads as one motion.
 		var main = BuildRepositoryMessage() ?? Cell.Mount<GitRevealInput, GitReveal>(
-			_file.Target is { } target ? $"file:{target.Commit}:{target.Path}" : "graph",
-			new( _file.Target is not null ? _file.Build() : BuildGraphView() ) );
+			new( _file.Target is not null ? _file.Build() : BuildGraphView() ),
+			_file.Target is { } target ? $"file:{target.Commit}:{target.Path}" : "graph" );
 		children.Add( new Container
 		{
 			Key = "git-main",
 			FlexGrow = 1,
 			MinWidth = 0,
 			MinHeight = 0,
-			KeyBindings = _file.Target is null ? [] : [new( Key.Escape, KeyModifiers.None, () => _context.Run( CloseFile ) )],
+			OnKeyDown = _file.Target is null ? null : e => { if ( e.Is( Key.Escape, KeyModifiers.None ) ) { _context.Run( CloseFile ); return true; } return false; },
 			Children = [main],
 		} );
 		return children;

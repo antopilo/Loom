@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Goo;
+using Goo.Embedding;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Git;
@@ -21,7 +23,6 @@ internal static class ChatViewChecks
 	/// <summary>Runs transcript layout, tool grouping, composer retention, and UTF-8 streaming checks.</summary>
 	internal static void Run( string[] args )
 	{
-		Application.VerifyState = true;
 		var captureAt = Array.IndexOf( args, "--capture" );
 		RunGitPanel( captureAt >= 0 && captureAt + 1 < args.Length ? args[captureAt + 1] : null );
 		var app = new LoknApplication();
@@ -90,108 +91,118 @@ internal static class ChatViewChecks
 			Title = "Lokn Omp chat view checks",
 			Size = new( 1100, 850 ),
 			Decorated = false,
-			Transparent = true,
+			Backdrop = WindowBackdrop.Mica,
 			Background = Theme.Current.Canvas,
 			Foreground = Theme.Current.Text,
 			Root = new ShellView( app ) { AppliesNativeWindowHooks = false },
-			AccessibilityAdapter = semantics,
 		};
-		app.BindDispatcher( window.Post );
-		app.Commands.BindDispatcher( operation => window.InvokeAsync( operation ) );
-		window.Open();
-		Pump( window );
-		var editor = Find( semantics, AccessibilityRole.TextEditor, "Message" );
-		CoreChecks.Check( editor.Bounds.Y > window.Size.Height / 2, "The Omp composer docks below the growing transcript." );
-		CoreChecks.Check( HasText( semantics, "Build succeeded — café 👋" ), "A finished shell command shows its output at once, in its box under the command." );
-		CoreChecks.Check( !Nodes( semantics ).Any( node => (node.Value ?? "").Contains( '\u001b' ) ), "Tool output never displays raw ANSI escape controls." );
-		CoreChecks.Check( HasText( semantics, UnicodePrompt ), "The transcript preserves punctuation, accents, and emoji." );
-		CoreChecks.Check( HasText( semantics, "Render the todo card" ) && HasText( semantics, "Color the code blocks" ) && !HasText( semantics, "Read the transcript" ),
-			"A todo list shows open phases' tasks unfolded and folds a finished phase to its header." );
-		Click( window, editor );
-		window.PlatformInput.CommitText( UnicodePrompt );
-		Pump( window );
-		// The shell command's box shows its paired result once, with no fold to open first.
-		CoreChecks.Check( Nodes( semantics ).Count( node => (node.Value ?? "").Contains( "Build succeeded — café 👋", StringComparison.Ordinal ) ) == 1, "A shell command shows its paired result once." );
-		CoreChecks.Check( ComputeComposerText( app ) == UnicodePrompt, "Typing in the composer keeps the transcript and the text." );
-		var capture = Array.IndexOf( args, "--capture" );
-		if ( capture >= 0 && capture + 1 < args.Length )
-			NativeChecks.BuildCapture( window, args[capture + 1], "chat-omp" );
-		Click( window, Find( semantics, AccessibilityRole.Button, "Send" ) );
-		PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Confirm" ) );
-		CoreChecks.Check( store.GetMessages( conversation.Id ).Last( message => message.Role == "user" ).Text == UnicodePrompt, "Real subprocess JSONL round-trips the Unicode prompt without mojibake." );
-		Click( window, Find( semantics, AccessibilityRole.Button, "Confirm" ) );
-		PumpUntil( window, () => store.GetMessages( conversation.Id ).Any( message => message.Text == "Fixture approval received." ) );
-		PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Open token and cost details" ) );
-		Click( window, Find( semantics, AccessibilityRole.Button, "Open token and cost details" ) );
-		// The details open in a native tooltip popup, a separate surface whose text is not in this window's semantic tree;
-		// ChatChecks checks the details' lines (ContextMeter.Describe).
-		PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Close token and cost details" ) );
-		Click( window, Find( semantics, AccessibilityRole.Button, "Close token and cost details" ) );
-		PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Open token and cost details" ) );
-		PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Open usage and resets" ) );
-		Click( window, Find( semantics, AccessibilityRole.Button, "Open usage and resets" ) );
-		// The usage panel is a native menu popup: while it is open, the window's semantic tree is its dialog alone.
-		PumpUntil( window, () => HasText( semantics, "37% used · resets in" ) );
-		CoreChecks.Check( Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Dialog && node.Name == "Usage and resets" )
-			&& HasText( semantics, "Fixture · person@example.com" ) && HasText( semantics, "2 saved limit resets, 1 usable now" ),
-			"The prompt usage control shows the connected provider's reset times, account and saved resets." );
-		window.PlatformInput.KeyPress( Key.Escape, KeyModifiers.None );
-		window.PlatformInput.KeyRelease( Key.Escape );
-		PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Open usage and resets" ) );
-		CoreChecks.Check( HasText( semantics, "Usage 63% left" ), "Escape closes usage, and the prompt rail shows the connected provider's remaining share." );
-		CoreChecks.Check( app.LastError is null, "The Omp layout handles streaming and conditional dialogs without a render failure." );
-		// The ask tool's form: a lone single choice shows its options as buttons, and a click sends the form's data with its hidden values.
-		var chat = app.Panels.Sessions.Select( session => session.Content ).OfType<ConversationPanel>().Select( panel => panel.View ).OfType<ChatContent>().Single();
-		chat.Session.UpdateFrame( JsonSerializer.SerializeToElement( new
+		AccessibilityHost.SetAdapter( window, semantics );
+		app.BindDispatcher( action => Application.Post( action ) );
+		app.Commands.BindDispatcher( operation => Application.InvokeAsync( operation ) );
+		UiTestLoop.Run( window, ui =>
 		{
-			type = "extension_ui_request",
-			id = "form-1",
-			method = "form",
-			html = "<form><p>Remove the old cache folder?</p><label><input type=radio name=choice value=both checked> Remove both</label>"
-				+ "<label><input type=radio name=choice value=one> Cache only</label><input type=hidden name=token value=t1></form>",
-		} ) );
-		PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Cache only" ) );
-		if ( capture >= 0 && capture + 1 < args.Length )
-			NativeChecks.BuildCapture( window, args[capture + 1], "chat-form" );
-		Click( window, Find( semantics, AccessibilityRole.Button, "Cache only" ) );
-		PumpUntil( window, () => store.GetMessages( conversation.Id ).Any( message => message.Text == """Fixture form data: {"token":"t1","choice":"one"}""" ) );
-		// A form to fill: Ctrl+Enter submits it, a required field stops it with Omp's message, and picks and typed text reach Omp.
-		chat.Session.UpdateFrame( JsonSerializer.SerializeToElement( new
-		{
-			type = "extension_ui_request",
-			id = "form-2",
-			method = "form",
-			html = "<form><fieldset><legend>Clean up</legend><label><input type=checkbox name=parts value=cache checked> Cache</label>"
-				+ "<label><input type=checkbox name=parts value=logs> Logs</label></fieldset><label>Reason <input name=reason required></label></form>",
-		} ) );
-		PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Logs" ) );
-		if ( capture >= 0 && capture + 1 < args.Length )
-			NativeChecks.BuildCapture( window, args[capture + 1], "chat-form-fill" );
-		Click( window, Find( semantics, AccessibilityRole.TextEditor, "Message" ) );
-		window.PlatformInput.KeyPress( Key.Enter, KeyModifiers.Primary );
-		window.PlatformInput.KeyRelease( Key.Enter );
-		PumpUntil( window, () => HasText( semantics, "Required" ) );
-		Click( window, Find( semantics, AccessibilityRole.Button, "Logs" ) );
-		Click( window, Nodes( semantics ).First( node => node.Name == "reason" ) );
-		window.PlatformInput.CommitText( "Disk full" );
-		Pump( window );
-		window.PlatformInput.KeyPress( Key.Enter, KeyModifiers.Primary );
-		window.PlatformInput.KeyRelease( Key.Enter );
-		PumpUntil( window, () => store.GetMessages( conversation.Id ).Any( message => message.Text == """Fixture form data: {"parts":["cache","logs"],"reason":"Disk full"}""" ) );
-		// The answered question plays its exit before the transcript below is scrolled.
-		PumpUntil( window, () => !Nodes( semantics ).Any( node => node.Name == "Tool question" ) );
-		CoreChecks.Check( app.LastError is null, "Form questions render and answer without a render failure." );
-		var first = Nodes( semantics ).First( node => node.Role == AccessibilityRole.Group && (node.Name ?? "").EndsWith( " message", StringComparison.Ordinal ) );
-		window.PerformAccessibilityAction( first.Id, new( AccessibilityAction.ScrollIntoView ) );
-		PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Latest" ) );
-		Click( window, Find( semantics, AccessibilityRole.Button, "Latest" ) );
-		PumpUntil( window, () => !Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Latest" ) );
-		if ( capture >= 0 && capture + 1 < args.Length )
-			NativeChecks.BuildCapture( window, args[capture + 1], "chat-omp-stream" );
-		window.RequestClose();
-		Pump( window );
+			Pump( window );
+			var editor = ui.OnUi( () => Find( semantics, AccessibilityRole.TextEditor, "Message" ) );
+			CoreChecks.Check( editor.Bounds.Y > ui.OnUi( () => window.Size.Height ) / 2, "The Omp composer docks below the growing transcript." );
+			CoreChecks.Check( ui.OnUi( () => HasText( semantics, "Build succeeded — café 👋" ) ), "A finished shell command shows its output at once, in its box under the command." );
+			CoreChecks.Check( ui.OnUi( () => !Nodes( semantics ).Any( node => (node.Value ?? "").Contains( '\u001b' ) ) ), "Tool output never displays raw ANSI escape controls." );
+			CoreChecks.Check( ui.OnUi( () => HasText( semantics, UnicodePrompt ) ), "The transcript preserves punctuation, accents, and emoji." );
+			CoreChecks.Check( ui.OnUi( () => HasText( semantics, "Render the todo card" ) && HasText( semantics, "Color the code blocks" ) && !HasText( semantics, "Read the transcript" ) ),
+				"A todo list shows open phases' tasks unfolded and folds a finished phase to its header." );
+			Click( window, editor );
+			ui.OnUi( () => PlatformInput.For( window ).CommitText( UnicodePrompt ) );
+			Pump( window );
+			// The shell command's box shows its paired result once, with no fold to open first.
+			CoreChecks.Check( ui.OnUi( () => Nodes( semantics ).Count( node => (node.Value ?? "").Contains( "Build succeeded — café 👋", StringComparison.Ordinal ) ) ) == 1, "A shell command shows its paired result once." );
+			CoreChecks.Check( ui.OnUi( () => ComputeComposerText( app ) ) == UnicodePrompt, "Typing in the composer keeps the transcript and the text." );
+			var capture = Array.IndexOf( args, "--capture" );
+			if ( capture >= 0 && capture + 1 < args.Length )
+				NativeChecks.BuildCapture( window, args[capture + 1], "chat-omp" );
+			Click( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Send" ) ) );
+			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Confirm" ) );
+			CoreChecks.Check( store.GetMessages( conversation.Id ).Last( message => message.Role == "user" ).Text == UnicodePrompt, "Real subprocess JSONL round-trips the Unicode prompt without mojibake." );
+			Click( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Confirm" ) ) );
+			PumpUntil( window, () => store.GetMessages( conversation.Id ).Any( message => message.Text == "Fixture approval received." ) );
+			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Open token and cost details" ) );
+			Click( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Open token and cost details" ) ) );
+			// The details open in a native tooltip popup, a separate surface whose text is not in this window's semantic tree;
+			// ChatChecks checks the details' lines (ContextMeter.Describe).
+			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Close token and cost details" ) );
+			Click( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Close token and cost details" ) ) );
+			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Open token and cost details" ) );
+			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Open usage and resets" ) );
+			Click( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Open usage and resets" ) ) );
+			// The usage panel is a native menu popup: while it is open, the window's semantic tree is its dialog alone.
+			PumpUntil( window, () => HasText( semantics, "37% used · resets in" ) );
+			CoreChecks.Check( ui.OnUi( () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Dialog && node.Name == "Usage and resets" )
+				&& HasText( semantics, "Fixture · person@example.com" ) && HasText( semantics, "2 saved limit resets, 1 usable now" ) ),
+				"The prompt usage control shows the connected provider's reset times, account and saved resets." );
+			ui.OnUi( () =>
+			{
+				PlatformInput.For( window ).KeyPress( Key.Escape, KeyModifiers.None );
+				PlatformInput.For( window ).KeyRelease( Key.Escape );
+			} );
+			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Open usage and resets" ) );
+			CoreChecks.Check( ui.OnUi( () => HasText( semantics, "Usage 63% left" ) ), "Escape closes usage, and the prompt rail shows the connected provider's remaining share." );
+			CoreChecks.Check( app.LastError is null, "The Omp layout handles streaming and conditional dialogs without a render failure." );
+			// The ask tool's form: a lone single choice shows its options as buttons, and a click sends the form's data with its hidden values.
+			var chat = ui.OnUi( () => app.Panels.Sessions.Select( session => session.Content ).OfType<ConversationPanel>().Select( panel => panel.View ).OfType<ChatContent>().Single() );
+			ui.OnUi( () => chat.Session.UpdateFrame( JsonSerializer.SerializeToElement( new
+			{
+				type = "extension_ui_request",
+				id = "form-1",
+				method = "form",
+				html = "<form><p>Remove the old cache folder?</p><label><input type=radio name=choice value=both checked> Remove both</label>"
+					+ "<label><input type=radio name=choice value=one> Cache only</label><input type=hidden name=token value=t1></form>",
+			} ) ) );
+			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Cache only" ) );
+			if ( capture >= 0 && capture + 1 < args.Length )
+				NativeChecks.BuildCapture( window, args[capture + 1], "chat-form" );
+			Click( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Cache only" ) ) );
+			PumpUntil( window, () => store.GetMessages( conversation.Id ).Any( message => message.Text == """Fixture form data: {"token":"t1","choice":"one"}""" ) );
+			// A form to fill: Ctrl+Enter submits it, a required field stops it with Omp's message, and picks and typed text reach Omp.
+			ui.OnUi( () => chat.Session.UpdateFrame( JsonSerializer.SerializeToElement( new
+			{
+				type = "extension_ui_request",
+				id = "form-2",
+				method = "form",
+				html = "<form><fieldset><legend>Clean up</legend><label><input type=checkbox name=parts value=cache checked> Cache</label>"
+					+ "<label><input type=checkbox name=parts value=logs> Logs</label></fieldset><label>Reason <input name=reason required></label></form>",
+			} ) ) );
+			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Logs" ) );
+			if ( capture >= 0 && capture + 1 < args.Length )
+				NativeChecks.BuildCapture( window, args[capture + 1], "chat-form-fill" );
+			Click( window, ui.OnUi( () => Find( semantics, AccessibilityRole.TextEditor, "Message" ) ) );
+			ui.OnUi( () =>
+			{
+				PlatformInput.For( window ).KeyPress( Key.Enter, KeyModifiers.Primary );
+				PlatformInput.For( window ).KeyRelease( Key.Enter );
+			} );
+			PumpUntil( window, () => HasText( semantics, "Required" ) );
+			Click( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Logs" ) ) );
+			Click( window, ui.OnUi( () => Nodes( semantics ).First( node => node.Name == "reason" ) ) );
+			ui.OnUi( () => PlatformInput.For( window ).CommitText( "Disk full" ) );
+			Pump( window );
+			ui.OnUi( () =>
+			{
+				PlatformInput.For( window ).KeyPress( Key.Enter, KeyModifiers.Primary );
+				PlatformInput.For( window ).KeyRelease( Key.Enter );
+			} );
+			PumpUntil( window, () => store.GetMessages( conversation.Id ).Any( message => message.Text == """Fixture form data: {"parts":["cache","logs"],"reason":"Disk full"}""" ) );
+			// The answered question plays its exit before the transcript below is scrolled.
+			PumpUntil( window, () => !Nodes( semantics ).Any( node => node.Name == "Tool question" ) );
+			CoreChecks.Check( app.LastError is null, "Form questions render and answer without a render failure." );
+			var first = ui.OnUi( () => Nodes( semantics ).First( node => node.Role == AccessibilityRole.Group && (node.Name ?? "").EndsWith( " message", StringComparison.Ordinal ) ) );
+			ui.OnUi( () => AccessibilityHost.PerformAction( window,  first.Id, new( AccessibilityAction.ScrollIntoView ) ) );
+			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Latest" ) );
+			Click( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Latest" ) ) );
+			PumpUntil( window, () => !Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Latest" ) );
+			if ( capture >= 0 && capture + 1 < args.Length )
+				NativeChecks.BuildCapture( window, args[capture + 1], "chat-omp-stream" );
+		} );
 		Console.WriteLine( "PASS Omp-style docked composer, grouped tool output, details expansion, Unicode rendering, raw UTF-8 streaming, and tool dialogs (no provider request)." );
-		RunLongTranscript( capture >= 0 && capture + 1 < args.Length ? args[capture + 1] : null );
+		var captureOut = Array.IndexOf( args, "--capture" );
+		RunLongTranscript( captureOut >= 0 && captureOut + 1 < args.Length ? args[captureOut + 1] : null );
 	}
 
 	/// <summary>Checks the Git panel on a real repository: the graph beside the working tree, a file's diff with its hunks unified and split, staging
@@ -251,64 +262,64 @@ internal static class ChatViewChecks
 				Title = "Lokn Git panel checks",
 				Size = new( 1280, 850 ),
 				Decorated = false,
-				Transparent = true,
+				Backdrop = WindowBackdrop.Mica,
 				Background = Theme.Current.Canvas,
 				Foreground = Theme.Current.Text,
 				Root = new ShellView( app ) { AppliesNativeWindowHooks = false },
-				AccessibilityAdapter = semantics,
 			};
-			app.BindDispatcher( window.Post );
-			window.Open();
-			Pump( window );
-			const string view = "Modules/Chat/View.cs";
-			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name?.StartsWith( "Working tree, 3 unstaged", StringComparison.Ordinal ) == true )
-				&& Nodes( semantics ).Any( node => node.Name?.StartsWith( "first,", StringComparison.Ordinal ) == true ) );
-			CoreChecks.Check( HasText( semantics, "Branch / Tag" ) && HasText( semantics, "Commit message" ) && Nodes( semantics ).Any( node => node.Name == "Fetch every remote" )
-				&& Nodes( semantics ).Any( node => node.Name == "On branch master" ),
-				"The Git panel shows its icon toolbar with the branch, and the commit table under a Working tree row." );
-			if ( captureDirectory is not null )
-				NativeChecks.BuildCapture( window, captureDirectory, "git-graph" );
+			AccessibilityHost.SetAdapter( window, semantics );
+			app.BindDispatcher( action => Application.Post( action ) );
+			UiTestLoop.Run( window, ui =>
+			{
+				Pump( window );
+				const string view = "Modules/Chat/View.cs";
+				PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name?.StartsWith( "Working tree, 3 unstaged", StringComparison.Ordinal ) == true )
+					&& Nodes( semantics ).Any( node => node.Name?.StartsWith( "first,", StringComparison.Ordinal ) == true ) );
+				CoreChecks.Check( ui.OnUi( () => HasText( semantics, "Branch / Tag" ) && HasText( semantics, "Commit message" ) && Nodes( semantics ).Any( node => node.Name == "Fetch every remote" )
+					&& Nodes( semantics ).Any( node => node.Name == "On branch master" ) ),
+					"The Git panel shows its icon toolbar with the branch, and the commit table under a Working tree row." );
+				if ( captureDirectory is not null )
+					NativeChecks.BuildCapture( window, captureDirectory, "git-graph" );
 
-			// A file clicked in the Files side view's Changes mode or in a chat opens the panel on it.
-			git.OpenPanel( app, panelId, root, Path.Combine( root, "Modules", "Chat", "View.cs" ) );
-			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name == "Stage change 2" ) && HasText( semantics, "Compute( 40 )" ) );
-			CoreChecks.Check( HasText( semantics, "Index" ) && HasText( semantics, "Working tree" ) && HasText( semantics, "1/2" ),
-				"Opening the panel on a changed file turns it into the file's diff, on its first of two hunks." );
-			if ( captureDirectory is not null )
-				NativeChecks.BuildCapture( window, captureDirectory, "git-file-unified" );
+				// A file clicked in the Files side view's Changes mode or in a chat opens the panel on it.
+				ui.OnUi( () => git.OpenPanel( app, panelId, root, Path.Combine( root, "Modules", "Chat", "View.cs" ) ) );
+				PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name == "Stage change 2" ) && HasText( semantics, "Compute( 40 )" ) );
+				CoreChecks.Check( ui.OnUi( () => HasText( semantics, "Index" ) && HasText( semantics, "Working tree" ) && HasText( semantics, "1/2" ) ),
+					"Opening the panel on a changed file turns it into the file's diff, on its first of two hunks." );
+				if ( captureDirectory is not null )
+					NativeChecks.BuildCapture( window, captureDirectory, "git-file-unified" );
 
-			Activate( window, Find( semantics, AccessibilityRole.Button, "Split" ) );
-			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name == "Split, on" ) );
-			Activate( window, Find( semantics, AccessibilityRole.Button, "Next hunk" ) );
-			PumpUntil( window, () => HasText( semantics, "2/2" ) );
-			if ( captureDirectory is not null )
-				NativeChecks.BuildCapture( window, captureDirectory, "git-file-split" );
+				Activate( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Split" ) ) );
+				PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name == "Split, on" ) );
+				Activate( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Next hunk" ) ) );
+				PumpUntil( window, () => HasText( semantics, "2/2" ) );
+				if ( captureDirectory is not null )
+					NativeChecks.BuildCapture( window, captureDirectory, "git-file-split" );
 
-			Activate( window, Find( semantics, AccessibilityRole.Button, "Stage change 1" ) );
-			PumpUntil( window, () => HasText( semantics, "1/1" ) && !HasText( semantics, "Compute( 40 )" ) );
-			CoreChecks.Check( HasText( semantics, "Compute( 120 )" ) && Nodes( semantics ).Any( node => node.Name == "Staged" ),
-				"Staging one hunk leaves the other unstaged in the file's diff, and the staged side opens." );
-			Activate( window, Find( semantics, AccessibilityRole.Button, "Staged" ) );
-			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name == "Unstage change 1" ) && HasText( semantics, "Compute( 40 )" ) );
+				Activate( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Stage change 1" ) ) );
+				PumpUntil( window, () => HasText( semantics, "1/1" ) && !HasText( semantics, "Compute( 40 )" ) );
+				CoreChecks.Check( ui.OnUi( () => HasText( semantics, "Compute( 120 )" ) && Nodes( semantics ).Any( node => node.Name == "Staged" ) ),
+					"Staging one hunk leaves the other unstaged in the file's diff, and the staged side opens." );
+				Activate( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Staged" ) ) );
+				PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name == "Unstage change 1" ) && HasText( semantics, "Compute( 40 )" ) );
 
-			Activate( window, Find( semantics, AccessibilityRole.Button, "Close the file and show the commit graph" ) );
-			PumpUntil( window, () => HasText( semantics, "Commit message" ) );
-			Activate( window, Nodes( semantics ).First( node => node.Name?.StartsWith( "first,", StringComparison.Ordinal ) == true ) );
-			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name == $"Show the diff of {view}" ) );
-			if ( captureDirectory is not null )
-				NativeChecks.BuildCapture( window, captureDirectory, "git-commit" );
-			Activate( window, Find( semantics, AccessibilityRole.Button, $"Show the diff of {view}" ) );
-			PumpUntil( window, () => HasText( semantics, "value40" ) );
-			CoreChecks.Check( !Nodes( semantics ).Any( node => node.Name?.StartsWith( "Stage change", StringComparison.Ordinal ) == true ),
-				"A commit's file shows read-only, without hunk actions." );
+				Activate( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Close the file and show the commit graph" ) ) );
+				PumpUntil( window, () => HasText( semantics, "Commit message" ) );
+				Activate( window, ui.OnUi( () => Nodes( semantics ).First( node => node.Name?.StartsWith( "first,", StringComparison.Ordinal ) == true ) ) );
+				PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name == $"Show the diff of {view}" ) );
+				if ( captureDirectory is not null )
+					NativeChecks.BuildCapture( window, captureDirectory, "git-commit" );
+				Activate( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, $"Show the diff of {view}" ) ) );
+				PumpUntil( window, () => HasText( semantics, "value40" ) );
+				CoreChecks.Check( ui.OnUi( () => !Nodes( semantics ).Any( node => node.Name?.StartsWith( "Stage change", StringComparison.Ordinal ) == true ) ),
+					"A commit's file shows read-only, without hunk actions." );
 
-			Activate( window, Find( semantics, AccessibilityRole.Button, "Close the file and show the commit graph" ) );
-			Activate( window, Nodes( semantics ).First( node => node.Name?.StartsWith( "Working tree,", StringComparison.Ordinal ) == true ) );
-			File.WriteAllText( Path.Combine( root, "late.txt" ), "written while the panel is open\n" );
-			PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name?.StartsWith( "Working tree, 4 unstaged", StringComparison.Ordinal ) == true ) );
-			CoreChecks.Check( app.LastError is null, $"The Git panel renders and reloads without a failure. {app.LastError}" );
-			window.RequestClose();
-			Pump( window );
+				Activate( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Close the file and show the commit graph" ) ) );
+				Activate( window, ui.OnUi( () => Nodes( semantics ).First( node => node.Name?.StartsWith( "Working tree,", StringComparison.Ordinal ) == true ) ) );
+				File.WriteAllText( Path.Combine( root, "late.txt" ), "written while the panel is open\n" );
+				PumpUntil( window, () => Nodes( semantics ).Any( node => node.Name?.StartsWith( "Working tree, 4 unstaged", StringComparison.Ordinal ) == true ) );
+				CoreChecks.Check( app.LastError is null, $"The Git panel renders and reloads without a failure. {app.LastError}" );
+			} );
 			Console.WriteLine( "PASS Git panel: icon toolbar, graph under the Working tree row, a file's diff unified and split with hunk navigation, staging one hunk, a commit's file read-only, and reload on file changes." );
 		}
 		finally
@@ -344,100 +355,116 @@ internal static class ChatViewChecks
 			Title = "Lokn long transcript checks",
 			Size = new( 1100, 850 ),
 			Decorated = false,
-			Transparent = true,
+			Backdrop = WindowBackdrop.Mica,
 			Root = new ShellView( app ) { AppliesNativeWindowHooks = false },
-			AccessibilityAdapter = semantics,
 		};
-		app.BindDispatcher( window.Post );
-		window.Open();
-		Pump( window );
-		int CountMounted() => Nodes( semantics ).Count( node => node.Role == AccessibilityRole.Group && (node.Name ?? "").EndsWith( " message", StringComparison.Ordinal ) );
-		CoreChecks.Check( HasText( semantics, "Newest reply" ), "A long transcript opens at its newest message." );
-		CoreChecks.Check( CountMounted() < 100, $"A {Count}-message transcript mounts only rows near the viewport ({CountMounted()} mounted)." );
+		AccessibilityHost.SetAdapter( window, semantics );
+		app.BindDispatcher( action => Application.Post( action ) );
 		var timer = System.Diagnostics.Stopwatch.StartNew();
-		window.Size = new( 700, 850 );
-		Pump( window );
-		timer.Stop();
-		CoreChecks.Check( HasText( semantics, "Newest reply" ) && CountMounted() < 100, "A resize keeps the newest message in view and the mounted rows bounded." );
-
-		// The prompt floats over the transcript: the newest message ends above it, and the wheel over the blur beside the prompt still scrolls the transcript.
-		// The resize itself jumps to the end, but the rows it rewrapped are measured over the next frames, and the end they move glides into view (MeasuredRowsState).
-		var editor = Find( semantics, AccessibilityRole.TextEditor, "Message" ).Bounds;
-		PumpUntil( window, () => Nodes( semantics ).First( node => node.Role == AccessibilityRole.Text && (node.Value ?? "") == "Newest reply" ).Bounds is var newest
-			&& newest.Y + newest.Height <= editor.Y );
-		if ( captureDirectory is not null )
-			NativeChecks.BuildCapture( window, captureDirectory, "chat-long-end" );
-		var (x, y) = (Nodes( semantics ).First( node => node.Name == "Conversation transcript" ).Bounds.X + ViewStyle.TrackWidth + 2, editor.Y + editor.Height / 2);
-		window.PlatformInput.PointerMove( 1, PointerDevice.Mouse, x, y, KeyModifiers.None, 0.0f );
-		window.PlatformInput.PointerWheel( x, y, 0, 6, KeyModifiers.None );
-		Pump( window );
-		CoreChecks.Check( Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Latest" ), "The wheel over the blur beside the prompt scrolls the transcript beneath it." );
-		if ( captureDirectory is not null )
-			NativeChecks.BuildCapture( window, captureDirectory, "chat-long-scrolled" );
-
-		// While rows stream in, the scroll range changes between the reader's scroll steps. Scrolling up must release the end,
-		// and scrolling back down must take it again, though rows arriving during the smooth scroll leave it short of the end.
-		Click( window, Find( semantics, AccessibilityRole.Button, "Latest" ) );
-		var streamed = 0;
-		void Stream( int frames, double wheel )
+		UiTestLoop.Run( window, ui =>
 		{
-			for ( var frame = 0; frame < frames; frame++ )
+			Pump( window );
+			int CountMounted() => Nodes( semantics ).Count( node => node.Role == AccessibilityRole.Group && (node.Name ?? "").EndsWith( " message", StringComparison.Ordinal ) );
+			CoreChecks.Check( ui.OnUi( () => HasText( semantics, "Newest reply" ) ), "A long transcript opens at its newest message." );
+			CoreChecks.Check( ui.OnUi( CountMounted ) < 100, $"A {Count}-message transcript mounts only rows near the viewport ({ui.OnUi( CountMounted )} mounted)." );
+			timer.Restart();
+			ui.OnUi( () => window.Size = new( 700, 850 ) );
+			Pump( window );
+			timer.Stop();
+			CoreChecks.Check( ui.OnUi( () => HasText( semantics, "Newest reply" ) && CountMounted() < 100 ), "A resize keeps the newest message in view and the mounted rows bounded." );
+
+			// The prompt floats over the transcript: the newest message ends above it, and the wheel over the blur beside the prompt still scrolls the transcript.
+			// The resize itself jumps to the end, but the rows it rewrapped are measured over the next frames, and the end they move glides into view (MeasuredRowsState).
+			var editor = ui.OnUi( () => Find( semantics, AccessibilityRole.TextEditor, "Message" ).Bounds );
+			PumpUntil( window, () => Nodes( semantics ).First( node => node.Role == AccessibilityRole.Text && (node.Value ?? "") == "Newest reply" ).Bounds is var newest
+				&& newest.Y + newest.Height <= editor.Y );
+			if ( captureDirectory is not null )
+				NativeChecks.BuildCapture( window, captureDirectory, "chat-long-end" );
+			var (x, y) = ui.OnUi( () => (Nodes( semantics ).First( node => node.Name == "Conversation transcript" ).Bounds.X + ViewStyle.TrackWidth + 2, editor.Y + editor.Height / 2) );
+			ui.OnUi( () =>
 			{
-				// One row every three frames: some 600 pixels a second, faster than a model writes.
-				if ( frame % 3 == 0 )
-					store.AppendMessage( conversation.Id, new( Guid.NewGuid(), "assistant", $"Streamed reply {++streamed}", DateTimeOffset.UtcNow ), persist: false );
-				if ( wheel != 0 )
-					window.PlatformInput.PointerWheel( x, y, 0, wheel, KeyModifiers.None );
-				window.Pump( 0.016 );
-				Thread.Sleep( 10 );
-			}
-		}
-		Stream( 20, 6 );
-		Stream( 10, 0 );
-		Pump( window );
-		CoreChecks.Check( Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Latest" ) && !HasText( semantics, $"Streamed reply {streamed}" ),
-			"Scrolling up while rows stream in keeps the reader's place instead of returning to the end." );
-		Stream( 15, -60 );
-		Stream( 15, 0 );
-		Pump( window );
-		CoreChecks.Check( !Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Latest" ) && HasText( semantics, $"Streamed reply {streamed}" ),
-			"Scrolling back to the end while rows stream in follows the newest row again." );
-		// A drag across a reply selects its text, and a right-click on it opens the message menu. The view is at the end, under the
-		// streamed rows, so the newest wrapped reply is scrolled into view first.
-		bool IsWrapped( AccessibilityNode node ) => node.Role == AccessibilityRole.Text && (node.Value ?? "").Contains( "wraps across", StringComparison.Ordinal );
-		window.PerformAccessibilityAction( Nodes( semantics ).Last( IsWrapped ).Id, new( AccessibilityAction.ScrollIntoView ) );
-		Pump( window );
-		var reply = Nodes( semantics ).Last( IsWrapped );
-		var line = reply.VisibleBounds ?? reply.Bounds;
-		var (fromX, toX, lineY) = ((line.X + 2) * window.UiScale, (line.X + line.Width - 2) * window.UiScale, (line.Y + 8) * window.UiScale);
-		// A drag targets no focusable element; the window takes presses again first in case it lost the system focus.
-		UiInput.Activate( window, Nodes( semantics ) );
-		window.PlatformInput.PointerMove( 1, PointerDevice.Mouse, fromX, lineY, KeyModifiers.None, 0.0f );
-		window.PlatformInput.PointerPress( 1, PointerDevice.Mouse, fromX, lineY, PointerButton.Primary, KeyModifiers.None, 0.0f );
-		for ( var step = 1; step <= 10; step++ )
-		{
-			window.PlatformInput.PointerMove( 1, PointerDevice.Mouse, fromX + (toX - fromX) * step / 10, lineY, KeyModifiers.None, 0.0f );
-			window.Pump( 0.016 );
-		}
-		window.PlatformInput.PointerRelease( 1, PointerDevice.Mouse, toX, lineY, PointerButton.Primary, KeyModifiers.None, 0.0f );
-		Pump( window );
-		// Selectable text is not a text editor: its selection is the focus's selection, with no editor snapshot.
-		var selected = window.Focus.Selection is { } selection ? Math.Abs( selection.Active.Offset - selection.Anchor.Offset ) : 0;
-		CoreChecks.Check( selected > 10, $"A drag across a reply selects its text ({selected} characters selected)." );
-		window.PlatformInput.PointerPress( 1, PointerDevice.Mouse, fromX, lineY, PointerButton.Secondary, KeyModifiers.None, 0.0f );
-		window.PlatformInput.PointerRelease( 1, PointerDevice.Mouse, fromX, lineY, PointerButton.Secondary, KeyModifiers.None, 0.0f );
-		Pump( window );
-		// The menu opens in a native popup, a separate window whose items are not in this window's semantic tree, so the chat's open menu
-		// is read instead: it must sit at the pointer, which a position left without the transcript's scroll offset put far off screen.
-		var chat = app.Panels.Sessions.Select( session => session.Content ).OfType<ConversationPanel>().Select( panel => panel.View ).OfType<ChatContent>().Single();
-		var opened = typeof( ChatContent ).GetField( "_messageMenu", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance )!.GetValue( chat );
-		var at = opened?.GetType().GetProperty( "At" )!.GetValue( opened ) as Point?;
-		var viewport = Nodes( semantics ).First( node => node.Name == "Conversation transcript" ).Bounds;
-		CoreChecks.Check( at is { } point && Math.Abs( viewport.X + point.X - fromX / window.UiScale ) <= 1 && Math.Abs( viewport.Y + point.Y - lineY / window.UiScale ) <= 1,
-			$"A right-click on a reply opens the message menu at the pointer (menu at {at})." );
+				PlatformInput.For( window ).PointerMove( 1, PointerDevice.Mouse, x, y, KeyModifiers.None, 0.0f );
+				PlatformInput.For( window ).PointerWheel( x, y, 0, 6, KeyModifiers.None );
+			} );
+			Pump( window );
+			CoreChecks.Check( ui.OnUi( () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Latest" ) ), "The wheel over the blur beside the prompt scrolls the transcript beneath it." );
+			if ( captureDirectory is not null )
+				NativeChecks.BuildCapture( window, captureDirectory, "chat-long-scrolled" );
 
-		window.RequestClose();
-		Pump( window );
+			// While rows stream in, the scroll range changes between the reader's scroll steps. Scrolling up must release the end,
+			// and scrolling back down must take it again, though rows arriving during the smooth scroll leave it short of the end.
+			Click( window, ui.OnUi( () => Find( semantics, AccessibilityRole.Button, "Latest" ) ) );
+			var streamed = 0;
+			void Stream( int frames, double wheel )
+			{
+				for ( var frame = 0; frame < frames; frame++ )
+				{
+					// One row every three frames: some 600 pixels a second, faster than a model writes.
+					if ( frame % 3 == 0 )
+						store.AppendMessage( conversation.Id, new( Guid.NewGuid(), "assistant", $"Streamed reply {++streamed}", DateTimeOffset.UtcNow ), persist: false );
+					if ( wheel != 0 )
+						ui.OnUi( () => PlatformInput.For( window ).PointerWheel( x, y, 0, wheel, KeyModifiers.None ) );
+					UiTestLoop.PumpFrames( window, 1 );
+					Thread.Sleep( 10 );
+				}
+			}
+			Stream( 20, 6 );
+			Stream( 10, 0 );
+			Pump( window );
+			CoreChecks.Check( ui.OnUi( () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Latest" ) && !HasText( semantics, $"Streamed reply {streamed}" ) ),
+				"Scrolling up while rows stream in keeps the reader's place instead of returning to the end." );
+			Stream( 15, -60 );
+			Stream( 15, 0 );
+			Pump( window );
+			CoreChecks.Check( ui.OnUi( () => !Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Latest" ) && HasText( semantics, $"Streamed reply {streamed}" ) ),
+				"Scrolling back to the end while rows stream in follows the newest row again." );
+			// A drag across a reply selects its text, and a right-click on it opens the message menu. The view is at the end, under the
+			// streamed rows, so the newest wrapped reply is scrolled into view first.
+			bool IsWrapped( AccessibilityNode node ) => node.Role == AccessibilityRole.Text && (node.Value ?? "").Contains( "wraps across", StringComparison.Ordinal );
+			ui.OnUi( () => AccessibilityHost.PerformAction( window,  Nodes( semantics ).Last( IsWrapped ).Id, new( AccessibilityAction.ScrollIntoView ) ) );
+			Pump( window );
+			var (fromX, toX, lineY, scale) = ui.OnUi( () =>
+			{
+				var reply = Nodes( semantics ).Last( IsWrapped );
+				var line = reply.VisibleBounds ?? reply.Bounds;
+				var uiScale = window.UiScale;
+				return ((line.X + 2) * uiScale, (line.X + line.Width - 2) * uiScale, (line.Y + 8) * uiScale, uiScale);
+			} );
+			// A drag targets no focusable element; the window takes presses again first in case it lost the system focus.
+			ui.OnUi( () =>
+			{
+				UiInput.Activate( window, Nodes( semantics ) );
+				PlatformInput.For( window ).PointerMove( 1, PointerDevice.Mouse, fromX, lineY, KeyModifiers.None, 0.0f );
+				PlatformInput.For( window ).PointerPress( 1, PointerDevice.Mouse, fromX, lineY, PointerButton.Primary, KeyModifiers.None, 0.0f );
+			} );
+			for ( var step = 1; step <= 10; step++ )
+			{
+				var stepX = fromX + (toX - fromX) * step / 10;
+				ui.OnUi( () => PlatformInput.For( window ).PointerMove( 1, PointerDevice.Mouse, stepX, lineY, KeyModifiers.None, 0.0f ) );
+				UiTestLoop.PumpFrames( window, 1 );
+			}
+			ui.OnUi( () => PlatformInput.For( window ).PointerRelease( 1, PointerDevice.Mouse, toX, lineY, PointerButton.Primary, KeyModifiers.None, 0.0f ) );
+			Pump( window );
+			// Selectable text is not a text editor: its selection is the focus's selection, with no editor snapshot.
+			var selected = ui.OnUi( () => window.Input.Selection is { } selection ? Math.Abs( selection.Active.Offset - selection.Anchor.Offset ) : 0 );
+			CoreChecks.Check( selected > 10, $"A drag across a reply selects its text ({selected} characters selected)." );
+			ui.OnUi( () =>
+			{
+				PlatformInput.For( window ).PointerPress( 1, PointerDevice.Mouse, fromX, lineY, PointerButton.Secondary, KeyModifiers.None, 0.0f );
+				PlatformInput.For( window ).PointerRelease( 1, PointerDevice.Mouse, fromX, lineY, PointerButton.Secondary, KeyModifiers.None, 0.0f );
+			} );
+			Pump( window );
+			// The menu opens in a native popup, a separate window whose items are not in this window's semantic tree, so the chat's open menu
+			// is read instead: it must sit at the pointer, which a position left without the transcript's scroll offset put far off screen.
+			var (at, viewport) = ui.OnUi( () =>
+			{
+				var chat = app.Panels.Sessions.Select( session => session.Content ).OfType<ConversationPanel>().Select( panel => panel.View ).OfType<ChatContent>().Single();
+				var opened = typeof( ChatContent ).GetField( "_messageMenu", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance )!.GetValue( chat );
+				return (opened?.GetType().GetProperty( "At" )!.GetValue( opened ) as Point?, Nodes( semantics ).First( node => node.Name == "Conversation transcript" ).Bounds);
+			} );
+			CoreChecks.Check( at is { } point && Math.Abs( viewport.X + point.X - fromX / scale ) <= 1 && Math.Abs( viewport.Y + point.Y - lineY / scale ) <= 1,
+				$"A right-click on a reply opens the message menu at the pointer (menu at {at})." );
+		} );
 		Console.WriteLine( $"PASS {Count}-message virtual transcript: opens at the newest message, bounded mounted rows, resize settled in {timer.ElapsedMilliseconds} ms." );
 	}
 
@@ -476,7 +503,7 @@ internal static class ChatViewChecks
 	/// <summary>Activates a semantic control through its accessibility action, as assistive technology does.</summary>
 	private static void Activate( Window window, AccessibilityNode node )
 	{
-		window.PerformAccessibilityAction( node.Id, new( AccessibilityAction.Activate ) );
+		UiTestLoop.Invoke( () => AccessibilityHost.PerformAction( window,  node.Id, new( AccessibilityAction.Activate ) ) );
 		Pump( window );
 	}
 
@@ -484,7 +511,7 @@ internal static class ChatViewChecks
 	private static void PumpUntil( Window window, Func<bool> predicate )
 	{
 		var timer = System.Diagnostics.Stopwatch.StartNew();
-		while ( !predicate() )
+		while ( !UiTestLoop.Invoke( predicate ) )
 		{
 			if ( timer.Elapsed > TimeSpan.FromSeconds( 20 ) )
 				throw new TimeoutException( "The local chat fixture did not reach its expected state." );
@@ -498,7 +525,7 @@ internal static class ChatViewChecks
 	{
 		for ( var frame = 0; frame < SettleFrames; frame++ )
 		{
-			window.Pump( 0.016 );
+			UiTestLoop.PumpFrames( window, 1 );
 			Thread.Sleep( 10 );
 		}
 	}

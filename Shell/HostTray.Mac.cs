@@ -112,8 +112,8 @@ internal sealed class HostMenuBar : IDisposable
 	/// <summary>Stores whether a failed add was logged, so an icon the menu bar keeps refusing is logged once; on the main thread.</summary>
 	private bool _isAddFailureLogged;
 
-	/// <summary>Stores macOS's notification service, or null where Loom has no app identity; on the main thread.</summary>
-	private NotificationService? _notifications;
+	/// <summary>Tracks whether macOS notifications are available on this launch; on the main thread.</summary>
+	private bool _hasNotifications;
 
 	/// <summary>Stores the state last applied, so the notification shows once per change to needs you; on the main thread.</summary>
 	private HostState? _lastState;
@@ -147,7 +147,8 @@ internal sealed class HostMenuBar : IDisposable
 			_status = status;
 			window = _window;
 		}
-		window?.Post( Apply );
+		if ( window is not null )
+			Application.Post( Apply );
 	}
 
 	/// <summary>Removes the icon, closes the window and waits a while for the main thread to leave Goo's loop.</summary>
@@ -159,11 +160,14 @@ internal sealed class HostMenuBar : IDisposable
 			_isClosed = true;
 			window = _window;
 		}
-		window?.Post( () =>
+		if ( window is not null )
 		{
-			Remove();
-			window.RequestClose();
-		} );
+			Application.Post( () =>
+			{
+				Remove();
+				window.RequestClose();
+			} );
+		}
 		if ( !_closed.Wait( CloseTimeoutMilliseconds ) )
 			_actions.Log( "TRAY the menu bar's window did not close in time" );
 	}
@@ -185,10 +189,10 @@ internal sealed class HostMenuBar : IDisposable
 			// macOS asks for the notification service before the first window opens; it needs Loom.app's identity, which a bare build run from its
 			// folder lacks.
 			Application.Activated += FollowActivation;
-			var notifications = Notifications.Open( new NotificationOptions() );
-			_notifications = notifications.Service;
-			if ( _notifications is null )
-				_actions.Log( $"TRAY notifications are unavailable: {notifications.Status} {notifications.Error}".TrimEnd() );
+			Application.ConfigureNotifications( new NotificationOptions() );
+			_hasNotifications = Application.CanShowNotifications;
+			if ( !_hasNotifications )
+				_actions.Log( "TRAY notifications are unavailable" );
 			window = new Window
 			{
 				Title = "Loom daemon",
@@ -259,21 +263,14 @@ internal sealed class HostMenuBar : IDisposable
 		}
 
 		_items = HostTrayMenu.Build( status, status.CanStartAtLogin && _actions.IsStartAtLogin() );
-		var options = new TrayOptions
-		{
-			Id = _id,
-			Width = IconSize,
-			Height = IconSize,
-			Rgba = DrawIcon( status.State ),
-			Tooltip = HostTrayMenu.BuildTip( status ),
-			Menu = [.. _items.Select( BuildItem )],
-		};
+		using var trayImage = new ImageSource( IconSize, IconSize, DrawIcon( status.State ) );
+		var options = new TrayOptions( trayImage, HostTrayMenu.BuildTip( status ), [.. _items.Select( BuildItem )] );
 		if ( _icon is { } icon )
 		{
-			if ( icon.Update( options ) is not (TrayStatus.Registered or TrayStatus.NoHost) and var updated )
-				_actions.Log( $"TRAY the icon could not be changed: {updated}" );
+			if ( !icon.Update( options ) )
+				_actions.Log( $"TRAY the icon could not be changed: {icon.Status}" );
 		}
-		else if ( !Add( window, options ) )
+		else if ( !Add( options ) )
 			return;
 
 		if ( status.State == HostState.NeedsYou && previous != HostState.NeedsYou )
@@ -284,13 +281,12 @@ internal sealed class HostMenuBar : IDisposable
 
 	/// <summary>Adds the icon to the menu bar; on the main thread.</summary>
 	/// <returns>Whether the icon is there, or registers once the menu bar is.</returns>
-	private bool Add( Window window, TrayOptions options )
+	private bool Add( TrayOptions options )
 	{
-		var result = TrayIcon.Create( window, options );
-		if ( result.Icon is not { } created )
+		if ( Application.TryOpenTrayIcon( _id, options ) is not { } created )
 		{
 			if ( !_isAddFailureLogged )
-				_actions.Log( $"TRAY the icon could not be added: {result.Status} {result.Error}".TrimEnd() );
+				_actions.Log( "TRAY the icon could not be added" );
 			_isAddFailureLogged = true;
 			return false;
 		}
@@ -301,7 +297,7 @@ internal sealed class HostMenuBar : IDisposable
 		created.Activated += OpenFromClick;
 		created.StatusChanged += status => _actions.Log( $"TRAY status {status}" );
 		// NoHost keeps a live icon that registers once the menu bar is there, as Windows adds its icon when the taskbar starts.
-		_actions.Log( $"TRAY status {result.Status}" );
+		_actions.Log( $"TRAY status {created.Status}" );
 		_actions.Log( "TRAY added" );
 		return true;
 	}
@@ -313,24 +309,23 @@ internal sealed class HostMenuBar : IDisposable
 	/// <param name="link">The link a click opens Loom on, or empty for Loom as it is.</param>
 	private void Notify( string title, string text, string link )
 	{
-		if ( _notifications is not { } service )
+		if ( !_hasNotifications )
 			return;
 
-		var message = new NotificationMessage { Id = "loom-daemon", Title = title, Body = text, Payload = link };
-		_ = ShowAsync( service, message );
+		var message = new Notification( "loom-daemon", title, text, link );
+		_ = ShowAsync( message );
 	}
 
 	/// <summary>Submits a notification, asking for permission once when macOS needs it first, and logs why one was not shown.</summary>
-	private async Task ShowAsync( NotificationService service, NotificationMessage message )
+	private async Task ShowAsync( Notification message )
 	{
 		try
 		{
-			var result = await service.ShowAsync( message ).ConfigureAwait( false );
-			if ( result.Status == NotificationStatus.PermissionRequired
-				&& (await service.RequestPermissionAsync().ConfigureAwait( false )).Permission == NotificationPermission.Granted )
-				result = await service.ShowAsync( message ).ConfigureAwait( false );
-			if ( result.Status is not (NotificationStatus.Accepted or NotificationStatus.Success) )
-				_actions.Log( $"TRAY the notification did not show: {result.Status} {result.Error}".TrimEnd() );
+			var shown = await Application.ShowNotificationAsync( message ).ConfigureAwait( false );
+			if ( !shown && await Application.RequestNotificationPermissionAsync().ConfigureAwait( false ) )
+				shown = await Application.ShowNotificationAsync( message ).ConfigureAwait( false );
+			if ( !shown )
+				_actions.Log( "TRAY the notification did not show" );
 		}
 		catch ( Exception error ) when ( error is InvalidOperationException or ObjectDisposedException )
 		{
@@ -360,9 +355,9 @@ internal sealed class HostMenuBar : IDisposable
 	}
 
 	/// <summary>Turns one item of the menu model into a native menu row; information lines get identifiers that do nothing.</summary>
-	private static NativeMenuItem BuildItem( HostTrayItem item, int index ) => item.IsSeparator
-		? new NativeMenuItem { Separator = true }
-		: new NativeMenuItem
+	private static MenuItem BuildItem( HostTrayItem item, int index ) => item.IsSeparator
+		? MenuItem.CreateSeparator()
+		: new MenuItem
 		{
 			Id = item.Command == HostTrayCommand.None ? LinePrefix + index.ToString( CultureInfo.InvariantCulture ) : item.Command.ToString(),
 			Text = item.Text,
@@ -420,7 +415,7 @@ internal sealed class HostMenuBar : IDisposable
 	private static (byte[] Pixels, int Width, int Height) ReadBase()
 	{
 		using var stream = typeof( HostMenuBar ).Assembly.GetManifestResourceStream( "Loom.png" ) ?? throw new InvalidOperationException( "The embedded icon is missing." );
-		using var image = ImageSource.LoadThumbnail( stream, IconSize * 4, IconSize * 4 );
+		using var image = ImageSource.FromStream( stream, ImageDecodeOptions.Thumbnail( IconSize * 4, IconSize * 4 ) );
 		var pixels = new byte[image.Width * image.Height * 4];
 		image.CopyPixels( pixels );
 		return (pixels, image.Width, image.Height);

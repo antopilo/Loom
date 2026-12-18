@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Goo;
+using Goo.Embedding;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Git;
@@ -18,7 +20,6 @@ internal static class FeatureUiChecks
 	/// <summary>Runs project creation, history selection, rich rendering, and profile filtering checks.</summary>
 	internal static void Run( string[] args )
 	{
-		Application.VerifyState = true;
 		var directory = Path.Combine( Path.GetTempPath(), "lokn-native-features-" + Guid.NewGuid().ToString( "N" ) );
 		var workspacePath = Path.Combine( directory, "workspace.json" );
 		var historyPath = Path.Combine( directory, "conversations.json" );
@@ -66,103 +67,110 @@ internal static class FeatureUiChecks
 			Title = "Lokn conversation checks",
 			Size = new( 1200, 800 ),
 			Decorated = false,
-			Transparent = true,
+			Backdrop = WindowBackdrop.Mica,
 			Background = Theme.Current.Canvas,
 			Foreground = Theme.Current.Text,
 			Root = new ShellView( app ) { AppliesNativeWindowHooks = false },
-			AccessibilityAdapter = semantics,
 		};
-		app.BindDispatcher( window.Post );
-		app.Commands.BindDispatcher( operation => window.InvokeAsync( operation ) );
-		window.Open();
-		Pump( window );
-		CoreChecks.Check( app.LastError is null, "Conversation surfaces build without contained failures." );
-		CoreChecks.Check( Find( semantics, AccessibilityRole.Button, "Build Lokn" ) is not null, "The sidebar lists project conversations beside the chat." );
-		CoreChecks.Check( app.Panels.Panels.Count == 1, "The sidebar is not a panel, so the chat is the only one." );
-		CoreChecks.Check( HasText( semantics, "Inspect" ) && HasText( semantics, "First step" ) && Find( semantics, AccessibilityRole.Button, "Ran 1 command" ) is not null,
-			"Rich chat renders task lists, numbered steps, and its tool run folded into a summary line." );
-		CoreChecks.Check( HasText( semantics, "Console.WriteLine" ), "Rich chat renders fenced code." );
+		AccessibilityHost.SetAdapter( window, semantics );
+		app.BindDispatcher( action => Application.Post( action ) );
+		app.Commands.BindDispatcher( operation => Application.InvokeAsync( operation ) );
+		UiTestLoop.Run( window, ui =>
+		{
+			Pump( window );
+			ui.OnUi( () =>
+			{
+				CoreChecks.Check( app.LastError is null, "Conversation surfaces build without contained failures." );
+				CoreChecks.Check( Find( semantics, AccessibilityRole.Button, "Build Lokn" ) is not null, "The sidebar lists project conversations beside the chat." );
+				CoreChecks.Check( app.Panels.Panels.Count == 1, "The sidebar is not a panel, so the chat is the only one." );
+				CoreChecks.Check( HasText( semantics, "Inspect" ) && HasText( semantics, "First step" ) && Find( semantics, AccessibilityRole.Button, "Ran 1 command" ) is not null,
+					"Rich chat renders task lists, numbered steps, and its tool run folded into a summary line." );
+				CoreChecks.Check( HasText( semantics, "Console.WriteLine" ), "Rich chat renders fenced code." );
+			} );
 
-		Click( window, semantics, AccessibilityRole.Button, "Build Lokn" );
-		PumpUntil( window, semantics, () => app.Panels.ActivePanelId == chatPanel && app.Panels.Panels.Count == 1, "Selecting existing history reuses its conversation panel." );
-		// Another program taking the system focus makes Goo drop raw presses; the checks' input focuses its target first, so the click still lands.
-		window.PlatformInput.FocusLost();
-		Click( window, semantics, AccessibilityRole.Radio, "Switch to Work" );
-		PumpUntil( window, semantics, () => app.Settings.ActiveProfile == SettingsProfile.Work, "The sidebar's profile switcher switches to Work, also after the window lost the system focus." );
-		PumpUntil( window, semantics, () => HasText( semantics, "Office discussion" ) && !Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Build Lokn" ),
-			"Work history shows its own projects and conversations." );
-		Click( window, semantics, AccessibilityRole.Radio, "Work profile, active. Choose its icon." );
-		Click( window, semantics, AccessibilityRole.Button, "Use 💼" );
-		PumpUntil( window, semantics, () => app.Settings.Get( ShellSettings.ProfileIcon, SettingsScope.Work ) == "💼" && app.Settings.Get( ShellSettings.ProfileIcon, SettingsScope.Personal ) == "",
-			"Clicking the active profile opens its icon picker, and a chosen emoji saves for that profile only." );
-		CoreChecks.Check( store.Get( conversation.Id ).Profile == SettingsProfile.Personal, "An open conversation retains its Personal account after the global toggle." );
-		Click( window, semantics, AccessibilityRole.Radio, "Switch to Personal" );
-		PumpUntil( window, semantics, () => app.Settings.ActiveProfile == SettingsProfile.Personal && Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "New chat" ),
-			"The sidebar's profile switcher switches back to Personal." );
+			Click( window, semantics, AccessibilityRole.Button, "Build Lokn" );
+			PumpUntil( window, semantics, () => app.Panels.ActivePanelId == chatPanel && app.Panels.Panels.Count == 1, "Selecting existing history reuses its conversation panel." );
+			// Another program taking the system focus makes Goo drop raw presses; the checks' input focuses its target first, so the click still lands.
+			ui.OnUi( () => PlatformInput.For( window ).FocusLost() );
+			Click( window, semantics, AccessibilityRole.Radio, "Switch to Work" );
+			PumpUntil( window, semantics, () => app.Settings.ActiveProfile == SettingsProfile.Work, "The sidebar's profile switcher switches to Work, also after the window lost the system focus." );
+			PumpUntil( window, semantics, () => HasText( semantics, "Office discussion" ) && !Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Build Lokn" ),
+				"Work history shows its own projects and conversations." );
+			Click( window, semantics, AccessibilityRole.Radio, "Work profile, active. Choose its icon." );
+			Click( window, semantics, AccessibilityRole.Button, "Use 💼" );
+			PumpUntil( window, semantics, () => app.Settings.Get( ShellSettings.ProfileIcon, SettingsScope.Work ) == "💼" && app.Settings.Get( ShellSettings.ProfileIcon, SettingsScope.Personal ) == "",
+				"Clicking the active profile opens its icon picker, and a chosen emoji saves for that profile only." );
+			CoreChecks.Check( ui.OnUi( () => store.Get( conversation.Id ).Profile ) == SettingsProfile.Personal, "An open conversation retains its Personal account after the global toggle." );
+			Click( window, semantics, AccessibilityRole.Radio, "Switch to Personal" );
+			PumpUntil( window, semantics, () => app.Settings.ActiveProfile == SettingsProfile.Personal && Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "New chat" ),
+				"The sidebar's profile switcher switches back to Personal." );
 
-		var captureIndex = Array.IndexOf( args, "--capture" );
-		if ( captureIndex >= 0 && captureIndex + 1 < args.Length )
-			NativeChecks.BuildCapture( window, args[captureIndex + 1], "conversations" );
+			var captureIndex = Array.IndexOf( args, "--capture" );
+			if ( captureIndex >= 0 && captureIndex + 1 < args.Length )
+				NativeChecks.BuildCapture( window, args[captureIndex + 1], "conversations" );
 
-		Click( window, semantics, AccessibilityRole.Button, "New chat" );
-		PumpUntil( window, semantics, () => store.Conversations( SettingsProfile.Personal ).Count == 1, "New chat creates a profile-pinned ungrouped conversation." );
-		CoreChecks.Check( app.Panels.Panels.Count == 1 && app.Panels.ActivePanelId == chatPanel, "New chat reuses the chat panel instead of opening another." );
-		var sentConversation = store.Conversations( SettingsProfile.Personal ).Single();
-		store.SaveBackendSession( sentConversation.Id, Path.Combine( Path.GetTempPath(), "lokn-ui-session-" + Guid.NewGuid().ToString( "N" ) ) );
-		app.Settings.Set( OmpModule.Executable, SettingsScope.Global, Path.Combine( AppContext.BaseDirectory, "Lokn.Tests.exe" ) );
-		Pump( window );
-		UpdateText( window, semantics, AccessibilityRole.TextEditor, "Message", "Exercise the local fixture" );
-		Click( window, semantics, AccessibilityRole.Button, "Send" );
-		PumpUntil( window, semantics, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Confirm" ), "The fixture's question shows its Confirm button." );
-		CoreChecks.Check( store.GetMessages( sentConversation.Id ).Count == 2, "Streaming updates replace the assistant message instead of appending duplicates." );
-		CoreChecks.Check( HasText( semantics, "Streaming complete." ), "The composer sends through a real child and renders its streaming output." );
-		Click( window, semantics, AccessibilityRole.Button, "Confirm" );
-		PumpUntil( window, semantics, () => store.GetMessages( sentConversation.Id ).Any( message => message.Text == "Fixture approval received." ), "The fixture receives the approval." );
-		PumpUntil( window, semantics, () => !Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Confirm" ),
-			"The native confirmation replies over RPC and dismisses the dialog." );
-		if ( captureIndex >= 0 && captureIndex + 1 < args.Length )
-			NativeChecks.BuildCapture( window, args[captureIndex + 1], "conversation-stream" );
-		OmpModule.OpenRouting( app, SettingsProfile.Work );
-		PumpUntil( window, semantics, () => HasText( semantics, "fixture/reviewer:high" ) && HasText( semantics, "fixture/two:low" ), "Model routing lists the fixture's roles." );
-		CoreChecks.Check( HasText( semantics, "Careful" ) && Find( semantics, AccessibilityRole.Button, "high" ) is not null,
-			"Model routing renders Omp role assignments, fallback chains, presets, and the profile's thinking level." );
+			Click( window, semantics, AccessibilityRole.Button, "New chat" );
+			PumpUntil( window, semantics, () => store.Conversations( SettingsProfile.Personal ).Count == 1, "New chat creates a profile-pinned ungrouped conversation." );
+			CoreChecks.Check( ui.OnUi( () => app.Panels.Panels.Count == 1 && app.Panels.ActivePanelId == chatPanel ), "New chat reuses the chat panel instead of opening another." );
+			var sentConversation = store.Conversations( SettingsProfile.Personal ).Single();
+			store.SaveBackendSession( sentConversation.Id, Path.Combine( Path.GetTempPath(), "lokn-ui-session-" + Guid.NewGuid().ToString( "N" ) ) );
+			ui.OnUi( () => app.Settings.Set( OmpModule.Executable, SettingsScope.Global, Path.Combine( AppContext.BaseDirectory, "Lokn.Tests.exe" ) ) );
+			Pump( window );
+			UpdateText( window, semantics, AccessibilityRole.TextEditor, "Message", "Exercise the local fixture" );
+			Click( window, semantics, AccessibilityRole.Button, "Send" );
+			PumpUntil( window, semantics, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Confirm" ), "The fixture's question shows its Confirm button." );
+			CoreChecks.Check( store.GetMessages( sentConversation.Id ).Count == 2, "Streaming updates replace the assistant message instead of appending duplicates." );
+			CoreChecks.Check( ui.OnUi( () => HasText( semantics, "Streaming complete." ) ), "The composer sends through a real child and renders its streaming output." );
+			Click( window, semantics, AccessibilityRole.Button, "Confirm" );
+			PumpUntil( window, semantics, () => store.GetMessages( sentConversation.Id ).Any( message => message.Text == "Fixture approval received." ), "The fixture receives the approval." );
+			PumpUntil( window, semantics, () => !Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Confirm" ),
+				"The native confirmation replies over RPC and dismisses the dialog." );
+			if ( captureIndex >= 0 && captureIndex + 1 < args.Length )
+				NativeChecks.BuildCapture( window, args[captureIndex + 1], "conversation-stream" );
+			ui.OnUi( () => OmpModule.OpenRouting( app, SettingsProfile.Work ) );
+			PumpUntil( window, semantics, () => HasText( semantics, "fixture/reviewer:high" ) && HasText( semantics, "fixture/two:low" ), "Model routing lists the fixture's roles." );
+			CoreChecks.Check( ui.OnUi( () => HasText( semantics, "Careful" ) && Find( semantics, AccessibilityRole.Button, "high" ) is not null ),
+				"Model routing renders Omp role assignments, fallback chains, presets, and the profile's thinking level." );
 
-		var hubSession = omp.Service.OpenSessionAsync(
-			SettingsProfile.Personal,
-			reviewRoot,
-			Path.Combine( directory, "agent-hub-session" ) ).GetAwaiter().GetResult();
-		OmpModule.OpenAgentHub( app, hubSession, app.Panels.ActivePanelId!.Value );
-		PumpUntil( window, semantics, () => HasText( semantics, "Fixture subagent transcript." ), "The Agent Hub shows the fixture subagent's transcript." );
-		CoreChecks.Check( HasText( semantics, "Index fixture repository" ) && HasText( semantics, "fixture/worker:low" ) && HasText( semantics, "context 2k/32k" ),
-			"Agent Hub renders the live roster, routed model, context, current tool, and persisted transcript." );
+			var hubSession = omp.Service.OpenSessionAsync(
+				SettingsProfile.Personal,
+				reviewRoot,
+				Path.Combine( directory, "agent-hub-session" ) ).GetAwaiter().GetResult();
+			ui.OnUi( () => OmpModule.OpenAgentHub( app, hubSession, app.Panels.ActivePanelId!.Value ) );
+			PumpUntil( window, semantics, () => HasText( semantics, "Fixture subagent transcript." ), "The Agent Hub shows the fixture subagent's transcript." );
+			CoreChecks.Check( ui.OnUi( () => HasText( semantics, "Index fixture repository" ) && HasText( semantics, "fixture/worker:low" ) && HasText( semantics, "context 2k/32k" ) ),
+				"Agent Hub renders the live roster, routed model, context, current tool, and persisted transcript." );
 
-		// Routing and the Agent Hub are checked; closing them gives the Git panel room, as the note editor needs a usable width.
-		foreach ( var checkedPanel in app.Panels.Panels.Where( item => item.TypeId is "omp.routing" or "omp.agents" ).Select( item => item.Id ).ToArray() )
-			app.Panels.Close( checkedPanel );
-		// The Git panel opens on the commit graph; a changed file opens in it the way a click in the Files side view's Changes mode or in a chat does.
-		var gitPanel = app.Panels.Open( GitModule.PanelType, input: new GitPanelInput( reviewRoot, Focus: Path.Combine( reviewRoot, "review.txt" ) ) );
-		PumpUntil( window, semantics, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Annotate line 2" ), "The changed file's diff offers line notes." );
-		// The removed old line 2 and the added new line 2 both offer a note; the added one comes second in the unified diff.
-		Click( window, semantics, Nodes( semantics ).Last( node => node.Role == AccessibilityRole.Button && node.Name == "Annotate line 2" ) );
-		UpdateText( window, semantics, AccessibilityRole.TextInput, "Review annotation", "Preserve the configured value." );
-		Click( window, semantics, AccessibilityRole.Button, "Save" );
-		Click( window, semantics, AccessibilityRole.Button, "Review in chat: local changes" );
-		PumpUntil( window, semantics, () => store.Conversations( SettingsProfile.Personal ).Any( item =>
-			store.GetMessages( item.Id ).Any( message => message.Text.Contains( "<lokn-review>", StringComparison.Ordinal ) ) ), "Review in chat sends the review to a chat." );
-		app.Panels.Activate( gitPanel );
-		PumpUntil( window, semantics, () => HasText( semantics, "Preserve the fixture value" ), "The review's finding returns to the Git panel." );
-		CoreChecks.Check( HasText( semantics, "P1" ) && HasText( semantics, "Review · Changes requested · 98%" ),
-			"Git line notes launch Omp review and its structured verdict and P1 finding return to the native panel." );
-		CheckHostPanes( app, window, semantics );
+			// Routing and the Agent Hub are checked; closing them gives the Git panel room, as the note editor needs a usable width.
+			ui.OnUi( () =>
+			{
+				foreach ( var checkedPanel in app.Panels.Panels.Where( item => item.TypeId is "omp.routing" or "omp.agents" ).Select( item => item.Id ).ToArray() )
+					app.Panels.Close( checkedPanel );
+			} );
+			// The Git panel opens on the commit graph; a changed file opens in it the way a click in the Files side view's Changes mode or in a chat does.
+			var gitPanel = ui.OnUi( () => app.Panels.Open( GitModule.PanelType, input: new GitPanelInput( reviewRoot, Focus: Path.Combine( reviewRoot, "review.txt" ) ) ) );
+			PumpUntil( window, semantics, () => Nodes( semantics ).Any( node => node.Role == AccessibilityRole.Button && node.Name == "Annotate line 2" ), "The changed file's diff offers line notes." );
+			// The removed old line 2 and the added new line 2 both offer a note; the added one comes second in the unified diff.
+			Click( window, semantics, ui.OnUi( () => Nodes( semantics ).Last( node => node.Role == AccessibilityRole.Button && node.Name == "Annotate line 2" ) ) );
+			UpdateText( window, semantics, AccessibilityRole.TextInput, "Review annotation", "Preserve the configured value." );
+			Click( window, semantics, AccessibilityRole.Button, "Save" );
+			Click( window, semantics, AccessibilityRole.Button, "Review in chat: local changes" );
+			PumpUntil( window, semantics, () => store.Conversations( SettingsProfile.Personal ).Any( item =>
+				store.GetMessages( item.Id ).Any( message => message.Text.Contains( "<lokn-review>", StringComparison.Ordinal ) ) ), "Review in chat sends the review to a chat." );
+			ui.OnUi( () => app.Panels.Activate( gitPanel ) );
+			PumpUntil( window, semantics, () => HasText( semantics, "Preserve the fixture value" ), "The review's finding returns to the Git panel." );
+			CoreChecks.Check( ui.OnUi( () => HasText( semantics, "P1" ) && HasText( semantics, "Review · Changes requested · 98%" ) ),
+				"Git line notes launch Omp review and its structured verdict and P1 finding return to the native panel." );
+			CheckHostPanes( app, window, semantics );
 
-		app.Panels.Open( "omp.accounts" );
-		Pump( window );
-		CoreChecks.Check( Find( semantics, AccessibilityRole.Group, "Omp sign-in" ) is not null && HasText( semantics, "used by Personal chats" ), "The Sign in page renders for the selected profile without starting a login." );
-		CoreChecks.Check( app.LastError is null, "Conversation interactions remain free of contained failures." );
+			ui.OnUi( () => app.Panels.Open( "omp.accounts" ) );
+			Pump( window );
+			CoreChecks.Check( ui.OnUi( () => Find( semantics, AccessibilityRole.Group, "Omp sign-in" ) is not null && HasText( semantics, "used by Personal chats" ) ), "The Sign in page renders for the selected profile without starting a login." );
+			CoreChecks.Check( app.LastError is null, "Conversation interactions remain free of contained failures." );
+		} );
 		var savedTree = app.Panels.Root;
 		var savedActivePane = app.Panels.ActivePaneId;
-		window.RequestClose();
-		Pump( window );
+		var sentId = store.Conversations( SettingsProfile.Personal ).Single().Id;
 		var reopened = new LoknApplication( workspacePath: workspacePath );
 		reopened.Load( new ShellModule() );
 		var reopenedOmp = new OmpModule();
@@ -173,7 +181,7 @@ internal static class FeatureUiChecks
 		reopened.Load( new ConversationsModule( reopenedHistory,
 			ConversationsModule.BuildChat ) );
 		CoreChecks.Check( reopened.RestoreWorkspace() && reopened.Panels.Root == savedTree && reopened.Panels.ActivePaneId == savedActivePane, "Closing the actual native window saves the complete live layout before module teardown." );
-		CoreChecks.Check( reopened.LastError is null && reopenedHistory.GetMessages( sentConversation.Id ).Last().Text == "Fixture approval received.", "Reopening restores real chat panel identity and completed rich messages without starting a backend." );
+		CoreChecks.Check( reopened.LastError is null && reopenedHistory.GetMessages( sentId ).Last().Text == "Fixture approval received.", "Reopening restores real chat panel identity and completed rich messages without starting a backend." );
 		reopened.Shutdown();
 		Console.WriteLine( "PASS native projects, history reuse, rich blocks, profile filtering, composer-to-process streaming, RPC tool confirmation, model routing, Agent Hub, Git review, "
 			+ "host chips and offline covers on panes, and native window restart (no provider request)." );
@@ -182,23 +190,28 @@ internal static class FeatureUiChecks
 	/// <summary>Checks a paired host's pane: its chip and labeled menu, the offline cover while its link fails, and Close panel once the host is gone.</summary>
 	private static void CheckHostPanes( LoknApplication app, Window window, SemanticAdapter semantics )
 	{
-		app.Load( new HostPanelModule() );
-		var desk = app.Hosts.Add( "desk-ui", "Desk" );
-		desk.Update( LoknHostState.Connected, "Connected via fixture.", canControl: true );
-		var hosted = app.Panels.Open( "uihosts.bound", hostId: desk.Id );
+		Guid hosted = default;
+		LoknHost desk = null!;
+		UiTestLoop.Invoke( () =>
+		{
+			app.Load( new HostPanelModule() );
+			desk = app.Hosts.Add( "desk-ui", "Desk" );
+			desk.Update( LoknHostState.Connected, "Connected via fixture.", canControl: true );
+			hosted = app.Panels.Open( "uihosts.bound", hostId: desk.Id );
+		} );
 		PumpUntil( window, semantics, () => HasText( semantics, "On Desk" ) && HasText( semantics, "Bound · Desk options" ) && !HasText( semantics, "Desk is offline" ),
 			"A panel on a paired host names the host in a chip and in its pane's options, without a cover while the host is connected." );
 
-		desk.Update( LoknHostState.Failed, "Could not reach Desk.", canControl: true );
+		UiTestLoop.Invoke( () => desk.Update( LoknHostState.Failed, "Could not reach Desk.", canControl: true ) );
 		PumpUntil( window, semantics, () => HasText( semantics, "Desk is offline" ) && HasText( semantics, "Could not reach Desk." ) && HasText( semantics, "Hosted on Desk" ),
 			"A failed link covers the host's panel with its status while the panel stays mounted." );
-		desk.Update( LoknHostState.Connected, "Connected via fixture.", canControl: true );
+		UiTestLoop.Invoke( () => desk.Update( LoknHostState.Connected, "Connected via fixture.", canControl: true ) );
 		PumpUntil( window, semantics, () => !HasText( semantics, "Desk is offline" ), "Reconnecting takes the cover away." );
 
 		// The sidebar's host switcher names the current host with its state, and its menu lists every host with theirs and switches to one, which shows Home on it.
 		bool HasButton( AccessibilityRole role, string name ) => Nodes( semantics ).Any( node => node.Role == role && node.Name == name );
 		var conversations = app.GetModule<ConversationsModule>();
-		conversations.Hosts.Add( desk );
+		UiTestLoop.Invoke( () => conversations.Hosts.Add( desk ) );
 		PumpUntil( window, semantics, () => HasButton( AccessibilityRole.Button, "Host: This PC, This PC. Switch host" ),
 			"Once a paired host exists, the sidebar's host switcher shows This PC with its state." );
 		Click( window, semantics, AccessibilityRole.Button, "Host: This PC, This PC. Switch host" );
@@ -207,29 +220,35 @@ internal static class FeatureUiChecks
 		Click( window, semantics, AccessibilityRole.MenuItem, "Desk" );
 		PumpUntil( window, semantics, () => app.Hosts.Current == desk && HasButton( AccessibilityRole.Button, "Host: Desk, Connected. Switch host" ) && !HasButton( AccessibilityRole.MenuItem, "Desk" ),
 			"Choosing a host in the menu makes it current, closes the menu, and the switcher shows that host's state." );
-		desk.Update( LoknHostState.Failed, "Could not reach Desk.", canControl: true );
+		UiTestLoop.Invoke( () => desk.Update( LoknHostState.Failed, "Could not reach Desk.", canControl: true ) );
 		PumpUntil( window, semantics, () => HasButton( AccessibilityRole.Button, "Host: Desk, Offline. Switch host" ) && HasText( semantics, "Desk is offline · Could not reach Desk." ),
 			"The switcher and its banner say the current host is offline." );
-		desk.Update( LoknHostState.Connected, "Connected via fixture.", canControl: true );
+		UiTestLoop.Invoke( () => desk.Update( LoknHostState.Connected, "Connected via fixture.", canControl: true ) );
 		Pump( window );
 
 		// The tab strip leads with the same host chip while more than one host exists.
-		app.Settings.Set( ShellSettings.Navigation, SettingsScope.Global, ShellSettings.TabsNavigation );
+		UiTestLoop.Invoke( () => app.Settings.Set( ShellSettings.Navigation, SettingsScope.Global, ShellSettings.TabsNavigation ) );
 		PumpUntil( window, semantics, () => HasButton( AccessibilityRole.Button, "Host: Desk, Connected. Switch host" ) && !HasText( semantics, "Desk is offline" ),
 			"The tab strip's host chip names the current host and its state." );
-		app.Settings.Set( ShellSettings.Navigation, SettingsScope.Global, ShellSettings.SidebarNavigation );
-		conversations.SwitchHost( app, LoknHost.LocalId );
-		conversations.Hosts.Remove( desk.Id );
+		UiTestLoop.Invoke( () =>
+		{
+			app.Settings.Set( ShellSettings.Navigation, SettingsScope.Global, ShellSettings.SidebarNavigation );
+			conversations.SwitchHost( app, LoknHost.LocalId );
+			conversations.Hosts.Remove( desk.Id );
+		} );
 		Pump( window );
 
-		app.Hosts.Remove( desk.Id );
-		var gone = app.Panels.Open( "uihosts.bound", hostId: "gone-ui" );
+		var gone = UiTestLoop.Invoke( () =>
+		{
+			app.Hosts.Remove( desk.Id );
+			return app.Panels.Open( "uihosts.bound", hostId: "gone-ui" );
+		} );
 		PumpUntil( window, semantics, () => !app.Panels.Panels.Any( panel => panel.Id == hosted ) && HasText( semantics, "gone-ui was removed" ),
 			"Removing a host closes its panels, and a panel restored for a host no longer paired says it was removed." );
 		Click( window, semantics, AccessibilityRole.Button, "Close panel" );
 		PumpUntil( window, semantics, () => !app.Panels.Panels.Any( panel => panel.Id == gone ), "Close panel closes the panel of a removed host." );
 		CoreChecks.Check( app.LastError is null, $"The host panes report no failure ({app.LastError})." );
-		app.Unload( "uihosts" );
+		UiTestLoop.Invoke( () => app.Unload( "uihosts" ) );
 		Pump( window );
 	}
 
@@ -304,11 +323,11 @@ internal static class FeatureUiChecks
 	private static void PumpUntil( Window window, SemanticAdapter semantics, Func<bool> predicate, string what )
 	{
 		var timeout = System.Diagnostics.Stopwatch.StartNew();
-		while ( !predicate() )
+		while ( !UiTestLoop.Invoke( predicate ) )
 		{
 			if ( timeout.Elapsed > TimeSpan.FromSeconds( 20 ) )
 			{
-				var shown = string.Join( " | ", Nodes( semantics ).Select( node => node.Name ).Where( name => name is { Length: > 0 } ).Distinct() );
+				var shown = UiTestLoop.Invoke( () => string.Join( " | ", Nodes( semantics ).Select( node => node.Name ).Where( name => name is { Length: > 0 } ).Distinct() ) );
 				CoreChecks.Check( false, $"{what} (timed out; showing: {shown[..Math.Min( shown.Length, 3000 )]})" );
 			}
 			Pump( window );
@@ -317,12 +336,5 @@ internal static class FeatureUiChecks
 	}
 
 	/// <summary>Settles layout and accessibility delivery.</summary>
-	private static void Pump( Window window )
-	{
-		for ( var index = 0; index < SettleFrames; index++ )
-		{
-			window.Pump( 0.016 );
-			Thread.Sleep( 10 );
-		}
-	}
+	private static void Pump( Window window ) => UiTestLoop.PumpFrames( window, SettleFrames );
 }

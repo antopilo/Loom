@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Omp;
 
@@ -16,7 +17,7 @@ internal static class SystemPromptEditor
 	internal static Blob Build( LoknApplication app, SettingsScope scope )
 	{
 		var value = app.Settings.Get( OmpModule.SystemPrompt, scope );
-		return Cell.Mount<EditorInput, EditorCell>( $"system-prompt:{scope}:{value.GetHashCode()}", new( app, scope, value ) );
+		return Cell.Mount<EditorInput, EditorCell>( new( app, scope, value ), $"system-prompt:{scope}:{value.GetHashCode()}" );
 	}
 
 	/// <summary>Holds the scope an editor saves to and the value it started from.</summary>

@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -28,7 +29,7 @@ internal sealed class WorkingIndicator : GuardedCell<WorkingInput>
 	private string _elapsed = "";
 
 	/// <summary>Sweeps a soft light across the label while the agent works and the indicator is seen; one effect, so one layer.</summary>
-	private readonly ShaderEffect _shimmer = new( ChatEffects.Shimmer, false, 0, 0 );
+	private readonly Shader _shimmer = ChatEffects.CreateShimmer();
 
 	/// <summary>Creates the indicator; its first build starts the clock once it is seen.</summary>
 	public WorkingIndicator()
@@ -54,20 +55,20 @@ internal sealed class WorkingIndicator : GuardedCell<WorkingInput>
 			AccessibilityName = input.Label,
 			Children =
 			[
-				Cell.Mount( "working-stitches", () => new StitchMark() ),
+				Cell.Mount( () => new StitchMark(), "working-stitches" ),
 				new Container
 				{
 					Key = "working-label-light",
-					ShaderEffect = _shimmer,
-					Children = [Cell.Mount<RollingTextInput, RollingText>( "working-label", new( $"{input.Label}…", ViewStyle.SmallSize, Theme.Current.Accent ) { FontFamily = ViewStyle.FontFamily } )],
+					Shader = _shimmer,
+					Children = [Cell.Mount<RollingTextInput, RollingText>( new( $"{input.Label}…", ViewStyle.SmallSize, Theme.Current.Accent ) { FontFamily = ViewStyle.FontFamily }, "working-label" )],
 				},
 				// The clock only counts up, so even 59s to 1m 00s rolls up.
-				Cell.Mount<RollingTextInput, RollingText>( "working-elapsed", new( _elapsed, ViewStyle.SmallSize, Theme.Current.Muted )
+				Cell.Mount<RollingTextInput, RollingText>( new( _elapsed, ViewStyle.SmallSize, Theme.Current.Muted )
 				{
 					FontFamily = ViewStyle.FontFamily,
 					Shrink = false,
 					Rising = true,
-				} ),
+				}, "working-elapsed" ),
 			],
 		};
 	}
@@ -76,7 +77,7 @@ internal sealed class WorkingIndicator : GuardedCell<WorkingInput>
 	private void UpdateClock( bool isSeen )
 	{
 		_clock?.Dispose();
-		_clock = isSeen ? Every( ClockMs, UpdateElapsed ) : null;
+		_clock = isSeen ? Every( TimeSpan.FromMilliseconds( ClockMs ), UpdateElapsed ) : null;
 		_shimmer.Playing = isSeen && Motion.TimeScale > 0 && Host.Preferences.ReducedMotion != true;
 	}
 

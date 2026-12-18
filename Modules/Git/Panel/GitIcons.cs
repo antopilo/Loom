@@ -94,8 +94,8 @@ internal static class GitIcons
 		Width = size,
 		Height = size,
 		FlexShrink = 0,
-		Fit = ShapeFit.Contain,
-		Stroke = new VectorStroke( Stroke, color ) { Cap = StrokeCap.Round, Join = StrokeJoin.Round },
+		Fit = ContentFit.Contain,
+		Stroke = new Stroke( new Paint( color ), Stroke, cap: StrokeCap.Round, join: StrokeJoin.Round ),
 	};
 
 	/// <summary>Parses path data on the icons' grid.</summary>

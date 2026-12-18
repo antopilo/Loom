@@ -1,6 +1,7 @@
 using System.Numerics;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -32,7 +33,7 @@ internal sealed class PromptGlow : GuardedCell<PromptGlowInput>
 	private const float Strength = 0.6f;
 
 	/// <summary>Holds the effect; its size and color are updated in place, without rebuilding.</summary>
-	private readonly ShaderEffect _effect = new( ChatEffects.Glow, false, 0, 0 );
+	private readonly Shader _effect = ChatEffects.CreateGlow();
 
 	/// <summary>Defines the distance of the border line from the frame's edge: half the border width.</summary>
 	private const float BorderInset = 0.5f;
@@ -64,7 +65,7 @@ internal sealed class PromptGlow : GuardedCell<PromptGlowInput>
 			return new Container { Key = "prompt-glow-off", Position = PositionType.Absolute, Width = 0, Height = 0, HitTestSelf = false };
 
 		var accent = Theme.Current.Accent;
-		_effect.SetParameter( 1, new Vector4( accent.R, accent.G, accent.B, accent.A ) );
+		_effect.SetParameter( 1, accent );
 		_effect.SetParameter( 0, new Vector4( _size.X, _size.Y, (float)input.Radius, BorderInset ) );
 		return new Container
 		{
@@ -76,7 +77,7 @@ internal sealed class PromptGlow : GuardedCell<PromptGlowInput>
 			Right = 0,
 			Bottom = 0,
 			HitTestSelf = false,
-			ShaderEffect = _effect,
+			Shader = _effect,
 			Accessibility = new Accessibility { Hidden = true },
 		};
 	}

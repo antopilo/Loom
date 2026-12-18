@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Projects;
 
@@ -107,7 +108,7 @@ public sealed partial class ProjectsModule
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius,
 			Children = isNarrow
-				? [text, new Row { Gap = theme.Spacing, JustifyContent = JustifyContent.FlexEnd, Children = [load, later] }]
+				? [text, new Row { Gap = theme.Spacing, JustifyContent = JustifyContent.End, Children = [load, later] }]
 				: [text, load, later],
 		};
 	}

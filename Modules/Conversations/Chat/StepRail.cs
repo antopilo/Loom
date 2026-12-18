@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Markdown;
 
 namespace Lokn.Modules.Chat;
@@ -54,18 +55,18 @@ internal sealed class StepRail : GuardedCell<StepRailInput>
 			if ( input.Enters && isMoving )
 			{
 				if ( input.JoinsAbove )
-					_above = AnimateValue( 0.0 );
+					_above = Animate( 0.0 );
 				if ( input.IsThinking )
-					_mark = AnimateValue( 0.0 );
+					_mark = Animate( 0.0 );
 			}
 			return;
 		}
 
 		if ( input.JoinsBelow && !_joinedBelow && isMoving )
 		{
-			_below ??= AnimateValue( 0.0 );
+			_below ??= Animate( 0.0 );
 			_below.Snap( 0.0 );
-			_below.To( 1.0, Motion.Tween( GrowMs, ChatMotion.Ease ) );
+			_below.To( 1.0, Motion.Tween( TimeSpan.FromMilliseconds( GrowMs ), ChatMotion.Ease ) );
 		}
 		_joinedBelow = input.JoinsBelow;
 	}
@@ -74,8 +75,8 @@ internal sealed class StepRail : GuardedCell<StepRailInput>
 	protected override void Mounted()
 	{
 		var reach = Input.JoinsAbove ? GrowMs * 2 : 0;
-		_above?.To( 1.0, Motion.Delay( GrowMs, Motion.Tween( GrowMs, ChatMotion.Ease ) ) );
-		_mark?.To( 1.0, Motion.Delay( reach, Motion.Tween( ChatMotion.FastMs, ChatMotion.Ease ) ) );
+		_above?.To( 1.0, Motion.Delay( TimeSpan.FromMilliseconds( GrowMs ), Motion.Tween( TimeSpan.FromMilliseconds( GrowMs ), ChatMotion.Ease ) ) );
+		_mark?.To( 1.0, Motion.Delay( TimeSpan.FromMilliseconds( reach ), Motion.Tween( TimeSpan.FromMilliseconds( ChatMotion.FastMs ), ChatMotion.Ease ) ) );
 	}
 
 	/// <summary>Builds the rail: the segment above the mark, room for the mark, and the segment down to the step's bottom.</summary>
@@ -86,7 +87,7 @@ internal sealed class StepRail : GuardedCell<StepRailInput>
 		var lineHeight = input.IsThinking ? theme.FontSize * MarkdownView.BodyLineHeight : theme.ControlHeight;
 		var markTop = (lineHeight - ChatIcons.MarkSize) / 2;
 		var above = input.JoinsAbove ? input.GapAbove : 0;
-		var color = theme.Muted.WithAlpha( LineOpacity );
+		var color = theme.Muted.WithOpacity( LineOpacity );
 		return new Container
 		{
 			Key = "step-rail",
@@ -104,7 +105,7 @@ internal sealed class StepRail : GuardedCell<StepRailInput>
 					Height = ChatIcons.MarkSize + LineGap * 2,
 					FlexShrink = 0,
 					JustifyContent = JustifyContent.Center,
-					OpacityAnim = _mark,
+					Animated = new AnimatedStyle { Opacity = _mark },
 					Children = input.IsThinking ? [ChatIcons.BuildIcon( ChatIcons.ThinkingGlyph )] : [],
 				},
 				BuildSegment( input.JoinsBelow ? color : Color.Transparent, _below, null ),
@@ -123,7 +124,7 @@ internal sealed class StepRail : GuardedCell<StepRailInput>
 		FlexGrow = height is null ? 1 : 0,
 		FlexShrink = 0,
 		BackgroundColor = color,
-		ScaleAnim = growth,
+		Animated = growth is null ? null : new AnimatedStyle { Scale = growth },
 		TransformOriginY = 0,
 	};
 }

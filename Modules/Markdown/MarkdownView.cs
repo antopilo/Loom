@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Markdown;
 
@@ -167,7 +168,11 @@ public static partial class MarkdownView
 				child = BuildBlock( block, openLink, index, fade, following?[index] ?? 0 );
 
 			// A code block, quote or formula inside a list item lines up with the item's text.
-			child.Margin = new Edges( ComputeSpacing( previous, block ), 0, 0, block.Kind == "list" ? 0 : block.Depth * (MarkerWidth + MarkerGap) );
+			var margin = new Edges( ComputeSpacing( previous, block ), 0, 0, block.Kind == "list" ? 0 : block.Depth * (MarkerWidth + MarkerGap) );
+			if ( child is Element element )
+				element.Margin = margin;
+			else
+				child = new Container { Margin = margin, Children = [child] };
 			children.Add( child );
 			previous = block;
 		}
@@ -198,7 +203,7 @@ public static partial class MarkdownView
 				Key = "note:" + note.Marker,
 				Gap = MarkerGap,
 				MinWidth = 0,
-				AlignItems = AlignItems.FlexStart,
+				AlignItems = AlignItems.Start,
 				Children =
 				[
 					new Text { Content = FormatFootnote( note.Marker ), FontSize = BodySize - 2, Color = Theme.Current.Accent, FlexShrink = 0 },
@@ -329,7 +334,7 @@ public static partial class MarkdownView
 	/// <summary>Builds an SVG block as its drawing, with its kind and a Copy button above it; SVG Goo cannot read shows its source with a note.</summary>
 	private static Blob BuildDrawing( string source, string language )
 	{
-		var header = new List<Blob> { CardStyle.Name( "svg" ), new Spacer() };
+		var header = new List<Blob> { CardStyle.Name( "svg" ), new Container { FlexGrow = 1 } };
 		if ( CopyText is { } copy )
 			header.Add( BuildCodeButton( "Copy", "Copy drawing source", () => copy( source ) ) );
 		var row = CardStyle.Header( header );
@@ -355,7 +360,7 @@ public static partial class MarkdownView
 		if ( MermaidView.Build( source ) is { } diagram )
 		{
 			var kind = source.TrimStart().Split( [' ', '\n', '\r'], 2 )[0];
-			var header = new List<Blob> { CardStyle.Name( $"mermaid · {kind}" ), new Spacer() };
+			var header = new List<Blob> { CardStyle.Name( $"mermaid · {kind}" ), new Container { FlexGrow = 1 } };
 			if ( CopyText is { } copy )
 				header.Add( BuildCodeButton( "Copy", "Copy diagram source", () => copy( source ) ) );
 			return CardStyle.Frame( new Container
@@ -403,7 +408,7 @@ public static partial class MarkdownView
 	private const int MaxCachedImages = 64;
 
 	/// <summary>Holds each image's shared source by full path or web address, so rebuilt messages reuse the decoded image; on the UI thread.</summary>
-	private static readonly Dictionary<string, AsyncImageSource> _images = new( StringComparer.OrdinalIgnoreCase );
+	private static readonly Dictionary<string, ImageSource> _images = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>Downloads web images; shared, as one client per request would exhaust sockets.</summary>
 	private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds( 30 ) };
@@ -432,7 +437,7 @@ public static partial class MarkdownView
 			var image = new Image
 			{
 				Source = source,
-				Fit = ImageFit.Contain,
+				Fit = ContentFit.Contain,
 				MaxWidth = Length.Percent( 100 ),
 				Height = size is { Height: > 0 } known ? Math.Min( MediaCard.MaxImageHeight, known.Height ) : MediaCard.MaxImageHeight,
 				BorderRadius = Theme.Current.Radius / 2,
@@ -463,7 +468,7 @@ public static partial class MarkdownView
 	}
 
 	/// <summary>Finds the shared source of an image: a local file that exists, by full path or <c>file:</c> URI, or a web address; null for anything else.</summary>
-	private static (string Key, AsyncImageSource Source, string Name)? FindImageSource( string destination )
+	private static (string Key, ImageSource Source, string Name)? FindImageSource( string destination )
 	{
 		var value = destination.Trim();
 		if ( ParseWebLink( value ) is { } web )
@@ -475,17 +480,17 @@ public static partial class MarkdownView
 		var path = Uri.TryCreate( value, UriKind.Absolute, out var uri ) && uri.IsFile ? uri.LocalPath : value;
 		if ( !Path.IsPathFullyQualified( path ) || !File.Exists( path ) )
 			return null;
-		return (path, GetImageSource( path, cancellation => Task.Run( () => ImageSource.LoadThumbnail( path, ImagePixels, ImagePixels, cancellation ), cancellation ) ), Path.GetFileName( path ));
+		return (path, GetImageSource( path, cancellation => Task.Run( () => ImageSource.FromFile( path, ImageDecodeOptions.Thumbnail( ImagePixels, ImagePixels ), cancellation ), cancellation ) ), Path.GetFileName( path ));
 	}
 
 	/// <summary>Gets the cached source of an image by its key, creating it with a loader the first time.</summary>
-	private static AsyncImageSource GetImageSource( string key, Func<CancellationToken, Task<ImageSource>> load )
+	private static ImageSource GetImageSource( string key, Func<CancellationToken, Task<ImageSource>> load )
 	{
 		if ( _images.TryGetValue( key, out var source ) )
 			return source;
 		if ( _images.Count >= MaxCachedImages )
 			_images.Clear();
-		return _images[key] = new AsyncImageSource( load );
+		return _images[key] = ImageSource.FromAsync( load );
 	}
 
 	/// <summary>Downloads a web image of at most <see cref="MaxWebImageBytes"/> and decodes it.</summary>
@@ -506,7 +511,7 @@ public static partial class MarkdownView
 				throw new InvalidDataException( "The image is too large." );
 			buffer.Write( chunk, 0, read );
 		}
-		return ImageSource.Decode( buffer.GetBuffer().AsMemory( 0, (int)buffer.Length ), cancellation );
+		return ImageSource.FromBytes( buffer.GetBuffer().AsMemory( 0, (int)buffer.Length ), cancellationToken: cancellation );
 	}
 
 	/// <summary>Builds consecutive list items with a shared marker column and hanging, nested indentation.</summary>
@@ -528,7 +533,7 @@ public static partial class MarkdownView
 				Gap = MarkerGap,
 				MinWidth = 0,
 				MarginStart = item.Depth * (markerWidth + MarkerGap),
-				AlignItems = AlignItems.FlexStart,
+				AlignItems = AlignItems.Start,
 				Children =
 				[
 					BuildListMarker( item.Marker, markerWidth ),
@@ -666,7 +671,7 @@ public static partial class MarkdownView
 				alpha = Math.Min( alpha, (double)(index + 1) / (fadeHeadLines + 1) );
 			var lineSpans = grammar is null || line.Length == 0 ? new[] { new TextSpan( ViewStyle.CutCodeLine( line ), null! ) } : BuildHighlightedLine( line, grammar, ref isInComment );
 			foreach ( var span in lineSpans )
-				spans.Add( span.Style is null || alpha < 1.0 ? new TextSpan( span.Text, new Style { Color = color.WithAlpha( alpha ) } ) : span );
+				spans.Add( span.Style is null || alpha < 1.0 ? new TextSpan( span.Text, new Style { Color = color.WithOpacity( alpha ) } ) : span );
 			if ( index < shown - 1 )
 				spans.Add( new TextSpan( "\n", null! ) );
 		}
@@ -713,7 +718,7 @@ public static partial class MarkdownView
 			block.MaxHeight = CodeHeight;
 		// A container holds the cell, since a mounted cell drops the margin blocks are spaced with.
 		return header.Count == 0 ? block
-			: new Container { MinWidth = 0, Children = [Cell.Mount<HoverActionsInput, HoverActions>( "code-actions", new( block, [.. header] ) )] };
+			: new Container { MinWidth = 0, Children = [Cell.Mount<HoverActionsInput, HoverActions>( new( block, [.. header] ), "code-actions" )] };
 	}
 
 	/// <summary>Builds one icon button of a code block's hover actions.</summary>
@@ -856,7 +861,7 @@ public static partial class MarkdownView
 			AccessibilityName = "Table",
 			MinWidth = 0,
 			Overflow = Overflow.Scroll,
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			Children =
 			[
 				new Container

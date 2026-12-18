@@ -1,6 +1,7 @@
 using Lokn.Modules.Workspaces;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Projects;
 

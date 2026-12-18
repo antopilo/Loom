@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -110,12 +111,12 @@ internal sealed partial class GitContent
 	{
 		var layers = new List<Blob>();
 		foreach ( var (color, path) in graph.Lines )
-			layers.Add( BuildLayer( path, graph.Width, new Shape { Stroke = new VectorStroke( LineWidth, ComputeLaneColor( color ) ) { Cap = StrokeCap.Round } } ) );
+			layers.Add( BuildLayer( path, graph.Width, new Shape { Stroke = new Stroke( new Paint( ComputeLaneColor( color ) ), LineWidth, cap: StrokeCap.Round ) } ) );
 
 		var dotColor = ComputeLaneColor( graph.Color );
 		layers.Add( BuildLayer( graph.Dot, graph.Width, isHead
-			? new Shape { Fill = new VectorPaint( Theme.Current.Panel ), Stroke = new VectorStroke( 2, dotColor ) }
-			: new Shape { Fill = new VectorPaint( dotColor ) } ) );
+			? new Shape { Fill = new Paint( Theme.Current.Panel ), Stroke = new Stroke( new Paint( dotColor ), 2 ) }
+			: new Shape { Fill = new Paint( dotColor ) } ) );
 		return new Container
 		{
 			Width = width,
@@ -130,7 +131,7 @@ internal sealed partial class GitContent
 	private static Shape BuildLayer( VectorPath path, double width, Shape shape )
 	{
 		shape.Path = path;
-		shape.Fit = ShapeFit.Fill;
+		shape.Fit = ContentFit.Fill;
 		shape.Position = PositionType.Absolute;
 		shape.Left = 0;
 		shape.Top = 0;

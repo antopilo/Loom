@@ -107,7 +107,7 @@ public sealed class CommandRegistry
 			.ToHashSet();
 
 		// Palette entry shortcuts belong to the shell and cannot be shadowed by feature modules.
-		shortcuts.Add( new( Key.P, KeyModifiers.PrimaryShift ) );
+		shortcuts.Add( new( Key.P, KeyModifiers.Primary | KeyModifiers.Shift ) );
 		shortcuts.Add( new( Key.K, KeyModifiers.Primary ) );
 
 		foreach ( var definition in definitions )

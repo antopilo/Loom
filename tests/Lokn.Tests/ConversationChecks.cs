@@ -406,18 +406,14 @@ internal static class ConversationChecks
 		module.SelectConversation( app, first );
 
 		// Scratch shows the latest few chats outside projects, and the open one even when older, then View all; expanded, every chat, then Show less.
-		var sidebar = app.Slots.Get( ShellSlots.Sidebar ).Single( item => item.ModuleId == "conversations" ).Content;
+		var history = (HistoryContent)app.Slots.Get( ShellSlots.Sidebar ).Single( item => item.ModuleId == "conversations" ).Content;
 		for ( var index = 0; index < 6; index++ )
 			store.CreateConversation( SettingsProfile.Personal );
 		var loose = store.Conversations( SettingsProfile.Personal ).Count;
-		// The profile's rows sit in a virtual list inside the profile slide's mounted input.
-		static IEnumerable<Blob> Expand( Blob row ) => row.GetType().GetFields( System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public )
-			.Select( field => field.GetValue( row ) ).OfType<ProfileSlideInput>().FirstOrDefault() is { Content: Container { Children: [_, Virtual list] } }
-			? CoreChecks.BuildRows( list ).Select( built => built is Container { Children: [var content] } ? content : built )
-			: [row];
-		List<Blob> ReadScratch() => sidebar.Build() is Container { Children: var rows }
-			? [.. rows.SelectMany( Expand ).SkipWhile( row => row is not Text { Content: ConversationsModule.ChatsTitle } ).Skip( 1 )]
-			: [];
+		List<Blob> ReadScratch() => history.BuildSnapshot().Rows.Children.OfType<Virtual>()
+			.SelectMany( CoreChecks.BuildRows )
+			.Select( built => built is Container { Children: [var content] } ? content : built )
+			.SkipWhile( row => row is not Text { Content: ConversationsModule.ChatsTitle } ).Skip( 1 ).ToList();
 		var folded = ReadScratch();
 		Check( loose == 8 && folded.Count( row => row is Container ) == 6 && folded.Any( row => row is Container { Key: var key } && key == first.ConversationId.ToString() )
 			&& folded[^1] is Button { Key: "scratch-toggle" } viewAll && viewAll.AccessibilityName == $"View all {loose} {ConversationsModule.ChatsTitle} chats",

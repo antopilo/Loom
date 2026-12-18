@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 
 namespace Lokn.Modules.Chat;
@@ -70,7 +71,7 @@ public sealed partial class ChatContent
 			Bottom = ReadFloatingHeight(),
 			Width = TodoPinWidth,
 			AlignItems = AlignItems.Stretch,
-			JustifyContent = JustifyContent.FlexStart,
+			JustifyContent = JustifyContent.Start,
 			Children = [card],
 		};
 	}

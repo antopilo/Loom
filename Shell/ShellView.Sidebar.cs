@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -64,8 +65,8 @@ internal sealed partial class ShellView
 		if ( IsSidebarHidden )
 		{
 			children.Add( BuildPeekEdge() );
-			children.Add( Mount<SidebarPeekInput, SidebarPeek>( "sidebar-peek", new( _isPeeking, _app.Settings.Get( ShellSettings.SidebarWidth ), BuildSidebar(),
-				() => UpdatePeek( true, 0 ), () => UpdatePeek( false, PeekHideMs ) ) ) );
+			children.Add( Cell.Mount<SidebarPeekInput, SidebarPeek>( new( _isPeeking, _app.Settings.Get( ShellSettings.SidebarWidth ), BuildSidebar(),
+				() => UpdatePeek( true, 0 ), () => UpdatePeek( false, PeekHideMs ) ), "sidebar-peek" ) );
 		}
 		else if ( _isPeeking )
 			_isPeeking = false;
@@ -76,7 +77,13 @@ internal sealed partial class ShellView
 			FlexGrow = 1,
 			MinHeight = 0,
 			Children = children,
-			KeyBindings = _isPeeking ? [new( Key.Escape, KeyModifiers.None, () => UpdatePeek( false, 0 ) )] : null,
+			OnKeyDown = _isPeeking ? e =>
+			{
+				if ( !e.Is( Key.Escape, KeyModifiers.None ) )
+					return false;
+				UpdatePeek( false, 0 );
+				return true;
+			} : null,
 		};
 	}
 
@@ -107,7 +114,7 @@ internal sealed partial class ShellView
 			return;
 		}
 
-		_peekTimer = After( delayMs, () =>
+		_peekTimer = After( TimeSpan.FromMilliseconds( delayMs ), () =>
 		{
 			_peekTimer = null;
 			SetPeek( isOut );
@@ -145,11 +152,11 @@ internal sealed partial class ShellView
 				// The sliding content stays inside the sidebar rather than painting over the workspace.
 				Overflow = Overflow.Hidden,
 				// A section slides only what changes with the profile itself, through ProfileSlide, so shared actions keep still.
-				Children = [Mount<ContentSurface>( $"sidebar-surface:{item.Id}", () => new( item ) )],
+				Children = [Cell.Mount( () => new ContentSurface( item ), $"sidebar-surface:{item.Id}" )],
 			} );
 		}
 		if ( children.Count == sections )
-			children.Add( new Spacer() );
+			children.Add( new Container { FlexGrow = 1 } );
 
 		children.Add( BuildProfileSwitcher() );
 		return new Container
@@ -178,11 +185,11 @@ internal sealed partial class ShellView
 				FlexShrink = 1,
 				MinWidth = 0,
 				Overflow = Overflow.Hidden,
-				Children = [Mount<ContentSurface>( $"tabs-surface:{item.Id}", () => new( item.Content, $"The {item.ModuleId} tabs" ) )],
+				Children = [Cell.Mount( () => new ContentSurface( item.Content, $"The {item.ModuleId} tabs" ), $"tabs-surface:{item.Id}" )],
 			} );
 		}
 		if ( children.Count == 0 )
-			children.Add( new Spacer() );
+			children.Add( new Container { FlexGrow = 1 } );
 
 		children.Add( BuildProfileSwitcher( isInline: true ) );
 		return new Row
@@ -198,13 +205,13 @@ internal sealed partial class ShellView
 	}
 
 	/// <summary>Builds the profile switcher, at the sidebar's bottom or inline in the titlebar.</summary>
-	private Blob BuildProfileSwitcher( bool isInline = false ) => Mount<ProfileSwitcherInput, ProfileSwitcher>( "profiles", new(
+	private Blob BuildProfileSwitcher( bool isInline = false ) => Cell.Mount<ProfileSwitcherInput, ProfileSwitcher>( new(
 		_app.Settings.ActiveProfile,
 		_app.Settings.Get( ShellSettings.ProfileIcon, SettingsScope.Work ),
 		_app.Settings.Get( ShellSettings.ProfileIcon, SettingsScope.Personal ),
 		profile => _app.Settings.SetActiveProfile( profile ),
 		( profile, icon ) => _app.Settings.Set( ShellSettings.ProfileIcon, profile == SettingsProfile.Work ? SettingsScope.Work : SettingsScope.Personal, icon ),
-		isInline ) );
+		isInline ), "profiles" );
 
 	/// <summary>Builds the sidebar's right edge: dragging it resizes the sidebar live and saves the width on release.</summary>
 	private Blob BuildSidebarEdge()
@@ -256,8 +263,8 @@ internal sealed partial class ShellView
 					FlexGrow = 1,
 					Width = DividerLineWidth,
 					BorderRadius = DividerLineWidth / 2.0,
-					BackgroundColor = Theme.Current.Accent.WithAlpha( isHighlighted ? 1 : 0 ),
-					TransitionMs = HighlightFadeMs,
+					BackgroundColor = Theme.Current.Accent.WithOpacity( isHighlighted ? 1 : 0 ),
+					TransitionDuration = TimeSpan.FromMilliseconds( HighlightFadeMs ),
 					TransitionProperties = [TransitionProperty.BackgroundColor],
 				},
 			],
@@ -297,7 +304,7 @@ internal sealed class ContentSurface( PanelContent content, string subject ) : C
 	}
 
 	/// <summary>Builds the content, or a contained failure in its place.</summary>
-	public override Blob Build()
+	protected override Blob Build()
 	{
 		try
 		{

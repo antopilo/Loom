@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Browser;
 
@@ -53,6 +54,12 @@ internal sealed partial class BrowserContent : PanelContent
 
 	/// <summary>Stores Lokn's window and its native handle once the view is mounted.</summary>
 	private (Window Window, nint Handle)? _host;
+
+	/// <summary>Stores the offscreen composition visual target backing this panel's GPU surface, or null in child-HWND mode.</summary>
+	private object? _visualTarget;
+
+	/// <summary>Occurs when the selected tab's page requests a different pointer cursor in GPU surface mode.</summary>
+	internal event Action<Cursor>? CursorChanged;
 
 	/// <summary>Creates the panel for a session tab, a requested address, the restored tabs, or the home page.</summary>
 	internal BrowserContent( PanelContext context, BrowserModule module )
@@ -137,18 +144,22 @@ internal sealed partial class BrowserContent : PanelContent
 			: tab.Info is null ? "Waiting for the host's browser tabs\u2026"
 			: tab.Blocked.Length > 0 ? tab.Blocked
 			: null;
-		var page = notice is not null
+		Blob page = notice is not null
 			? new Container
 			{
 				FlexGrow = 1,
+				MinHeight = 0,
 				Padding = theme.Spacing * 3,
 				AlignItems = AlignItems.Center,
 				JustifyContent = JustifyContent.Center,
 				Children = [new Text { Content = notice, Color = theme.Muted, Selectable = true }],
 			}
-			: Cell.Mount<BrowserViewInput, BrowserView>( "page", new( this, _context.Id ) );
-		page.FlexGrow = 1;
-		page.MinHeight = 0;
+			: new Container
+			{
+				FlexGrow = 1,
+				MinHeight = 0,
+				Children = [Cell.Mount<BrowserViewInput, BrowserView>( new( this, _context.Id ), "page" )],
+			};
 		// The tab strip and the address bar take the color the page asks for, with ink dark or light enough to read on it.
 		var chrome = tab?.ChromeColor is { Length: > 0 } color && notice is null ? ComputeChromeTheme( theme, color ) : theme;
 		Blob[] bars = tab?.IsImmersive == true && notice is null
@@ -193,7 +204,6 @@ internal sealed partial class BrowserContent : PanelContent
 					Handle = _addressBar,
 					// A page Loom made shows its name, not its file address, until the user edits the address.
 					Value = tab is { IsEditing: false, LoomName: { } loom } ? $"Made with Loom / {loom}" : tab?.Address ?? "",
-					Controlled = true,
 					AutoFocus = tab?.IsEditing == true,
 					Placeholder = "Search or enter an address",
 					AccessibilityName = "Address",
@@ -296,10 +306,11 @@ internal sealed partial class BrowserContent : PanelContent
 	internal bool IsShown( Guid panelId ) => _context.App.Panels.IsShown( panelId ) && !_context.Lifetime.IsCancellationRequested;
 
 	/// <summary>Records where the page should show in Lokn's window pixels, or null to hide it, starting the selected tab's page on first use.</summary>
-	internal void Place( Window window, nint handle, System.Drawing.Rectangle? placement )
+	internal void Place( Window window, nint handle, System.Drawing.Rectangle? placement, object? visualTarget = null )
 	{
 		_host = (window, handle);
 		_placement = placement;
+		_visualTarget = visualTarget;
 		ApplyPlacements();
 	}
 
@@ -307,7 +318,18 @@ internal sealed partial class BrowserContent : PanelContent
 	internal void ApplyPlacement( BrowserTab tab )
 	{
 		if ( _host is var (_, handle) )
-			tab.Place( handle, tab == _selected.Value && !_isMenuOpen.Value ? _placement : null );
+		{
+			var useGpuSurface = tab.Page?.UsesGpuSurface ?? (_visualTarget is not null);
+			var show = tab == _selected.Value && (useGpuSurface || !_isMenuOpen.Value);
+			tab.Place( handle, show ? _placement : null, useGpuSurface ? _visualTarget : null );
+		}
+	}
+
+	/// <summary>Forwards cursor updates from the selected tab's GPU-surface page to <see cref="BrowserView"/>.</summary>
+	internal void UpdateCursor( BrowserPage page, Cursor cursor )
+	{
+		if ( page == _selected.Value?.Page )
+			CursorChanged?.Invoke( cursor );
 	}
 
 	/// <summary>Hands Lokn's shortcuts, such as Ctrl+K and Ctrl+W (Cmd on macOS), back to Lokn while a page has the keyboard; Ctrl+L or F6 leaves the page for the address bar.</summary>
@@ -331,7 +353,7 @@ internal sealed partial class BrowserContent : PanelContent
 		if ( !modifiers.HasPrimary )
 			return;
 
-		var isPalette = (key == Key.K && modifiers == KeyModifiers.Primary) || (key == Key.P && modifiers == KeyModifiers.PrimaryShift);
+		var isPalette = (key == Key.K && modifiers == KeyModifiers.Primary) || (key == Key.P && modifiers == (KeyModifiers.Primary | KeyModifiers.Shift));
 		if ( !isPalette && _context.App.Commands.FindShortcut( key, modifiers ) is null )
 			return;
 
@@ -342,8 +364,9 @@ internal sealed partial class BrowserContent : PanelContent
 		_context.Post( () =>
 		{
 			page.ReclaimKeyboard();
-			window.PlatformInput.KeyPress( key, modifiers );
-			window.PlatformInput.KeyRelease( key, modifiers );
+			var platformInput = Goo.Embedding.PlatformInput.For( window );
+			platformInput.KeyPress( key, modifiers );
+			platformInput.KeyRelease( key, modifiers );
 		} );
 	}
 
@@ -352,7 +375,7 @@ internal sealed partial class BrowserContent : PanelContent
 	internal void UpdatePageFocus()
 	{
 		if ( _host is var (window, _) )
-			window.Focus.Clear();
+			window.Input.ClearFocus();
 	}
 
 	/// <summary>Shows a tab's page, hiding the one shown before and leaving its address bar edit.</summary>
@@ -614,10 +637,10 @@ internal sealed partial class BrowserContent : PanelContent
 		button.Children =
 		[
 			.. button.Children,
-			Cell.Mount<ContextMenuInput, ContextMenu>( "session-tabs", new( _sessionButton, "Session tabs", entries, () => _context.Run( () => UpdateMenu( false ) ) )
+			Cell.Mount<ContextMenuInput, ContextMenu>( new( _sessionButton, "Session tabs", entries, () => _context.Run( () => UpdateMenu( false ) ) )
 			{
 				Width = 280,
-			} ),
+			}, "session-tabs" ),
 		];
 		return button;
 	}

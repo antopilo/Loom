@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Markdown;
 
@@ -30,7 +31,7 @@ public static class MediaCard
 		Build( key, name, new Image
 		{
 			Source = source,
-			Fit = ImageFit.Contain,
+			Fit = ContentFit.Contain,
 			Height = Math.Min( MaxImageHeight, original.Height ),
 			AspectRatio = (double)source.Width / source.Height,
 			MaxWidth = Length.Percent( 100 ),
@@ -60,7 +61,7 @@ public static class MediaCard
 		var header = new List<Blob>
 		{
 			CardStyle.Name( name ),
-			new Spacer(),
+			new Container { FlexGrow = 1 },
 		};
 		// The image never shows larger than its own pixels and fits the stage, so its scale follows from its height.
 		if ( original is { Height: > 0 } size )
@@ -96,7 +97,6 @@ public static class MediaCard
 					Cursor = Cursor.Pointer,
 					Focusable = true,
 					OnClick = open,
-					KeyBindings = [new( Key.Enter, KeyModifiers.None, open ), new( Key.Space, KeyModifiers.None, open )],
 					Children = [image],
 				},
 			],

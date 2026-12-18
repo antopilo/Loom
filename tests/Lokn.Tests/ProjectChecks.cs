@@ -223,11 +223,5 @@ internal static class ProjectChecks
 			foreach ( var child in CoreChecks.BuildRows( list ).SelectMany( Descendants ) )
 				yield return child;
 		}
-		var fields = blob.GetType().GetFields( System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public );
-		foreach ( var slide in fields.Select( field => field.GetValue( blob ) ).OfType<ProfileSlideInput>() )
-		{
-			foreach ( var child in Descendants( slide.Content ) )
-				yield return child;
-		}
 	}
 }

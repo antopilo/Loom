@@ -109,7 +109,7 @@ public sealed class ModalWindow : GuardedCell<ModalWindowInput>
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius + ExtraRadius,
 			Overflow = Overflow.Hidden,
-			BoxShadow = new BoxShadow { OffsetY = 12, Blur = 40, Color = Color.Black.WithAlpha( 0.45 ) },
+			BoxShadow = new BoxShadow { OffsetY = 12, Blur = 40, Color = Color.Black.WithOpacity( 0.45 ) },
 			Children = children,
 		};
 		PopupMotion.Apply( window, _appear?.Value ?? 1, PopupMotion.DialogRise );
@@ -127,9 +127,9 @@ public sealed class ModalWindow : GuardedCell<ModalWindowInput>
 			Width = Length.Percent( 100 ),
 			Height = Length.Percent( 100 ),
 			AlignItems = AlignItems.Center,
-			JustifyContent = input.Top is null ? JustifyContent.Center : JustifyContent.FlexStart,
+			JustifyContent = input.Top is null ? JustifyContent.Center : JustifyContent.Start,
 			Padding = new Edges( Math.Max( input.Top ?? 0, TitleBarClearance ), 0, 0, 0 ),
-			Scrim = Color.Black.WithAlpha( ScrimOpacity * (_appear?.Value ?? 1) ),
+			Scrim = Color.Black.WithOpacity( ScrimOpacity * (_appear?.Value ?? 1) ),
 			FocusScope = new FocusScopeOptions { Modal = true, InitialFocus = input.InitialFocus },
 			AccessibilityRole = AccessibilityRole.Dialog,
 			AccessibilityName = input.Title,

@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -36,7 +37,7 @@ internal sealed partial class ShellView : Cell
 	internal bool AppliesNativeWindowHooks { get; init; } = true;
 
 	/// <summary>Builds the window chrome, docking surface, and overlays.</summary>
-	public override Blob Build()
+	protected override Blob Build()
 	{
 		// With the sidebar shown, its top row is the titlebar and the top-right pane holds the window controls; otherwise the bar spans the window.
 		var children = new List<Blob>();
@@ -58,7 +59,7 @@ internal sealed partial class ShellView : Cell
 		{
 			Width = Length.Percent( 100 ),
 			Height = Length.Percent( 100 ),
-			BackgroundColor = Theme.Current.Canvas.WithAlpha( CanvasAlpha ),
+			BackgroundColor = Theme.Current.Canvas.WithOpacity( CanvasAlpha ),
 			Color = Theme.Current.Text,
 			FontFamily = Theme.Current.FontFamily,
 			FontSize = Theme.Current.FontSize,
@@ -73,26 +74,21 @@ internal sealed partial class ShellView : Cell
 		// Agent tools arrive on transport threads, where reading Cell.Host is not allowed; the window itself queues safely.
 		var window = Host;
 
-		// Cell.Post throws while this cell builds, and panels size themselves inside that build; the window's queue has no such limit.
-		_app.BindDispatcher( window.Post );
+		// Cell.Post throws while this cell builds, and panels size themselves inside that build; the application queue has no such limit.
+		_app.BindDispatcher( action => Application.Post( action ) );
 		_app.BindWindow( window );
 		UpdateWindowBackdrop();
-		_app.Commands.BindDispatcher( operation => window.InvokeAsync( operation ) );
-		_app.Tools.BindDispatcher( operation => window.InvokeAsync( operation ) );
-		Host.PreviewKeyPressed += UpdateGlobalKey;
+		_app.Commands.BindDispatcher( operation => Application.InvokeAsync( operation ) );
+		_app.Tools.BindDispatcher( operation => Application.InvokeAsync( operation ) );
+		Host.Input.PreviewKeyPressed += UpdateGlobalKey;
 		_app.Search.OpenRequested += OpenSearch;
-		if ( OperatingSystem.IsWindows() && AppliesNativeWindowHooks )
-		{
-			_ = WindowIcon.ApplyAsync( window, Lifetime );
-			_ = InputGuard.ApplyAsync( window, Lifetime );
-		}
 	}
 
 	/// <summary>Detaches shell callbacks before shutting down feature-owned lifetimes.</summary>
 	protected override void Unmounting()
 	{
 		_app.Changed -= MarkChanged;
-		Host.PreviewKeyPressed -= UpdateGlobalKey;
+		Host.Input.PreviewKeyPressed -= UpdateGlobalKey;
 		_app.Search.OpenRequested -= OpenSearch;
 		_app.Shutdown();
 	}
@@ -124,25 +120,25 @@ internal sealed partial class ShellView : Cell
 		Blob content = popup.Content is { } panel
 			? new Container { Key = "popup-panel", FlexGrow = 1, MinHeight = 0, Children = [panel.Build()] }
 			: new Text { Key = "popup-failure", Content = popup.Failure ?? "", Color = Theme.Current.Error, Margin = Theme.Current.Spacing * 2 };
-		return Mount<ModalWindowInput, ModalWindow>( "popup:" + popup.TypeId, new( _app, popup.Title, [content], () => _app.Popups.Close( popup ) )
+		return Cell.Mount<ModalWindowInput, ModalWindow>( new( _app, popup.Title, [content], () => _app.Popups.Close( popup ) )
 		{
 			Width = popup.Options.Width,
 			Height = popup.Options.Height,
 			ShowsClose = true,
-		} );
+		}, "popup:" + popup.TypeId );
 	}
 
 	/// <summary>Supplies shell actions to the titlebar: the shown sidebar's top row, or the bar across the window with the tabs in its middle in tabs mode.</summary>
 	private Blob BuildTitleBar()
 	{
-		return Mount<TitleBarInput, TitleBar>( "titlebar", new(
+		return Cell.Mount<TitleBarInput, TitleBar>( new(
 			() => _ = _app.Commands.ExecuteAsync( "shell.toggle-sidebar" ),
 			command => _ = _app.Commands.ExecuteAsync( command ),
 			_app.Search.Open,
 			IsSidebarShown,
 			_app.Slots.Get( ShellSlots.TitleLeft ),
 			_app.Slots.Get( ShellSlots.TitleRight ),
-			IsTabsShown ? BuildTabStrip() : null ) );
+			IsTabsShown ? BuildTabStrip() : null ), "titlebar" );
 	}
 
 	/// <summary>Gets the window canvas alpha from the backdrop and window opacity settings.</summary>
@@ -175,7 +171,7 @@ internal sealed partial class ShellView : Cell
 					TextTrimming = TextTrimming.Ellipsis,
 				},
 				.. _app.Slots.Get( ShellSlots.StatusLeft ).Select( BuildStatusSlot ),
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				.. _app.Slots.Get( ShellSlots.StatusRight ).Select( BuildStatusSlot ),
 				new Text
 				{
@@ -194,7 +190,7 @@ internal sealed partial class ShellView : Cell
 		Key = $"status-slot:{item.Id}",
 		FlexShrink = 0,
 		AlignItems = AlignItems.Center,
-		Children = [Mount<ContentSurface>( $"status-surface:{item.Id}", () => new( item ) )],
+		Children = [Cell.Mount( () => new ContentSurface( item ), $"status-surface:{item.Id}" )],
 	};
 
 	/// <summary>Builds a dismissible notice for a contained module failure.</summary>
@@ -222,7 +218,7 @@ internal sealed partial class ShellView : Cell
 	/// <summary>Routes application shortcuts before focused controls, except keys a focused panel claims, while respecting modal windows.</summary>
 	private bool UpdateGlobalKey( Key key, KeyModifiers modifiers )
 	{
-		var isPaletteKey = key == Key.P && modifiers == KeyModifiers.PrimaryShift;
+		var isPaletteKey = key == Key.P && modifiers == (KeyModifiers.Primary | KeyModifiers.Shift);
 		if ( !isPaletteKey && !_isPaletteOpen && (_app.Popups.Top is null ? _app.Panels.ClaimsKey( key, modifiers ) : _app.Popups.ClaimsKey( key, modifiers )) )
 			return false;
 
@@ -240,7 +236,7 @@ internal sealed partial class ShellView : Cell
 			return false;
 
 		// Tab and Shift+Tab move between panels while no text field has focus; in a text field they stay its own keys.
-		if ( key == Key.Tab && (modifiers == KeyModifiers.None || modifiers == ShiftOnly) && !Host.Focus.EditsText && CyclePanel( modifiers == ShiftOnly ) )
+		if ( key == Key.Tab && (modifiers == KeyModifiers.None || modifiers == ShiftOnly) && !Host.Input.EditsText && CyclePanel( modifiers == ShiftOnly ) )
 			return true;
 
 		if ( _app.Commands.FindShortcut( key, modifiers ) is not { } id )
@@ -264,5 +260,5 @@ internal sealed partial class ShellView : Cell
 	}
 
 	/// <summary>Defines Shift alone, the modifier that cycles panels backward.</summary>
-	private static readonly KeyModifiers ShiftOnly = new() { Shift = true };
+	private static readonly KeyModifiers ShiftOnly = KeyModifiers.Shift;
 }

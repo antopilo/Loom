@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -57,7 +58,7 @@ internal sealed partial class TitleBar
 		""";
 
 	/// <summary>Stores the parsed mark and the ink it was drawn in, parsed again only when the theme's text color changes.</summary>
-	private (Color Ink, VectorAsset Mark)? _logo;
+	private (Color Ink, SvgSource Mark)? _logo;
 
 	/// <summary>Stores the workspace action whose tooltip is visible.</summary>
 	private string? _hoveredAction;
@@ -94,10 +95,10 @@ internal sealed partial class TitleBar
 		var ink = Theme.Current.Text;
 		if ( _logo is not { } logo || logo.Ink != ink )
 		{
-			var hex = $"#{(int)Math.Round( ink.R * 255 ):x2}{(int)Math.Round( ink.G * 255 ):x2}{(int)Math.Round( ink.B * 255 ):x2}";
-			_logo = logo = (ink, Goo.Svg.Svg.Parse( string.Format( LogoMarkup, hex ) ));
+			var hex = $"#{ink.R:x2}{ink.G:x2}{ink.B:x2}";
+			_logo = logo = (ink, SvgSource.Parse( string.Format( LogoMarkup, hex ) ));
 		}
-		var button = BuildWorkspaceAction( LogoLabel, new Container { Width = LogoSize, Height = LogoSize, Children = [logo.Mark.Render( ShapeFit.Contain, "logo" )] },
+		var button = BuildWorkspaceAction( LogoLabel, new Container { Width = LogoSize, Height = LogoSize, Children = [new Svg( logo.Mark, ContentFit.Contain ) { Key = "logo" }] },
 			"Loom", () =>
 			{
 				_isMenuOpen = !_isMenuOpen;
@@ -128,11 +129,11 @@ internal sealed partial class TitleBar
 			Children =
 			[
 				button,
-				Mount<ContextMenuInput, ContextMenu>( "menu", new( _actionHandles[LogoLabel], "Loom menu", entries, () =>
+				Cell.Mount<ContextMenuInput, ContextMenu>( new( _actionHandles[LogoLabel], "Loom menu", entries, () =>
 				{
 					_isMenuOpen = false;
 					Rebuild();
-				} ) ),
+				} ), "menu" ),
 			],
 		};
 	}
@@ -183,11 +184,6 @@ internal sealed partial class TitleBar
 				_hoveredAction = null;
 				Rebuild();
 			},
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, activate ),
-				new( Key.Space, KeyModifiers.None, activate ),
-			],
 			HoverStyle = new Style
 			{
 				BackgroundColor = Theme.Current.CaptionHover,

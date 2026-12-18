@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Omp;
 
@@ -38,11 +39,11 @@ public sealed partial class OmpModelPicker
 				MinHeight = 160,
 				Children =
 				[
-					Cell.Mount<OmpFrontierPlotInput, OmpFrontierPlot>( "frontier-plot", new(
+					Cell.Mount<OmpFrontierPlotInput, OmpFrontierPlot>( new(
 						shown,
 						chosen?.Selector ?? "",
 						model => UpdateHighlight( ComputeRows( Input ), model ),
-						model => UpdateUse( model, Input ) ) ),
+						model => UpdateUse( model, Input ) ), "frontier-plot" ),
 				],
 			} );
 			children.Add( BuildLegend( all ) );

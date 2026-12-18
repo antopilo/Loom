@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -58,7 +59,7 @@ internal sealed partial class GitChangesPane
 			AlignItems = AlignItems.Center,
 			JustifyContent = JustifyContent.Center,
 			BorderRadius = Theme.Current.Radius - 2,
-			BackgroundColor = color.WithAlpha( BadgeOpacity ),
+			BackgroundColor = color.WithOpacity( BadgeOpacity ),
 			Children =
 			[
 				new Text
@@ -196,11 +197,11 @@ internal sealed partial class GitChangesPane
 			entries.Add( new MenuNote( "Staging a resolved file marks it resolved" ) );
 		}
 
-		return Cell.Mount<ContextMenuInput, ContextMenu>( "git-changes-menu", new( anchor, files.Count == 1 ? $"{first.Path} options" : $"{what} options", entries, () => _context.Run( CloseMenu ) )
+		return Cell.Mount<ContextMenuInput, ContextMenu>( new( anchor, files.Count == 1 ? $"{first.Path} options" : $"{what} options", entries, () => _context.Run( CloseMenu ) )
 		{
 			AnchorRect = _menuAt,
 			Width = 260,
-		} );
+		}, "git-changes-menu" );
 	}
 
 	/// <summary>Builds the ignore actions: the files themselves, and for one file its extension and its folder.</summary>
@@ -268,7 +269,7 @@ internal sealed partial class GitChangesPane
 		// The patch is saved on this PC; a paired host's folder is no place to start the dialog in.
 		var initial = _context.Host.IsLocal ? Path.Combine( repository, name ) : name;
 		var result = await window.ShowFileDialogAsync( FileDialogKind.SaveFile, new FileDialogOptions { Title = "Save as Patch", InitialPath = initial } );
-		if ( result.Status != FileDialogStatus.Success || result.Paths is not [var picked, ..] )
+		if ( result is not [{ LocalPath: { } picked }, ..] )
 			return;
 
 		var path = Path.GetFullPath( picked );
@@ -288,7 +289,8 @@ internal sealed partial class GitChangesPane
 			return;
 
 		var paths = files.Select( file => full ? Path.GetFullPath( Path.Combine( root, file.Path ) ) : file.Path );
-		_context.App.Window?.Clipboard.WriteText( string.Join( Environment.NewLine, paths ) );
+		if ( _context.App.Window is { } w )
+			_ = w.Clipboard.WriteTextAsync( string.Join( Environment.NewLine, paths ) );
 	}
 
 	/// <summary>Opens a file with the program Windows associates with it.</summary>
@@ -374,7 +376,7 @@ internal sealed partial class GitChangesPane
 		discard.BorderWidth = theme.BorderWidth;
 		body.Add( new Row
 		{
-			JustifyContent = JustifyContent.FlexEnd,
+			JustifyContent = JustifyContent.End,
 			Gap = theme.Spacing,
 			Padding = new Edges( theme.Spacing, 0, 0, 0 ),
 			Children = [cancel, discard],
@@ -401,7 +403,7 @@ internal sealed partial class GitChangesPane
 					Top = 0,
 					Right = 0,
 					Bottom = 0,
-					BackgroundColor = theme.Canvas.WithAlpha( BackdropOpacity ),
+					BackgroundColor = theme.Canvas.WithOpacity( BackdropOpacity ),
 					OnPointerDown = _ => _context.Run( CancelDiscard ),
 				},
 				new Container
@@ -416,7 +418,7 @@ internal sealed partial class GitChangesPane
 					BorderColor = theme.Border,
 					BorderWidth = theme.BorderWidth,
 					BorderRadius = theme.Radius,
-					KeyBindings = [new( Key.Escape, KeyModifiers.None, () => _context.Run( CancelDiscard ) )],
+					OnKeyDown = e => { if ( e.Is( Key.Escape, KeyModifiers.None ) ) { _context.Run( CancelDiscard ); return true; } return false; },
 					Children = body,
 				},
 			],

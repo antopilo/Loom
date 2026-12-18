@@ -1,6 +1,7 @@
 using System.Text;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Markdown;
 
@@ -126,7 +127,7 @@ internal static class LatexText
 					{
 						var fill = ParseColor( ReadGroup( text, ref position, end ) );
 						Flush();
-						AppendGroup( text, ref position, end, color, fill?.WithAlpha( 0.35 ) ?? background, segments );
+						AppendGroup( text, ref position, end, color, fill?.WithOpacity( 0.35 ) ?? background, segments );
 						continue;
 					}
 					case "fcolorbox":
@@ -134,7 +135,7 @@ internal static class LatexText
 						var frame = ParseColor( ReadGroup( text, ref position, end ) );
 						var fill = ParseColor( ReadGroup( text, ref position, end ) );
 						Flush();
-						AppendGroup( text, ref position, end, frame ?? color, fill?.WithAlpha( 0.35 ) ?? background, segments );
+						AppendGroup( text, ref position, end, frame ?? color, fill?.WithOpacity( 0.35 ) ?? background, segments );
 						continue;
 					}
 					case "frac" or "dfrac" or "tfrac":
@@ -381,8 +382,8 @@ internal static class LatexText
 			"gray" or "grey" => theme.Muted,
 			"black" => theme.AnsiBlack,
 			"white" => theme.AnsiWhite,
-			_ => Color.TryParse( trimmed ) is { } parsed ? parsed
-				: trimmed.Length == 6 && trimmed.All( char.IsAsciiHexDigit ) ? Color.TryParse( "#" + trimmed ) : null,
+			_ => Color.TryParse( trimmed, out var parsed ) ? parsed
+				: trimmed.Length == 6 && trimmed.All( char.IsAsciiHexDigit ) && Color.TryParse( "#" + trimmed, out var hex ) ? hex : null,
 		};
 	}
 

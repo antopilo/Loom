@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Git;
 using Lokn.Modules.Markdown;
@@ -144,7 +145,7 @@ public sealed partial class ChatContent
 		return new Row
 		{
 			Key = "user-bubble",
-			JustifyContent = JustifyContent.FlexEnd,
+			JustifyContent = JustifyContent.End,
 			Children = [bubble],
 		};
 	}
@@ -257,13 +258,13 @@ public sealed partial class ChatContent
 
 		var button = Theme.Current.BuildButton( label, action );
 		button.AccessibilityName = label;
-		button.AlignSelf = AlignSelf.FlexStart;
+		button.AlignSelf = AlignSelf.Start;
 		button.MaxWidth = Length.Percent( 100 );
 		button.MinWidth = 0;
 		button.Padding = new Edges( 0, Theme.Current.Spacing / 2 );
 		button.Margin = new Edges( 0, -Theme.Current.Spacing / 2 );
 		button.FlexDirection = FlexDirection.Row;
-		button.JustifyContent = JustifyContent.FlexStart;
+		button.JustifyContent = JustifyContent.Start;
 		button.Children =
 		[
 			new Row

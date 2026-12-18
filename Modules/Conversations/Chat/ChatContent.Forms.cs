@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Markdown;
 
 namespace Lokn.Modules.Chat;
@@ -25,7 +26,7 @@ public sealed partial class ChatContent
 	/// <summary>Holds the message of each field the last submit refused, by field key.</summary>
 	private readonly Dictionary<string, string> _formErrors = [];
 
-	/// <summary>Holds each form picture, decoded once: an <see cref="ImageSource"/>, a <see cref="VectorAsset"/>, or null when it cannot be shown; by
+	/// <summary>Holds each form picture, decoded once: an <see cref="ImageSource"/>, a <see cref="SvgSource"/>, or null when it cannot be shown; by
 	/// dialog id and picture index.</summary>
 	private readonly Dictionary<string, object?> _formPictures = [];
 
@@ -190,23 +191,23 @@ public sealed partial class ChatContent
 				{
 					Key = "picture:" + key,
 					Source = image,
-					Fit = ImageFit.Contain,
-					AlignSelf = AlignSelf.FlexStart,
+					Fit = ContentFit.Contain,
+					AlignSelf = AlignSelf.Start,
 					Width = height * (double)image.Width / image.Height,
 					AspectRatio = (double)image.Width / image.Height,
 					MaxWidth = Length.Percent( 100 ),
 					AccessibilityName = alt,
 				};
-			case VectorAsset drawing when drawing.ViewBoxWidth > 0 && drawing.ViewBoxHeight > 0:
+			case SvgSource drawing when drawing.ViewBoxWidth > 0 && drawing.ViewBoxHeight > 0:
 				return new Container
 				{
 					Key = "picture:" + key,
-					AlignSelf = AlignSelf.FlexStart,
+					AlignSelf = AlignSelf.Start,
 					Width = Math.Clamp( drawing.ViewBoxWidth, MinSvgWidth, MaxSvgWidth ),
 					AspectRatio = drawing.ViewBoxWidth / drawing.ViewBoxHeight,
 					MaxWidth = Length.Percent( 100 ),
 					AccessibilityName = alt,
-					Children = [drawing.Render( ShapeFit.Contain )],
+					Children = [new Svg( drawing, ContentFit.Contain )],
 				};
 		}
 		// A web image is not fetched; its link opens it in the browser.
@@ -285,7 +286,7 @@ public sealed partial class ChatContent
 
 			return path.EndsWith( ".svg", StringComparison.OrdinalIgnoreCase )
 				? ParseSvg( File.ReadAllText( path ) )
-				: ImageSource.LoadThumbnail( path, ThumbnailMaxWidth, ThumbnailPixels );
+				: ImageSource.FromFile( path, ImageDecodeOptions.Thumbnail( ThumbnailMaxWidth, ThumbnailPixels ) );
 		}
 		// Goo rejects formats it cannot decode with NotSupportedException.
 		catch ( Exception error ) when ( error is FormatException or InvalidOperationException or ArgumentException or NotSupportedException or IOException
@@ -296,13 +297,13 @@ public sealed partial class ChatContent
 	}
 
 	/// <summary>Parses SVG markup into a drawing, or null when Goo does not support it.</summary>
-	private static VectorAsset? ParseSvg( string markup )
+	private static SvgSource? ParseSvg( string markup )
 	{
 		try
 		{
-			return Goo.Svg.Svg.Parse( markup );
+			return SvgSource.Parse( markup );
 		}
-		catch ( Goo.Svg.SvgParseException )
+		catch ( SvgParseException )
 		{
 			return null;
 		}

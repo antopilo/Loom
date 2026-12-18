@@ -248,7 +248,7 @@ internal sealed unsafe partial class ControlFrame : IDisposable
 				var tail = TailTable[Math.Clamp( (int)(behind * TailSteps), 0, TailSteps - 1 )];
 				var alpha = Math.Min( 1f, Math.Max( _edge[index] * (Steady + (1 - Steady) * tail), _bloom[index] * tail ) );
 				var a = (uint)(alpha * 255);
-				_pixels[index] = (a << 24) | ((uint)(color.R * a) << 16) | ((uint)(color.G * a) << 8) | (uint)(color.B * a);
+				_pixels[index] = (a << 24) | ((uint)(color.R * a / 255) << 16) | ((uint)(color.G * a / 255) << 8) | (uint)(color.B * a / 255);
 			}
 
 			var position = new Point { X = _left, Y = _top };

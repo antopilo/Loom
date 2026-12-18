@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Workspaces;
 
@@ -150,13 +151,13 @@ public sealed partial class SidebarRows
 
 		if ( id == drag.Id )
 		{
-			row.Transform = new PanelTransform { TranslateY = ClampOffset( drag, drag.PointerY - drag.StartY ), Scale = drag.Onto is null ? LiftScale : 0.92 };
+			row.Transform = new Transform { TranslateY = ClampOffset( drag, drag.PointerY - drag.StartY ), Scale = drag.Onto is null ? LiftScale : 0.92 };
 			row.ZIndex = 1;
 			row.BackgroundColor = Theme.Current.Hover;
-			row.BoxShadow = new BoxShadow { OffsetY = 4, Blur = 12, Color = Color.Black.WithAlpha( 0.35 ) };
+			row.BoxShadow = new BoxShadow { OffsetY = 4, Blur = 12, Color = Color.Black.WithOpacity( 0.35 ) };
 			// Over a row it would join, the dragged row melts into that row's merged preview instead of covering it.
 			row.Opacity = drag.Onto is null ? 1 : 0;
-			row.TransitionMs = MakeRoomMs;
+			row.TransitionDuration = TimeSpan.FromMilliseconds( MakeRoomMs );
 			row.TransitionEasing = Easing.EaseOut;
 			row.TransitionProperties = [TransitionProperty.Opacity];
 			return;
@@ -180,8 +181,8 @@ public sealed partial class SidebarRows
 			: order.Index > drag.Index && order.Index <= drag.Target ? -drag.Slot
 			: order.Index < drag.Index && order.Index >= drag.Target ? drag.Slot
 			: 0;
-		row.Transform = new PanelTransform { TranslateY = shift };
-		row.TransitionMs = MakeRoomMs;
+		row.Transform = new Transform { TranslateY = shift };
+		row.TransitionDuration = TimeSpan.FromMilliseconds( MakeRoomMs );
 		row.TransitionEasing = Easing.EaseOut;
 		row.TransitionProperties = [TransitionProperty.Transform];
 	}

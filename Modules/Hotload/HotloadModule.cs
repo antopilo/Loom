@@ -90,9 +90,34 @@ public sealed partial class HotloadModule : ILoknModule
 		EnsureGuide();
 		_folders = ReadFolders( context.App );
 
-		// Compile before returning so a restored workspace finds these modules' panel types.
-		foreach ( var change in ScanChanges() )
+		// Load cached builds synchronously so restored workspaces find their panel types immediately;
+		// compile uncached or modified sources in the background so Roslyn never blocks first frame.
+		var (cached, uncached) = ScanStartupChanges();
+		foreach ( var change in cached )
 			Apply( change );
+		if ( uncached.Count > 0 )
+		{
+			if ( _cachePath is null )
+			{
+				foreach ( var change in CompilePending( uncached ) )
+					Apply( change );
+			}
+			else
+			{
+				_ = Task.Run( () =>
+				{
+					var built = CompilePending( uncached );
+					if ( built.Count > 0 && _context is { Lifetime.IsCancellationRequested: false } active )
+					{
+						active.Post( () =>
+						{
+							foreach ( var change in built )
+								Apply( change );
+						} );
+					}
+				} );
+			}
+		}
 
 		UpdateWatchers();
 		context.App.Settings.Changed += UpdateFolders;
@@ -192,6 +217,61 @@ public sealed partial class HotloadModule : ILoknModule
 			foreach ( var change in changes )
 				Apply( change );
 		} );
+	}
+
+	/// <summary>Loads already-cached source modules synchronously and collects uncached ones for background compilation.</summary>
+	private (List<ModuleChange> Cached, List<(string Directory, string Name, SourceFile[] Sources)> Uncached) ScanStartupChanges()
+	{
+		var cached = new List<ModuleChange>();
+		var uncached = new List<(string Directory, string Name, SourceFile[] Sources)>();
+		lock ( _scanLock )
+		{
+			foreach ( var directory in FindModuleDirectories() )
+			{
+				var name = Path.GetFileName( directory );
+				try
+				{
+					var sources = ReadSources( directory );
+					if ( sources.Length == 0 )
+						continue;
+
+					EnsureProject( directory );
+					_sources[directory] = sources;
+					if ( ModuleCache.TryLoadCachedOnly( name, directory, sources, _cachePath ) is { } loaded )
+						cached.Add( ModuleChange.Compiled( directory, loaded ) );
+					else
+						uncached.Add( (directory, name, sources) );
+				}
+				catch ( Exception error )
+				{
+					cached.Add( ModuleChange.Failed( directory, error ) );
+				}
+			}
+		}
+		return (cached, uncached);
+	}
+
+	/// <summary>Compiles uncached startup modules off the UI thread.</summary>
+	private List<ModuleChange> CompilePending( List<(string Directory, string Name, SourceFile[] Sources)> pending )
+	{
+		var results = new List<ModuleChange>( pending.Count );
+		lock ( _scanLock )
+		{
+			foreach ( var (directory, name, sources) in pending )
+			{
+				if ( !_sources.TryGetValue( directory, out var current ) || !current.SequenceEqual( sources ) )
+					continue;
+				try
+				{
+					results.Add( ModuleChange.Compiled( directory, ModuleCache.Load( name, directory, sources, _cachePath ) ) );
+				}
+				catch ( Exception error )
+				{
+					results.Add( ModuleChange.Failed( directory, error ) );
+				}
+			}
+		}
+		return results;
 	}
 
 	/// <summary>Compiles each module directory whose sources differ from the last scan.</summary>

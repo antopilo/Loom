@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Projects;
 using Lokn.Modules.Workspaces;
@@ -60,9 +61,66 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		}
 	}
 
+	/// <summary>Captures menu inputs built during <see cref="BuildSnapshot"/>; always null outside tests.</summary>
+	private List<ContextMenuInput>? _snapshotMenus;
+
+	/// <summary>Captures confirmation dialog inputs built during <see cref="BuildSnapshot"/>; always null outside tests.</summary>
+	private List<ConfirmDialogInput>? _snapshotDialogs;
+
+	/// <summary>Holds the sidebar snapshot returned by <see cref="BuildSnapshot"/> without reflecting into Goo cell mounts.</summary>
+	internal readonly record struct SidebarSnapshot( Container Root, Container Rows, IReadOnlyList<ContextMenuInput> Menus, IReadOnlyList<ConfirmDialogInput> Dialogs );
+
 	/// <summary>Builds the header (host switcher, New project and the contributed buttons, then New chat and Search), then the current host's projects and
 	/// loose chats of the active profile in a virtual list that builds only the rows in view.</summary>
-	public override Blob Build()
+	public override Blob Build() => BuildCore().Root;
+
+	/// <summary>Builds the sidebar and returns its unwrapped rows container, open menus, and open confirmation dialogs for headless checks.</summary>
+	internal SidebarSnapshot BuildSnapshot( Func<Virtual, IEnumerable<Blob>>? materializeRows = null )
+	{
+		var menus = new List<ContextMenuInput>();
+		var dialogs = new List<ConfirmDialogInput>();
+		_snapshotMenus = menus;
+		_snapshotDialogs = dialogs;
+		try
+		{
+			var (root, rows) = BuildCore();
+			if ( materializeRows is not null )
+			{
+				foreach ( var child in rows.Children )
+				{
+					if ( child is Virtual list )
+					{
+						foreach ( var _ in materializeRows( list ) )
+						{
+						}
+					}
+				}
+			}
+			return new SidebarSnapshot( root, rows, menus, dialogs );
+		}
+		finally
+		{
+			_snapshotMenus = null;
+			_snapshotDialogs = null;
+		}
+	}
+
+	/// <summary>Builds a menu declaration and records its input when <see cref="BuildSnapshot"/> is active.</summary>
+	private Blob BuildTrackedMenu( Guid id, string name, IReadOnlyList<MenuEntry> entries )
+	{
+		_snapshotMenus?.Add( new ContextMenuInput( new ElementHandle(), name, entries, _sidebar.CloseMenu ) );
+		return _sidebar.BuildMenu( id, name, entries );
+	}
+
+	/// <summary>Builds a confirmation dialog declaration and records its input when <see cref="BuildSnapshot"/> is active.</summary>
+	private Blob BuildTrackedDialog( ConfirmDialogInput input, string key )
+	{
+		_snapshotDialogs?.Add( input );
+		return Cell.Mount<ConfirmDialogInput, ConfirmDialog>( input, key );
+	}
+
+	/// <summary>Builds the sidebar root container and its profile-scoped rows container.</summary>
+	private (Container Root, Container Rows) BuildCore()
 	{
 		var profile = context.App.Settings.ActiveProfile;
 		var host = _host = module.Hosts.Current;
@@ -106,10 +164,11 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		var selected = overview is null ? module.GetSelected( context.App ) : null;
 		var selectedId = overview is { } page ? (page.HostId == host.Id ? page.ProjectId : (Guid?)null)
 			: selected is { } active && active.HostId == host.Id ? active.ConversationId : (Guid?)null;
+		var profileRows = _sidebar.BuildRows( rows, selectedId );
 		var children = new List<Blob>
 		{
 			SidebarRows.BuildActions( actions ),
-			Cell.Mount<ProfileSlideInput, ProfileSlide>( "profile-rows", new( profile, _sidebar.BuildRows( rows, selectedId ) ) ),
+			Cell.Mount<ProfileSlideInput, ProfileSlide>( new( profile, profileRows ), "profile-rows" ),
 		};
 		children.AddRange( dialogs );
 		if ( HostFolderPrompt.Build( context ) is { } prompt )
@@ -117,7 +176,7 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		if ( BuildHalfGhost() is { } ghost )
 			children.Add( ghost );
 		ReleaseWorktreeWatches();
-		return new Container
+		var root = new Container
 		{
 			Handle = _historyRoot,
 			// A split half dragged out of its row follows the pointer anywhere over the sidebar.
@@ -132,6 +191,7 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 			OverflowX = Overflow.Hidden,
 			Children = children,
 		};
+		return (root, profileRows);
 	}
 
 	/// <summary>Adds a project's rows: its heading, then its archived chats while its archive is open, then its chats unless it is collapsed, flat or under a
@@ -178,7 +238,7 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		var order = new RowOrder( "projects", index, dragged => host.Projects.Move( dragged, project.Id ), IsHeading: true );
 		var heading = Projects.BuildHeading( project, icon, isCollapsed,
 			hasOverview ? $"{project.Name}, open overview{(isTidying ? ", tidying" : "")}" : $"{project.Name}, {(isCollapsed ? "collapsed" : "expanded")}",
-			isTidying ? [Cell.Mount<Color, ActivityOrb>( "tidying", Theme.Current.Accent )] : null,
+			isTidying ? [Cell.Mount<Color, ActivityOrb>( Theme.Current.Accent, "tidying" )] : null,
 			// Without the overview, the name folds the project like its chevron, so the heading keeps its layout either way.
 			hasOverview ? () => OpenOverview( host, project ) : () => _sidebar.ToggleCollapsed( project.Id ),
 			drag: _sidebar.BuildRowDrag( project.Id, order ) );
@@ -212,7 +272,7 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 				entries.Add( new MenuAction( project.Icon is null ? "Set icon…" : "Change icon…", () => context.Run( () => Projects.BeginChooseIcon( project ) ) ) { AccessKey = Key.I } );
 			entries.Add( new MenuSeparator() );
 			entries.Add( new MenuAction( "Remove project", () => context.Run( () => host.Projects.Delete( project.Id ) ) ) { AccessKey = Key.D, IsDestructive = true } );
-			children.Add( _sidebar.BuildMenu( project.Id, $"{project.Name} options", entries ) );
+			children.Add( BuildTrackedMenu( project.Id, $"{project.Name} options", entries ) );
 		}
 		if ( Projects.BuildIconPicker( project ) is { } picker )
 			children.Add( picker );
@@ -277,7 +337,7 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		{
 			var entries = new List<MenuEntry>();
 			AddArchiveEntry( Guid.Empty, archived.Length, entries );
-			rows.Add( new( "scratch-menu", 0, () => _sidebar.BuildMenu( ScratchMenuId, $"{title} options", entries ) ) );
+			rows.Add( new( "scratch-menu", 0, () => BuildTrackedMenu( ScratchMenuId, $"{title} options", entries ) ) );
 		}
 		if ( _openArchive.Value == Guid.Empty )
 			AddArchived( archived, rows, 0 );
@@ -405,7 +465,7 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 			button.Children =
 			[
 				BuildEmoji( conversation ),
-				Cell.Mount<RollingTextInput, RollingText>( "title", new( conversation.Title, Theme.Current.FontSize, Theme.Current.Text ) { FontFamily = ViewStyle.FontFamily, Fade = true } ),
+				Cell.Mount<RollingTextInput, RollingText>( new( conversation.Title, Theme.Current.FontSize, Theme.Current.Text ) { FontFamily = ViewStyle.FontFamily, Fade = true }, "title" ),
 			];
 			main = button;
 		}
@@ -433,7 +493,7 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 				entries.Add( new MenuAction( "Start a chat here", () => context.Run( () => module.StartChat( context.App, chat ) ) ) { AccessKey = Key.C } );
 			entries.Add( new MenuSeparator() );
 			entries.Add( new MenuAction( "Delete task", () => context.Run( () => module.DeleteConversation( context.App, chat ) ) ) { AccessKey = Key.D, IsDestructive = true } );
-			children.Add( _sidebar.BuildMenu( conversation.Id, $"{conversation.Title} options", entries ) );
+			children.Add( BuildTrackedMenu( conversation.Id, $"{conversation.Title} options", entries ) );
 		}
 
 		return new Container

@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Notifications;
 
@@ -89,7 +90,7 @@ internal sealed partial class NotificationsContent
 					Children =
 					[
 						NotificationViews.BuildQuietButton( "Clear read", () => context.Run( UpdateClearRead ), context.App.Notifications.Items.Any( item => item.IsRead ) ),
-						new Spacer(),
+						new Container { FlexGrow = 1 },
 						NotificationViews.BuildQuietButton( "Settings", () => context.Run( OpenSettings ), glyph: SettingsGlyph ),
 					],
 				},
@@ -122,7 +123,7 @@ internal sealed partial class NotificationsContent
 			Children =
 			[
 				new Row { AlignItems = AlignItems.Center, Gap = theme.Spacing * 0.75, FlexShrink = 1, MinWidth = 0, Children = title },
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				NotificationViews.BuildQuietButton( "Mark all read", () => context.Run( () => context.App.Notifications.MarkAllRead() ), unread > 0 ),
 				full,
 			],

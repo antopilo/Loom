@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -58,7 +59,7 @@ public sealed partial class ChatContent
 			summary.Add( "in " + ShortenHome( folder ) );
 		if ( files.Count > 0 )
 			summary.Add( $"{matches:N0} {(matches == 1 ? "match" : "matches")} · {files.Count:N0} {(files.Count == 1 ? "file" : "files")}" );
-		var head = new List<Blob> { mark, title, new Spacer() };
+		var head = new List<Blob> { mark, title, new Container { FlexGrow = 1 } };
 		if ( summary.Count > 0 )
 			head.Add( new Text
 			{
@@ -134,8 +135,8 @@ public sealed partial class ChatContent
 			AlignItems = AlignItems.Center,
 			Gap = theme.Spacing,
 			Padding = new Edges( theme.Spacing / 2, theme.Spacing ),
-			BorderColor = theme.Border.WithAlpha( 0.45 ),
-			BackgroundColor = theme.Text.WithAlpha( 0.035 ),
+			BorderColor = theme.Border.WithOpacity( 0.45 ),
+			BackgroundColor = theme.Text.WithOpacity( 0.035 ),
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius * 2,
 			Children =
@@ -190,10 +191,10 @@ public sealed partial class ChatContent
 			rows.Add( new Row
 			{
 				MinWidth = 0,
-				BackgroundColor = line.IsMatch ? theme.Accent.WithAlpha( 0.07 * fade ) : Color.Transparent,
+				BackgroundColor = line.IsMatch ? theme.Accent.WithOpacity( 0.07 * fade ) : Color.Transparent,
 				Children =
 				[
-					new Container { Width = MatchBarWidth, FlexShrink = 0, BackgroundColor = line.IsMatch ? theme.Accent.WithAlpha( fade ) : Color.Transparent },
+					new Container { Width = MatchBarWidth, FlexShrink = 0, BackgroundColor = line.IsMatch ? theme.Accent.WithOpacity( fade ) : Color.Transparent },
 					new Text
 					{
 						Content = line.Number.ToString(),
@@ -228,7 +229,7 @@ public sealed partial class ChatContent
 			MinWidth = 0,
 			Padding = new Edges( theme.Spacing / 2, 0 ),
 			BackgroundColor = theme.Canvas,
-			BorderColor = theme.Border.WithAlpha( 0.45 ),
+			BorderColor = theme.Border.WithOpacity( 0.45 ),
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius,
 			FontFamily = ViewStyle.CodeFontFamily,

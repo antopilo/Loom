@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Remote;
 

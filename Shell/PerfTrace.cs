@@ -115,7 +115,7 @@ internal static class PerfTrace
 		if ( _writer is null )
 			return;
 
-		window.PresentationAccepted += _ =>
+		window.FramePresented += () =>
 		{
 			Interlocked.Increment( ref _frames );
 			if ( Volatile.Read( ref _switchStart ) != 0 )
@@ -129,7 +129,7 @@ internal static class PerfTrace
 			Mark( "first-frame" );
 			WriteCompiled();
 			// Work queued before the first frame runs first, so this marks when the UI thread is free for input.
-			window.Post( () => Mark( "interactive" ) );
+			Application.Post( () => Mark( "interactive" ) );
 		};
 		window.FocusChanged += isFocused => Mark( isFocused ? "focused" : "unfocused" );
 		window.StateChanged += state => Mark( "state " + state );
@@ -170,7 +170,7 @@ internal static class PerfTrace
 			return;
 
 		var step = 0;
-		_driver = new Timer( _ => window.Post( () =>
+		_driver = new Timer( _ => Application.Post( () =>
 		{
 			var name = parts[1 + step++ % (parts.Length - 1)];
 			lock ( _switchPresents )
@@ -184,18 +184,19 @@ internal static class PerfTrace
 			else if ( name.StartsWith( "click:", StringComparison.Ordinal ) )
 				Click( window, name );
 			else if ( name.StartsWith( "move:", StringComparison.Ordinal ) && name.Split( ':' ) is [_, var mx, var my] )
-				window.PlatformInput.PointerMove( 1, PointerDevice.Mouse, double.Parse( mx, CultureInfo.InvariantCulture ), double.Parse( my, CultureInfo.InvariantCulture ), KeyModifiers.None, 0 );
+				Goo.Embedding.PlatformInput.For( window ).PointerMove( 1, PointerDevice.Mouse, double.Parse( mx, CultureInfo.InvariantCulture ), double.Parse( my, CultureInfo.InvariantCulture ), KeyModifiers.None, 0 );
 			else if ( name.StartsWith( "setting:", StringComparison.Ordinal ) && name[8..].Split( '=', 2 ) is [var id, var value]
 				&& app.Settings.Definitions.FirstOrDefault( definition => definition.Id == id ) is { } setting )
 				app.Settings.SetValue( setting, SettingsScope.Global, value );
 			else if ( name.StartsWith( "key:", StringComparison.Ordinal ) && Enum.TryParse<Key>( name[4..].Split( '+' )[^1], out var pressed ) )
 			{
 				var modifiers = name.Contains( "Ctrl+", StringComparison.Ordinal ) ? KeyModifiers.Primary : KeyModifiers.None;
-				window.PlatformInput.KeyPress( pressed, modifiers );
-				window.PlatformInput.KeyRelease( pressed, modifiers );
+				var input = Goo.Embedding.PlatformInput.For( window );
+				input.KeyPress( pressed, modifiers );
+				input.KeyRelease( pressed, modifiers );
 			}
 			else if ( name.StartsWith( "type:", StringComparison.Ordinal ) )
-				window.PlatformInput.CommitText( name[5..] );
+				Goo.Embedding.PlatformInput.For( window ).CommitText( name[5..] );
 			else
 				app.OpenLink( new Uri( name ) );
 			var handler = Stopwatch.GetElapsedTime( start ).TotalMilliseconds;
@@ -248,9 +249,10 @@ internal static class PerfTrace
 		var y = double.Parse( fields[2], CultureInfo.InvariantCulture );
 		var notches = double.Parse( fields[3], CultureInfo.InvariantCulture );
 		var count = fields.Length > 4 ? int.Parse( fields[4], CultureInfo.InvariantCulture ) : 1;
-		window.PlatformInput.PointerWheel( x, y, 0, notches, KeyModifiers.None );
+		var input = Goo.Embedding.PlatformInput.For( window );
+		input.PointerWheel( x, y, 0, notches, KeyModifiers.None );
 		for ( var i = 1; i < count; i++ )
-			_ = Task.Delay( i * WheelGapMs ).ContinueWith( _ => window.Post( () => window.PlatformInput.PointerWheel( x, y, 0, notches, KeyModifiers.None ) ), TaskScheduler.Default );
+			_ = Task.Delay( i * WheelGapMs ).ContinueWith( _ => Application.Post( () => Goo.Embedding.PlatformInput.For( window ).PointerWheel( x, y, 0, notches, KeyModifiers.None ) ), TaskScheduler.Default );
 	}
 
 	/// <summary>Clicks the primary button at the point a <c>click:&lt;x&gt;:&lt;y&gt;</c> step names, in logical pixels of the window.</summary>
@@ -259,7 +261,7 @@ internal static class PerfTrace
 		var fields = step.Split( ':' );
 		var x = double.Parse( fields[1], CultureInfo.InvariantCulture );
 		var y = double.Parse( fields[2], CultureInfo.InvariantCulture );
-		var input = window.PlatformInput;
+		var input = Goo.Embedding.PlatformInput.For( window );
 		input.PointerMove( 1, PointerDevice.Mouse, x, y, KeyModifiers.None, 0 );
 		input.PointerPress( 1, PointerDevice.Mouse, x, y, PointerButton.Primary, KeyModifiers.None, 1 );
 		input.PointerRelease( 1, PointerDevice.Mouse, x, y, PointerButton.Primary, KeyModifiers.None, 0 );

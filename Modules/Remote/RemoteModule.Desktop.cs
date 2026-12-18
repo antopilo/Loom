@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Remote;
 
@@ -88,11 +89,9 @@ public sealed partial class RemoteModule
 		if ( !OperatingSystem.IsWindows() )
 			return null;
 
-		var lease = await window.AcquireNativeDialogOwnerAsync( cancellation );
-		if ( lease.Owner is not { } owner )
+		var handle = await Application.InvokeAsync( () => window.NativeHandle.Handle, cancellation );
+		if ( handle == 0 )
 			throw new InvalidOperationException( "Windows did not provide Loom's native window for capture." );
-		var handle = owner.Handle;
-		owner.Dispose();
 
 		var frame = await Task.Run( () => CapturePanelFrame( handle, cancellation ), cancellation );
 		var (x, y, width, height) = region.ToPixels( frame.Width, frame.Height );

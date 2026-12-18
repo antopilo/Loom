@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -80,7 +81,7 @@ internal sealed partial class GitContent
 			[
 				GitChangesPane.BuildInlineIcon( BranchGlyph, theme.Muted ),
 				new Text { Content = head.Length > 0 ? head : "no commit", FontFamily = ViewStyle.CodeFontFamily, FontSize = ViewStyle.SmallSize, Color = theme.Muted, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				new Text { Content = $"{files:N0} changed", FontSize = ViewStyle.SmallSize, Color = files > 0 ? theme.AnsiYellow : theme.Muted, FlexShrink = 0 },
 			],
 		};

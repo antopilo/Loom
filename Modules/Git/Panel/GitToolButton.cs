@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -39,7 +40,7 @@ internal sealed class GitToolButton : GuardedCell<GitToolInput>
 		var theme = Theme.Current;
 		var handle = input.Handle ?? _own;
 		var size = theme.ControlHeight - theme.Spacing / 2;
-		var icon = GitIcons.Build( input.Icon, input.IsNarrow ? IconSize - 4 : IconSize, input.IsOn ? theme.Text : theme.Text.WithAlpha( 0.82 ) );
+		var icon = GitIcons.Build( input.Icon, input.IsNarrow ? IconSize - 4 : IconSize, input.IsOn ? theme.Text : theme.Text.WithOpacity( 0.82 ) );
 		icon.Opacity = input.IsEnabled ? 1 : DisabledOpacity;
 		var children = new List<Blob> { icon };
 		if ( input.Badge > 0 )
@@ -76,7 +77,7 @@ internal sealed class GitToolButton : GuardedCell<GitToolInput>
 			BorderRadius = theme.Radius,
 			BackgroundColor = input.IsOn ? theme.Hover : Color.Transparent,
 			HoverStyle = input.IsEnabled ? new Style { BackgroundColor = theme.Hover } : null,
-			TransitionMs = FadeMs,
+			TransitionDuration = TimeSpan.FromMilliseconds( FadeMs ),
 			TransitionProperties = [TransitionProperty.BackgroundColor],
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			Focusable = input.IsEnabled,

@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Overview;
 
@@ -36,7 +37,7 @@ internal static class BriefArt
 			?? throw new InvalidOperationException( $"The Overview module lacks its font {file}." );
 		var bytes = new byte[stream.Length];
 		stream.ReadExactly( bytes );
-		var font = new FontSource( family, weight, italic, bytes, 0, [new( "SOFT", 100 ), new( "WONK", 0 ), new( "opsz", opticalSize ), new( "wght", weight )] );
+		var font = FontSource.FromMemory( family, bytes, weight, italic, 0, [new( "SOFT", 100 ), new( "WONK", 0 ), new( "opsz", opticalSize ), new( "wght", weight )] );
 		font.Register();
 		return font;
 	}
@@ -64,10 +65,10 @@ internal sealed record BriefPaper( Color Paper, Color Ink, Color Ink2, Color Ink
 			var theme = Theme.Current;
 			var ink = theme.Text;
 			var accentInk = Luminance( theme.Accent ) > 0.5 == Luminance( theme.Canvas ) > 0.5 ? ink : theme.Canvas;
-			return new( theme.Canvas, ink, theme.Muted, theme.Inactive, ink.WithAlpha( 0.22 ), ink.WithAlpha( 0.045 ), ink.WithAlpha( 0.08 ), theme.Accent, accentInk );
+			return new( theme.Canvas, ink, theme.Muted, theme.Inactive, ink.WithOpacity( 0.22 ), ink.WithOpacity( 0.045 ), ink.WithOpacity( 0.08 ), theme.Accent, accentInk );
 		}
 	}
 
 	/// <summary>Gets a color's relative brightness, 0 for black to 1 for white.</summary>
-	private static double Luminance( Color color ) => 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B;
+	private static double Luminance( Color color ) => (0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B) / 255.0;
 }

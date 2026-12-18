@@ -141,7 +141,7 @@ public sealed class ContextMenu : GuardedCell<ContextMenuInput>
 			OnKeyDown = UpdateKey,
 			Children = rows,
 		};
-		return Cell.Mount<NativePopupInput, NativePopup>( "context-menu", new( input.Anchor, card, input.Dismiss )
+		return Cell.Mount<NativePopupInput, NativePopup>( new( input.Anchor, card, input.Dismiss )
 		{
 			AnchorRect = input.AnchorRect,
 			Placement = input.Placement,
@@ -149,7 +149,7 @@ public sealed class ContextMenu : GuardedCell<ContextMenuInput>
 			InitialFocus = _content,
 			Role = AccessibilityRole.Menu,
 			Name = input.Name,
-		} );
+		}, "context-menu" );
 	}
 
 	/// <summary>Builds one action row: its label, then its key or shortcut on the right.</summary>
@@ -205,10 +205,10 @@ public sealed class ContextMenu : GuardedCell<ContextMenuInput>
 	}
 
 	/// <summary>Moves the highlight with the arrows, chooses with Enter, Space or an action's letter.</summary>
-	private void UpdateKey( KeyEvent e )
+	private bool UpdateKey( KeyEvent e )
 	{
 		if ( e.Modifiers != KeyModifiers.None )
-			return;
+			return false;
 
 		var entries = Input.Entries;
 		if ( e.Key is Key.Up or Key.Down )
@@ -225,18 +225,17 @@ public sealed class ContextMenu : GuardedCell<ContextMenuInput>
 				}
 			}
 
-			e.PreventDefault();
-			return;
+			return true;
 		}
 
 		var chosen = e.Key is Key.Enter or Key.Space
 			? _highlight.Value >= 0 && _highlight.Value < entries.Count ? entries[_highlight.Value] as MenuAction : null
 			: entries.OfType<MenuAction>().FirstOrDefault( action => action.AccessKey == e.Key );
 		if ( chosen is not { IsEnabled: true } )
-			return;
+			return false;
 
-		e.PreventDefault();
 		Choose( chosen );
+		return true;
 	}
 
 	/// <summary>Closes the menu, then runs the action.</summary>

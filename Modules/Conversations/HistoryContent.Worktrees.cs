@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Git;
 using Lokn.Modules.Projects;
@@ -259,7 +260,7 @@ internal sealed partial class HistoryContent
 	/// <summary>Ends a split half's drag: the row shows both halves again and the ghost goes.</summary>
 	private void EndHalfDrag() => (_draggedHalf.Value, _isHalfInside.Value, _halfPointer.Value) = (Guid.Empty, true, null);
 
-	/// <summary>Ends a split half's drag that Goo never reported ending, once the pointer moves over the sidebar with no button held: a drag holds one.</summary>
+	/// <summary>Clears a lingering split half drag once the pointer moves over the sidebar with no button held.</summary>
 	private void UpdateStrayHalfDrag( PointerEvent pointer )
 	{
 		if ( _draggedHalf.Value != Guid.Empty && pointer.Buttons == default )
@@ -288,9 +289,9 @@ internal sealed partial class HistoryContent
 			HitTestSelf = false,
 			BorderRadius = theme.Radius,
 			BackgroundColor = theme.Hover,
-			BoxShadow = new BoxShadow { OffsetY = 4, Blur = 12, Color = Color.Black.WithAlpha( 0.35 ) },
-			Transform = new PanelTransform { Scale = 1.02 },
-			Children = [Cell.Mount<RevealInput, Reveal>( "ghost-in", new( tile, true ) )],
+			BoxShadow = new BoxShadow { OffsetY = 4, Blur = 12, Color = Color.Black.WithOpacity( 0.35 ) },
+			Transform = new Transform { Scale = 1.02 },
+			Children = [Cell.Mount<RevealInput, Reveal>( new( tile, true ), "ghost-in" )],
 		};
 	}
 
@@ -304,7 +305,7 @@ internal sealed partial class HistoryContent
 		var halves = new List<Blob>();
 		// The dragged half stays mounted while it is out of the row, only shrunk to nothing: removing it ended the drag Goo runs from it, so a half
 		// could never be dragged out. The halves slide as it leaves and comes back.
-		var motion = new LayoutTransition( SplitSlideMs, Easing.EaseOut );
+		var motion = new LayoutTransition( TimeSpan.FromMilliseconds( SplitSlideMs ), Easing.EaseOut );
 		foreach ( var (conversation, panelId) in chats )
 		{
 			var isLeaving = panelId == leaving;
@@ -375,8 +376,8 @@ internal sealed partial class HistoryContent
 			Padding = new Edges( 0, theme.Spacing ),
 			// Nested in the row's padding, so the tile's corners follow the row's.
 			BorderRadius = theme.Radius,
-			BackgroundColor = theme.Text.WithAlpha( isActive ? 0.1 : 0.045 ),
-			HoverStyle = new Style { BackgroundColor = theme.Text.WithAlpha( isActive ? 0.12 : 0.08 ) },
+			BackgroundColor = theme.Text.WithOpacity( isActive ? 0.1 : 0.045 ),
+			HoverStyle = new Style { BackgroundColor = theme.Text.WithOpacity( isActive ? 0.12 : 0.08 ) },
 			Cursor = Cursor.Pointer,
 			AccessibilityName = isActive ? $"{title}, active in split" : $"{title}, in split",
 			OnClick = () => context.Run( click ),
@@ -477,7 +478,7 @@ internal sealed partial class HistoryContent
 			} );
 		}
 
-		return _sidebar.BuildMenu( id, $"{name} options", entries );
+		return BuildTrackedMenu( id, $"{name} options", entries );
 	}
 
 	/// <summary>Asks the user, in a dialog, to confirm removing a worktree.</summary>
@@ -498,14 +499,14 @@ internal sealed partial class HistoryContent
 			var count => $" Its {count} chats move back to the main checkout.",
 		};
 		var isBusy = _isWorktreeBusy.Value;
-		return Cell.Mount<ConfirmDialogInput, ConfirmDialog>( "remove-worktree", new( context.App, $"Remove the worktree {name}?",
+		return BuildTrackedDialog( new( context.App, $"Remove the worktree {name}?",
 			$"Its folder is deleted and its branch is kept.{moved}", isBusy ? "Removing…" : "Remove",
 			() => context.Run( () => ConfirmRemoveWorktree( project, group.Directory, actions, mainPath ) ),
 			() => context.Run( CancelRemoveWorktree ) )
 		{
 			IsBusy = isBusy,
 			Error = _worktreeError.Value.Length > 0 ? _worktreeError.Value : null,
-		} );
+		}, "remove-worktree" );
 	}
 
 	/// <summary>Closes the removal dialog, unless git is removing the worktree now.</summary>
@@ -577,25 +578,35 @@ internal sealed partial class HistoryContent
 				Key = "worktree-branch",
 				AutoFocus = true,
 				Value = _worktreeBranch.Value,
-				Controlled = true,
 				Placeholder = "Branch",
 				AccessibilityName = "New worktree branch",
 				MinHeight = theme.ControlHeight,
 				OnChange = value => context.Run( () => _worktreeBranch.Value = value ),
 				OnSubmit = _ => context.Run( () => CreateWorktree( project, actions ) ),
-				KeyBindings = [new( Key.Escape, KeyModifiers.None, () => context.Run( CancelWorktreeAction ) )],
+				OnKeyDown = e =>
+				{
+					if ( !e.Is( Key.Escape, KeyModifiers.None ) )
+						return false;
+					context.Run( CancelWorktreeAction );
+					return true;
+				},
 			},
 			new TextEntry
 			{
 				Key = "worktree-start",
 				Value = _worktreeStart.Value,
-				Controlled = true,
 				Placeholder = "Start from (optional)",
 				AccessibilityName = "New worktree start point",
 				MinHeight = theme.ControlHeight,
 				OnChange = value => context.Run( () => _worktreeStart.Value = value ),
 				OnSubmit = _ => context.Run( () => CreateWorktree( project, actions ) ),
-				KeyBindings = [new( Key.Escape, KeyModifiers.None, () => context.Run( CancelWorktreeAction ) )],
+				OnKeyDown = e =>
+				{
+					if ( !e.Is( Key.Escape, KeyModifiers.None ) )
+						return false;
+					context.Run( CancelWorktreeAction );
+					return true;
+				},
 			},
 		};
 		if ( _worktreeError.Value.Length > 0 )
@@ -605,7 +616,7 @@ internal sealed partial class HistoryContent
 		children.Add( new Row
 		{
 			Gap = theme.Spacing,
-			JustifyContent = JustifyContent.FlexEnd,
+			JustifyContent = JustifyContent.End,
 			Children = [_sidebar.BuildAction( "Cancel", CancelWorktreeAction ), create],
 		} );
 		return new Container

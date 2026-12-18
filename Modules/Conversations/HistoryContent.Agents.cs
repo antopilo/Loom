@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Workspaces;
 
@@ -36,7 +37,7 @@ internal sealed partial class HistoryContent
 			$"{agent.Id}, subagent of {conversation.Title}, {state}" );
 		button.Key = "agent:" + agent.Id;
 		button.FlexDirection = FlexDirection.Row;
-		button.JustifyContent = JustifyContent.FlexStart;
+		button.JustifyContent = JustifyContent.Start;
 		button.AlignItems = AlignItems.Center;
 		button.Gap = theme.Spacing;
 		button.MinWidth = 0;
@@ -63,7 +64,7 @@ internal sealed partial class HistoryContent
 				FlexGrow = 1,
 				MinWidth = 0,
 			},
-			Cell.Mount<AgentClockInput, AgentClock>( "clock", new( agent.Started, agent.Ended ) ),
+			Cell.Mount<AgentClockInput, AgentClock>( new( agent.Started, agent.Ended ), "clock" ),
 		];
 		return button;
 	}
@@ -76,7 +77,7 @@ internal sealed partial class HistoryContent
 		const int size = ActivityOrb.Size;
 		return agent.Status switch
 		{
-			"running" => Cell.Mount<Color, ActivityOrb>( "running", theme.Accent ),
+			"running" => Cell.Mount<Color, ActivityOrb>( theme.Accent, "running" ),
 			"failed" or "aborted" => new Container { Key = "failed", Width = size, Height = size, BorderRadius = 1.5, BackgroundColor = theme.Error },
 			_ => new Container
 			{
@@ -136,7 +137,7 @@ internal sealed partial class HistoryContent
 		private void UpdateClock( bool isCounting )
 		{
 			_clock?.Dispose();
-			_clock = isCounting ? Every( ClockMs, UpdateElapsed ) : null;
+			_clock = isCounting ? Every( TimeSpan.FromMilliseconds( ClockMs ), UpdateElapsed ) : null;
 		}
 
 		/// <summary>Rebuilds the clock once the elapsed time it shows is out of date.</summary>

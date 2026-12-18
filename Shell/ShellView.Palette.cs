@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -146,15 +147,15 @@ internal sealed partial class ShellView
 		};
 		if ( _actionsHit is { } hit )
 		{
-			content.Add( Mount<ContextMenuInput, ContextMenu>( "search-actions", new( _actionsHandle, $"{hit.Item.Title} actions",
+			content.Add( Cell.Mount<ContextMenuInput, ContextMenu>( new( _actionsHandle, $"{hit.Item.Title} actions",
 				[.. hit.Item.Actions.Select( action => action with { Run = () => UpdateSearchAction( hit, action ) } )], ReleaseSearchActions )
 			{
 				Placement = PortalPlacement.BottomEnd,
 				Width = 220,
-			} ) );
+			}, "search-actions" ) );
 		}
 
-		return Mount<ModalWindowInput, ModalWindow>( "palette", new( _app, "Search", content, ReleasePalette )
+		return Cell.Mount<ModalWindowInput, ModalWindow>( new( _app, "Search", content, ReleasePalette )
 		{
 			Width = PaletteWidth,
 			Height = PaletteHeight,
@@ -162,7 +163,7 @@ internal sealed partial class ShellView
 			MaxHeightPercent = MaximumHeightPercent,
 			Top = Math.Min( PaletteTop, Host.Size.Height * TopInsetFraction ),
 			InitialFocus = _searchHandle,
-		} );
+		}, "palette" );
 	}
 
 	/// <summary>Builds the search field and the close button.</summary>
@@ -185,7 +186,6 @@ internal sealed partial class ShellView
 					Handle = _searchHandle,
 					AutoFocus = true,
 					Value = _query,
-					Controlled = true,
 					Placeholder = "Search",
 					FontSize = SearchFontSize,
 					FlexGrow = 1,
@@ -365,7 +365,7 @@ internal sealed partial class ShellView
 						TextMaxLines = 1,
 						TextTrimming = TextTrimming.Ellipsis,
 					},
-					new Spacer(),
+					new Container { FlexGrow = 1 },
 					.. detail is { Length: > 0 }
 						? [new Text { Content = detail, FontSize = SmallFontSize, Color = theme.Muted, FlexShrink = 0, MaxWidth = PaletteWidth / 3, TextWrap = TextWrap.NoWrap, TextMaxLines = 1, TextTrimming = TextTrimming.Ellipsis }]
 						: Array.Empty<Blob>(),
@@ -388,7 +388,7 @@ internal sealed partial class ShellView
 			AlignItems = AlignItems.Center,
 			BorderRadius = theme.Radius,
 			// The palette sits on the raised color, which some themes' hover color matches; an accent tint shows on every theme.
-			BackgroundColor = isSelected ? theme.Accent.WithAlpha( 0.16 ) : Color.Transparent,
+			BackgroundColor = isSelected ? theme.Accent.WithOpacity( 0.16 ) : Color.Transparent,
 			OnPointerEnter = _ =>
 			{
 				if ( _selectedResult == index )
@@ -467,7 +467,7 @@ internal sealed partial class ShellView
 				BuildSearchHint( "Close", "Esc" ),
 				BuildSearchHint( "Change type", "← →" ),
 				BuildSearchHint( "Filters", "/" ),
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				BuildSearchHint( "Actions", $"{ShortcutLabels.Alt} ↵" ),
 			],
 		};
@@ -587,7 +587,7 @@ internal sealed partial class ShellView
 			return true;
 		}
 
-		if ( key == Key.Enter && modifiers == new KeyModifiers { Alt = true } )
+		if ( key == Key.Enter && modifiers == KeyModifiers.Alt )
 		{
 			UpdateSearchActions();
 			return true;
@@ -629,7 +629,7 @@ internal sealed partial class ShellView
 	/// <summary>Reports whether the caret is at the start (or end) of the search text with nothing selected, so Left (or Right) changes tab.</summary>
 	private bool IsCaretAtEdge( bool isStart )
 	{
-		if ( Host.Focus.Selection is not { } selection )
+		if ( Host.Input.Selection is not { } selection )
 			return true;
 
 		var edge = isStart ? 0 : _query.Length;

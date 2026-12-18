@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Workspaces;
 
 namespace Lokn.Modules.Conversations;
@@ -36,7 +37,7 @@ internal sealed class HomeFront
 		""";
 
 	/// <summary>Holds Loom's mark, parsed once.</summary>
-	private static readonly VectorAsset Mark = Goo.Svg.Svg.Parse( MarkMarkup );
+	private static readonly SvgSource Mark = SvgSource.Parse( MarkMarkup );
 
 	/// <summary>Holds the panel the front is in.</summary>
 	private readonly PanelContext _context;
@@ -79,7 +80,7 @@ internal sealed class HomeFront
 		Blob[] picture = _painting.Value is { } source
 			?
 			[
-				new Image { Key = "painting", Source = source, Fit = ImageFit.Cover, Position = PositionType.Absolute, Left = 0, Top = 0, Right = 0, Bottom = 0 },
+				new Image { Key = "painting", Source = source, Fit = ContentFit.Cover, Position = PositionType.Absolute, Left = 0, Top = 0, Right = 0, Bottom = 0 },
 				new Container
 				{
 					Key = "shade",
@@ -88,7 +89,7 @@ internal sealed class HomeFront
 					Top = 0,
 					Right = 0,
 					Bottom = 0,
-					BackgroundGradient = new RadialGradient( Color.Black.WithAlpha( MarkShade ), Color.Black.WithAlpha( MarkShade / 2 ), Color.Black.WithAlpha( 0 ) ),
+					BackgroundGradient = new RadialGradient( Color.Black.WithOpacity( MarkShade ), Color.Black.WithOpacity( MarkShade / 2 ), Color.Black.WithOpacity( 0 ) ),
 				},
 			]
 			: [];
@@ -113,7 +114,7 @@ internal sealed class HomeFront
 						Kicker( "number", $"NO. {now.DayOfYear}" ),
 					],
 				},
-				new Container { Key = "rule", Height = 1, BackgroundColor = theme.Text.WithAlpha( 0.22 ) },
+				new Container { Key = "rule", Height = 1, BackgroundColor = theme.Text.WithOpacity( 0.22 ) },
 				new Container
 				{
 					Key = "art",
@@ -121,7 +122,7 @@ internal sealed class HomeFront
 					Margin = new Edges( 14, 0, 0, 0 ),
 					BorderRadius = 3,
 					Overflow = Overflow.Hidden,
-					BackgroundColor = theme.Text.WithAlpha( 0.045 ),
+					BackgroundColor = theme.Text.WithOpacity( 0.045 ),
 					AlignItems = AlignItems.Center,
 					JustifyContent = JustifyContent.Center,
 					AccessibilityRole = AccessibilityRole.Group,
@@ -129,7 +130,7 @@ internal sealed class HomeFront
 					Children =
 					[
 						.. picture,
-						new Container { Key = "mark", Width = MarkSize, Height = MarkSize, Children = [Mark.Render( ShapeFit.Contain )] },
+						new Container { Key = "mark", Width = MarkSize, Height = MarkSize, Children = [new Svg( Mark, ContentFit.Contain )] },
 					],
 				},
 				new Text
@@ -175,7 +176,7 @@ internal sealed class HomeFront
 					FontStyle = FontStyle.Italic,
 					FontSize = 26,
 					Color = Theme.Current.Inactive,
-					Transform = new PanelTransform { Rotate = isLeft ? -90 : 90 },
+					Transform = new Transform { Rotate = isLeft ? -90 : 90 },
 				},
 			],
 		};

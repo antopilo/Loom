@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -84,7 +85,7 @@ internal sealed partial class GitContent
 			? BuildMessage( _isLoading ? "Reading history…" : "No history loaded." )
 			: rows.Count == 0
 			? BuildMessage( "No commits yet." )
-			: Cell.Mount<GitRevealInput, GitReveal>( "git-log-reveal", new( new Virtual
+			: Cell.Mount<GitRevealInput, GitReveal>( new( new Virtual
 			{
 				Key = "git-log",
 				Handle = _logList,
@@ -95,7 +96,7 @@ internal sealed partial class GitContent
 				MinHeight = 0,
 				OverflowX = Overflow.Hidden,
 				ScrollbarY = ViewStyle.GetScrollbar(),
-			} ) );
+			} ), "git-log-reveal" );
 		return new Container
 		{
 			Key = "git-table",
@@ -114,7 +115,7 @@ internal sealed partial class GitContent
 		Text Heading( string label, double? width, double inset = 0 ) => new()
 		{
 			Content = label,
-			Width = width is { } fixedWidth ? Length.Pixels( fixedWidth ) : Length.Auto,
+			Width = width is { } fixedWidth ? Length.Px( fixedWidth ) : Length.Auto,
 			FlexGrow = width is null ? 1 : 0,
 			FlexShrink = width is null ? 1 : 0,
 			MinWidth = 0,
@@ -167,7 +168,6 @@ internal sealed partial class GitContent
 		row.Key = "git-working-tree";
 		row.BorderWidth = new Edges( 0, 0, theme.BorderWidth, 0 );
 		row.BorderColor = theme.Border;
-		row.KeyBindings = [new( Key.Enter, KeyModifiers.None, Select ), new( Key.Space, KeyModifiers.None, Select )];
 		row.Children =
 		[
 			new Container { Width = RefWidth, FlexShrink = 0 },
@@ -183,7 +183,7 @@ internal sealed partial class GitContent
 						Position = PositionType.Absolute,
 						Left = GraphInset,
 						Top = 0,
-						Children = [BuildLayer( WorkingTreeDot, GitHistory.LaneWidth, new Shape { Fill = new VectorPaint( theme.Panel ), Stroke = new VectorStroke( 1.5, theme.AnsiBlue ) } )],
+						Children = [BuildLayer( WorkingTreeDot, GitHistory.LaneWidth, new Shape { Fill = new Paint( theme.Panel ), Stroke = new Stroke( new Paint( theme.AnsiBlue ), 1.5 ) } )],
 					},
 				],
 			},
@@ -210,7 +210,7 @@ internal sealed partial class GitContent
 		JustifyContent = JustifyContent.Center,
 		Padding = new Edges( 0, Theme.Current.Spacing * 0.75 ),
 		BorderRadius = Theme.Current.Radius,
-		BackgroundColor = color.WithAlpha( 0.16 ),
+		BackgroundColor = color.WithOpacity( 0.16 ),
 		Children = [new Text { Content = label, FontSize = ViewStyle.SmallSize - 1, Color = color, TextWrap = TextWrap.NoWrap, LineHeight = 1 }],
 	};
 
@@ -234,13 +234,12 @@ internal sealed partial class GitContent
 			SelectCommit( id, reveal: false );
 			OpenMenu( key, $"Commit {commit.ShortId} options", BuildCommitMenu( commit ), pointer.Position );
 		} );
-		button.KeyBindings =
-		[
-			new( Key.Enter, KeyModifiers.None, Select ),
-			new( Key.Space, KeyModifiers.None, Select ),
-			new( Key.Up, KeyModifiers.None, () => _context.Run( () => SelectNeighbor( id, -1 ) ) ),
-			new( Key.Down, KeyModifiers.None, () => _context.Run( () => SelectNeighbor( id, 1 ) ) ),
-		];
+		button.OnKeyDown = e =>
+		{
+			if ( e.Is( Key.Up, KeyModifiers.None ) ) { _context.Run( () => SelectNeighbor( id, -1 ) ); return true; }
+			if ( e.Is( Key.Down, KeyModifiers.None ) ) { _context.Run( () => SelectNeighbor( id, 1 ) ); return true; }
+			return false;
+		};
 		button.Children =
 		[
 			BuildRefCell( row, lane ),
@@ -278,7 +277,7 @@ internal sealed partial class GitContent
 	private static Button BuildTableRowShell( string key, bool isSelected, string name, Action select )
 	{
 		var theme = Theme.Current;
-		var selected = theme.Accent.WithAlpha( SelectionOpacity );
+		var selected = theme.Accent.WithOpacity( SelectionOpacity );
 		return new Button
 		{
 			Height = GitHistory.RowHeight,
@@ -289,8 +288,8 @@ internal sealed partial class GitContent
 			BackgroundColor = isSelected ? selected : Color.Transparent,
 			HoverStyle = new Style { BackgroundColor = isSelected ? selected : theme.Hover },
 			BorderWidth = theme.BorderWidth,
-			BorderColor = isSelected ? theme.Accent.WithAlpha( 0.8 ) : Color.Transparent,
-			TransitionMs = RowFadeMs,
+			BorderColor = isSelected ? theme.Accent.WithOpacity( 0.8 ) : Color.Transparent,
+			TransitionDuration = TimeSpan.FromMilliseconds( RowFadeMs ),
 			TransitionProperties = [TransitionProperty.BackgroundColor, TransitionProperty.BorderColor],
 			Cursor = Cursor.Pointer,
 			Focusable = true,
@@ -318,18 +317,18 @@ internal sealed partial class GitContent
 		var isTip = row.Refs.Count > 0;
 		var lines = new List<Blob>();
 		foreach ( var (color, path) in graph.Lines )
-			lines.Add( BuildLayer( path, graph.Width, new Shape { Stroke = new VectorStroke( LineWidth, ComputeLaneColor( color ) ) { Cap = StrokeCap.Round } } ) );
+			lines.Add( BuildLayer( path, graph.Width, new Shape { Stroke = new Stroke( new Paint( ComputeLaneColor( color ) ), LineWidth, cap: StrokeCap.Round ) } ) );
 		if ( !isTip || _pictures is null )
 			lines.Add( BuildLayer( graph.Dot, graph.Width, row.IsHead
-				? new Shape { Fill = new VectorPaint( theme.Panel ), Stroke = new VectorStroke( 2, lane ) }
-				: new Shape { Fill = new VectorPaint( lane ) } ) );
+				? new Shape { Fill = new Paint( theme.Panel ), Stroke = new Stroke( new Paint( lane ), 2 ) }
+				: new Shape { Fill = new Paint( lane ) } ) );
 
 		var children = new List<Blob>
 		{
-			new Container { Position = PositionType.Absolute, Left = x, Right = 0, Top = 3, Bottom = 3, BackgroundColor = lane.WithAlpha( BandOpacity ) },
+			new Container { Position = PositionType.Absolute, Left = x, Right = 0, Top = 3, Bottom = 3, BackgroundColor = lane.WithOpacity( BandOpacity ) },
 		};
 		if ( isTip )
-			children.Add( new Container { Position = PositionType.Absolute, Left = 0, Width = x, Top = middle - 0.5, Height = 1, BackgroundColor = lane.WithAlpha( ConnectorOpacity ) } );
+			children.Add( new Container { Position = PositionType.Absolute, Left = 0, Width = x, Top = middle - 0.5, Height = 1, BackgroundColor = lane.WithOpacity( ConnectorOpacity ) } );
 		children.Add( new Container { Position = PositionType.Absolute, Left = GraphInset, Top = 0, Width = graph.Width, Height = GitHistory.RowHeight, Children = lines } );
 		if ( isTip && _pictures is { } pictures )
 			children.Add( new Container
@@ -337,7 +336,7 @@ internal sealed partial class GitContent
 				Position = PositionType.Absolute,
 				Left = x - TipAvatarSize / 2,
 				Top = middle - TipAvatarSize / 2,
-				Children = [Cell.Mount<GitAvatarInput, GitAvatar>( "avatar", new( pictures, row.Commit.AuthorName, row.Commit.AuthorEmail, TipAvatarSize, lane ) )],
+				Children = [Cell.Mount<GitAvatarInput, GitAvatar>( new( pictures, row.Commit.AuthorName, row.Commit.AuthorEmail, TipAvatarSize, lane ), "avatar" )],
 			} );
 
 		return new Container
@@ -363,7 +362,7 @@ internal sealed partial class GitContent
 		if ( labels.Count > 1 )
 			children.Add( BuildMoreRefs( row.Commit.Id, [.. labels.Skip( 1 ).Select( label => label.Ref )] ) );
 		if ( children.Count > 0 )
-			children.Add( new Container { FlexGrow = 1, MinWidth = theme.Spacing, Height = 1, BackgroundColor = lane.WithAlpha( ConnectorOpacity ) } );
+			children.Add( new Container { FlexGrow = 1, MinWidth = theme.Spacing, Height = 1, BackgroundColor = lane.WithOpacity( ConnectorOpacity ) } );
 		return new Row
 		{
 			Width = RefWidth,
@@ -416,7 +415,7 @@ internal sealed partial class GitContent
 		var isCurrent = reference.IsCurrent;
 		var children = new List<Blob>
 		{
-			GitIcons.Build( label.Icon, 13, isCurrent ? theme.Accent : theme.Text.WithAlpha( 0.7 ) ),
+			GitIcons.Build( label.Icon, 13, isCurrent ? theme.Accent : theme.Text.WithOpacity( 0.7 ) ),
 			new Text
 			{
 				Content = label.Label,
@@ -431,7 +430,7 @@ internal sealed partial class GitContent
 			},
 		};
 		if ( label.IsOnRemote )
-			children.Add( GitIcons.Build( GitIcons.Globe, 13, theme.Text.WithAlpha( 0.6 ) ) );
+			children.Add( GitIcons.Build( GitIcons.Globe, 13, theme.Text.WithOpacity( 0.6 ) ) );
 
 		return new Button
 		{
@@ -445,8 +444,8 @@ internal sealed partial class GitContent
 			Padding = new Edges( 0, theme.Spacing * 0.75 ),
 			BorderRadius = theme.Radius,
 			BorderWidth = theme.BorderWidth,
-			BorderColor = isCurrent ? theme.Accent.WithAlpha( 0.7 ) : theme.Border,
-			BackgroundColor = isCurrent ? theme.Accent.WithAlpha( 0.18 ) : theme.Raised,
+			BorderColor = isCurrent ? theme.Accent.WithOpacity( 0.7 ) : theme.Border,
+			BackgroundColor = isCurrent ? theme.Accent.WithOpacity( 0.18 ) : theme.Raised,
 			HoverStyle = new Style { BorderColor = isCurrent ? theme.Accent : theme.Muted },
 			Cursor = Cursor.Pointer,
 			AccessibilityName = reference.Kind switch

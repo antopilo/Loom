@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 
 namespace Lokn.Modules.Chat;
@@ -104,7 +105,7 @@ public sealed partial class ChatContent
 				BorderColor = theme.Border,
 				BorderWidth = new Edges( theme.BorderWidth, 0, 0, 0 ),
 				// Opening or closing the list moves the disclosure, which glides to its new place.
-				LayoutTransition = new( ChatMotion.SlowMs, ChatMotion.Ease ),
+				LayoutTransition = new( TimeSpan.FromMilliseconds( ChatMotion.SlowMs ), ChatMotion.Ease ),
 				Children = [more],
 			} );
 		}
@@ -143,11 +144,6 @@ public sealed partial class ChatContent
 			Cursor = Cursor.Pointer,
 			Focusable = true,
 			OnClick = Open,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Open ),
-				new( Key.Space, KeyModifiers.None, Open ),
-			],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			Children =
@@ -160,7 +156,7 @@ public sealed partial class ChatContent
 					TextWrap = TextWrap.NoWrap,
 					TextTrimming = TextTrimming.Ellipsis,
 				},
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				.. BuildLineCounts( file.Added, file.Removed, ViewStyle.SmallSize ),
 			],
 		};

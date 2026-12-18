@@ -43,12 +43,10 @@ internal static partial class BrowserKeys
 	};
 
 	/// <summary>Reads the modifiers held now.</summary>
-	internal static KeyModifiers ReadModifiers() => new()
-	{
-		Ctrl = IsDown( ControlKey ),
-		Shift = IsDown( ShiftKey ),
-		Alt = IsDown( MenuKey ),
-	};
+	internal static KeyModifiers ReadModifiers() =>
+		(IsDown( ControlKey ) ? KeyModifiers.Ctrl : KeyModifiers.None)
+		| (IsDown( ShiftKey ) ? KeyModifiers.Shift : KeyModifiers.None)
+		| (IsDown( MenuKey ) ? KeyModifiers.Alt : KeyModifiers.None);
 
 	/// <summary>Gives the keyboard to a window.</summary>
 	internal static void Focus( nint window ) => SetFocus( window );

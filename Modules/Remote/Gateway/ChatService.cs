@@ -525,8 +525,7 @@ public sealed partial class ChatService : IHostService, IDisposable
 	/// <summary>Builds the theme colors a web client paints with: the host's surfaces, text, status colors and the terminal's hues, as <c>#rrggbb</c>.</summary>
 	internal static JsonObject BuildTheme( Theme theme )
 	{
-		static string Format( Goo.Color color ) =>
-			$"#{(int)Math.Round( color.R * 255 ):x2}{(int)Math.Round( color.G * 255 ):x2}{(int)Math.Round( color.B * 255 ):x2}";
+		static string Format( Goo.Color color ) => $"#{color.R:x2}{color.G:x2}{color.B:x2}";
 
 		return new JsonObject
 		{

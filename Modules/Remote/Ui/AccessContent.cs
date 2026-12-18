@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Remote;
 
@@ -58,7 +59,7 @@ internal sealed partial class AccessContent : GuardedCell<RemoteModule>
 		{
 			children.Add( BuildParagraph( notice, theme.Attention, selectable: true ) );
 			var dismiss = theme.BuildButton( "Dismiss", () => _context.Run( module.DismissNotice ) );
-			dismiss.AlignSelf = AlignSelf.FlexStart;
+			dismiss.AlignSelf = AlignSelf.Start;
 			children.Add( dismiss );
 		}
 		if ( _message.Length > 0 )
@@ -80,7 +81,7 @@ internal sealed partial class AccessContent : GuardedCell<RemoteModule>
 	{
 		UpdateDaemonStatus();
 		SearchNearby();
-		Every( TickMs, UpdateTick );
+		Every( TimeSpan.FromMilliseconds( TickMs ), UpdateTick );
 	}
 
 	/// <summary>Withdraws the pairing offer the view shows, since its link works only while it is shown here; the daemon also withdraws it once this Loom's
@@ -216,7 +217,6 @@ internal sealed partial class AccessContent : GuardedCell<RemoteModule>
 				{
 					Key = key,
 					Value = value,
-					Controlled = true,
 					AutoFocus = autoFocus,
 					Placeholder = placeholder,
 					AccessibilityName = label,

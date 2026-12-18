@@ -12,13 +12,9 @@ public static class SidebarFade
 	private const float LengthInHeights = 2.2f;
 
 	/// <summary>Holds the effect, shared by every faded title, created on first use.</summary>
-	private static readonly Lazy<ShaderEffect> _effect = new( () =>
+	private static readonly Lazy<Shader> _effect = new( () =>
 	{
-		using var stream = typeof( SidebarFade ).Assembly.GetManifestResourceStream( "Lokn.Workspaces.fade.goo-effect" )
-			?? throw new InvalidOperationException( "The sidebar fade effect is not embedded." );
-		using var bytes = new MemoryStream();
-		stream.CopyTo( bytes );
-		var effect = new ShaderEffect( new ShaderEffectProgram( bytes.ToArray(), false ), false, 0, 0 );
+		var effect = new Shader( "Shaders/fade", typeof( SidebarFade ).Assembly );
 		effect.SetParameter( 0, new Vector4( LengthInHeights, 0, 0, 0 ) );
 		return effect;
 	} );
@@ -32,7 +28,7 @@ public static class SidebarFade
 		text.Overflow = Overflow.Hidden;
 		// The fade sits at the end of the room, so a title that fits keeps all its letters.
 		text.FlexGrow = 1;
-		text.ShaderEffect = _effect.Value;
+		text.Shader = _effect.Value;
 		return text;
 	}
 }

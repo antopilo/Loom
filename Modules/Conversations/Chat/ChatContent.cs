@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Git;
 using Lokn.Modules.Omp;
@@ -158,7 +159,7 @@ public sealed partial class ChatContent : PanelContent
 				ScrollbarY = ViewStyle.GetScrollbar(),
 				// Rows scrolling out at the top fade out themselves, so the panel's own color, opacity and backdrop show through as they are; a painted
 				// band in the panel color stood out on light and translucent themes.
-				ShaderEffect = BuildTopFade(),
+				Shader = BuildTopFade(),
 			};
 		var stack = new List<Blob>();
 		// A question that was answered stays first while its exit plays; the next pending one shows after it.
@@ -166,7 +167,7 @@ public sealed partial class ChatContent : PanelContent
 		{
 			var id = ReadText( dialog, "id" );
 			// The exit wraps the entrance, so the two animate different elements and neither overrides the other's opacity.
-			var question = Cell.Mount<RevealInput, Reveal>( "dialog:" + id, new( BuildDialog( dialog ), _shown.Add( "dialog:" + id ) ) );
+			var question = Cell.Mount<RevealInput, Reveal>( new( BuildDialog( dialog ), _shown.Add( "dialog:" + id ) ), "dialog:" + id );
 			var column = BuildColumn( "conversation-dialog", [Reveal.BuildExit( "dialog-exit", question, _leavingDialogs.Count > 0 )], 0 );
 			// The composer's context meter sits on its top edge, so the question keeps clear of it.
 			column.Padding = new Edges( 0, 0, Theme.Current.Spacing * 2, 0 );
@@ -180,7 +181,7 @@ public sealed partial class ChatContent : PanelContent
 
 		var area = new List<Blob> { view };
 		if ( rows.Count > 0 )
-			area.Add( Cell.Mount<TranscriptMarksInput, TranscriptMarksView>( "transcript-marks", new( _marks, _transcript.Handle ) ) );
+			area.Add( Cell.Mount<TranscriptMarksInput, TranscriptMarksView>( new( _marks, _transcript.Handle ), "transcript-marks" ) );
 		if ( BuildTodoPin( todo, isBeside: true ) is { } margin )
 			area.Add( margin );
 		area.Add( BuildFloating( stack ) );
@@ -257,7 +258,7 @@ public sealed partial class ChatContent : PanelContent
 	private Column BuildEmpty()
 	{
 		_front ??= new HomeFront( context );
-		List<Blob> children = [new Spacer(), _front.Build( EmptyPaintingHeight ), new Spacer()];
+		List<Blob> children = [new Container { FlexGrow = 1 }, _front.Build( EmptyPaintingHeight ), new Container { FlexGrow = 1 }];
 
 		return new Column
 		{
@@ -458,7 +459,7 @@ public sealed partial class ChatContent : PanelContent
 		{
 			Width = Length.Percent( 100 ),
 			Padding = new Edges( row.Gap, 0, 0, 0 ),
-			Children = [Cell.Mount<RevealInput, Reveal>( "message-reveal", new( column, isNew, Blur: true ) )],
+			Children = [MountReveal( column, isNew, "message-reveal", blur: true )],
 		};
 	}
 
@@ -500,7 +501,7 @@ public sealed partial class ChatContent : PanelContent
 	{
 		var theme = Theme.Current;
 		var size = theme.ControlHeight + 4;
-		var lifted = new Style { Transform = new PanelTransform { Scale = 1.08 }, BackgroundColor = theme.Hover };
+		var lifted = new Style { Transform = new Transform { Scale = 1.08 }, BackgroundColor = theme.Hover };
 		return new Button
 		{
 			Key = "conversation-latest",
@@ -521,18 +522,13 @@ public sealed partial class ChatContent : PanelContent
 			Focusable = true,
 			Cursor = Cursor.Pointer,
 			OnClick = scrollToEnd,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, scrollToEnd ),
-				new( Key.Space, KeyModifiers.None, scrollToEnd ),
-			],
-			TransitionMs = 150,
+			TransitionDuration = TimeSpan.FromMilliseconds( 150 ),
 			TransitionEasing = Easing.EaseOut,
 			TransitionProperties = [TransitionProperty.Transform, TransitionProperty.BackgroundColor],
 			HoverStyle = lifted,
 			FocusStyle = lifted,
-			ActiveStyle = new Style { Transform = new PanelTransform { Scale = 0.92 } },
-			Children = [new Container { Transform = new PanelTransform { Rotate = 180 }, Children = [ChatIcons.BuildArrow( theme.Text )] }],
+			ActiveStyle = new Style { Transform = new Transform { Scale = 0.92 } },
+			Children = [new Container { Transform = new Transform { Rotate = 180 }, Children = [ChatIcons.BuildArrow( theme.Text )] }],
 		};
 	}
 

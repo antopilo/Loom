@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Workspaces;
 
@@ -47,7 +48,7 @@ public sealed partial class SidebarRows
 	{
 		var button = BuildAction( title, action );
 		button.FlexDirection = FlexDirection.Row;
-		button.JustifyContent = JustifyContent.FlexStart;
+		button.JustifyContent = JustifyContent.Start;
 		button.AlignItems = AlignItems.Center;
 		button.Gap = Theme.Current.Spacing;
 		button.Children =
@@ -89,10 +90,10 @@ public sealed partial class SidebarRows
 		button.AlignItems = AlignItems.Center;
 		button.JustifyContent = JustifyContent.Center;
 		button.Opacity = isVisible ? 1 : 0;
-		button.TransitionMs = RevealMs;
+		button.TransitionDuration = TimeSpan.FromMilliseconds( RevealMs );
 		button.TransitionProperties = [TransitionProperty.Opacity];
 		// The action sits inside its row's highlight, so it lightens that highlight rather than repeating it.
-		var hover = Theme.Current.Text.WithAlpha( ActionHoverAlpha );
+		var hover = Theme.Current.Text.WithOpacity( ActionHoverAlpha );
 		button.HoverStyle = new Style { Opacity = 1, BackgroundColor = hover };
 		button.FocusStyle = new Style { Opacity = 1, BackgroundColor = hover };
 		button.Children = [BuildIcon( glyph )];

@@ -33,7 +33,7 @@ public static class CellFaults
 public abstract class GuardedCell : Cell
 {
 	/// <summary>Builds the view through <see cref="BuildView"/>, catching its failure.</summary>
-	public sealed override Blob Build()
+	protected sealed override Blob Build()
 	{
 		try
 		{
@@ -53,12 +53,27 @@ public abstract class GuardedCell : Cell
 /// <typeparam name="TInput">The immutable input snapshot.</typeparam>
 public abstract class GuardedCell<TInput> : Cell<TInput> where TInput : notnull
 {
+	/// <summary>Gets the current input snapshot.</summary>
+	protected TInput Input => Props;
+
+	/// <summary>Notifies subclasses when the input snapshot changes.</summary>
+	protected override void PropsChanged( TInput previous ) => InputChanged( Props );
+
+	/// <summary>Called when the input snapshot changes.</summary>
+	protected virtual void InputChanged( TInput input ) { }
+
+	/// <summary>Dispatches a parent callback so the mounting owner rebuilds.</summary>
+	protected void InvokeInputCallback( Action action ) => Dispatch( action );
+
+	/// <summary>Dispatches a parent callback with one argument so the mounting owner rebuilds.</summary>
+	protected void InvokeInputCallback<TArg>( Action<TArg> action, TArg arg ) => Dispatch( action, arg );
+
 	/// <summary>Builds the view through <see cref="BuildView"/>, catching its failure.</summary>
-	protected sealed override Blob Build( TInput input )
+	protected sealed override Blob Build()
 	{
 		try
 		{
-			return BuildView( input );
+			return BuildView( Props );
 		}
 		catch ( Exception error )
 		{
@@ -66,7 +81,7 @@ public abstract class GuardedCell<TInput> : Cell<TInput> where TInput : notnull
 		}
 	}
 
-	/// <summary>Builds the view's tree from its input, as <see cref="Cell{TInput}.Build(TInput)"/> would.</summary>
+	/// <summary>Builds the view's tree from its input, as <see cref="Cell{TInput}.Build"/> would.</summary>
 	/// <param name="input">The current input snapshot.</param>
 	protected abstract Blob BuildView( TInput input );
 }

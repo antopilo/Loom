@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Workspaces;
 
@@ -89,7 +90,7 @@ public sealed partial class SidebarRows( PanelContext context )
 	{
 		var button = Theme.Current.BuildButton( title, () => context.Run( action ) );
 		button.JustifyContent = JustifyContent.Center;
-		button.AlignItems = AlignItems.FlexStart;
+		button.AlignItems = AlignItems.Start;
 		button.AccessibilityName = accessibilityName ?? title;
 		return button;
 	}
@@ -124,7 +125,7 @@ public sealed partial class SidebarRows( PanelContext context )
 	{
 		var heading = BuildAction( name, () => ToggleCollapsed( id ), accessibilityName );
 		heading.FlexDirection = FlexDirection.Row;
-		heading.JustifyContent = JustifyContent.FlexStart;
+		heading.JustifyContent = JustifyContent.Start;
 		heading.AlignItems = AlignItems.Center;
 		heading.Gap = Theme.Current.Spacing / 2;
 		heading.FlexGrow = 1;
@@ -185,21 +186,16 @@ public sealed partial class SidebarRows( PanelContext context )
 			AccessibilityName = isCollapsed ? $"Expand {name}" : $"Collapse {name}",
 			// See-through rather than removed while hidden, so it keeps its place and the keyboard still reaches it.
 			Opacity = isShown ? 1 : 0,
-			TransitionMs = RevealMs,
+			TransitionDuration = TimeSpan.FromMilliseconds( RevealMs ),
 			TransitionProperties = [TransitionProperty.Opacity],
 			HoverStyle = new Style { Opacity = 1 },
 			FocusStyle = new Style { Opacity = 1 },
 			OnClick = () => context.Run( () => ToggleCollapsed( id ) ),
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, () => context.Run( () => ToggleCollapsed( id ) ) ),
-				new( Key.Space, KeyModifiers.None, () => context.Run( () => ToggleCollapsed( id ) ) ),
-			],
 			Children = [theme.BuildChevron( !isCollapsed )],
 		};
 		var label = BuildAction( name, open, accessibilityName );
 		label.FlexDirection = FlexDirection.Row;
-		label.JustifyContent = JustifyContent.FlexStart;
+		label.JustifyContent = JustifyContent.Start;
 		label.AlignItems = AlignItems.Center;
 		label.Gap = theme.Spacing / 2;
 		label.FlexGrow = 1;
@@ -274,7 +270,7 @@ public sealed partial class SidebarRows( PanelContext context )
 				new Container
 				{
 					// Translucent, so the selection rectangle under the rows still shows through the card.
-					BackgroundColor = theme.Text.WithAlpha( 0.04 ),
+					BackgroundColor = theme.Text.WithOpacity( 0.04 ),
 					BorderTopLeftRadius = isTop ? radius : 0,
 					BorderTopRightRadius = isTop ? radius : 0,
 					BorderBottomLeftRadius = isBottom ? radius : 0,
@@ -347,7 +343,7 @@ public sealed partial class SidebarRows( PanelContext context )
 			DropTarget = BuildListDrop(),
 			Children =
 			[
-				Cell.Mount<SidebarSelectionInput, SidebarSelection>( "selection", new( _surface, target, duration ) ),
+				Cell.Mount<SidebarSelectionInput, SidebarSelection>( new( _surface, target, duration ), "selection" ),
 				new Virtual
 				{
 					Key = "list",
@@ -412,14 +408,14 @@ public sealed partial class SidebarRows( PanelContext context )
 	}
 
 	/// <summary>Builds a row's open menu: below its … button, or at the pointer when a right-click opened it or the row has no … button.</summary>
-	public Blob BuildMenu( Guid id, string name, IReadOnlyList<MenuEntry> entries ) => Cell.Mount<ContextMenuInput, ContextMenu>( "menu", new(
+	public Blob BuildMenu( Guid id, string name, IReadOnlyList<MenuEntry> entries ) => Cell.Mount<ContextMenuInput, ContextMenu>( new(
 		_menuAt is null && _moreButtons.TryGetValue( id, out var more ) ? more : _rows[id],
 		name,
 		entries,
 		() => context.Run( CloseMenu ) )
 	{
 		AnchorRect = _menuAt,
-	} );
+	}, "menu" );
 
 	/// <summary>Builds a row's main button, filling the row; F2 or a double-click starts renaming it in place.</summary>
 	/// <param name="title">The row's title.</param>
@@ -432,10 +428,10 @@ public sealed partial class SidebarRows( PanelContext context )
 		button.FlexGrow = 1;
 		button.MinWidth = 0;
 		button.FlexDirection = FlexDirection.Row;
-		button.JustifyContent = JustifyContent.FlexStart;
+		button.JustifyContent = JustifyContent.Start;
 		button.AlignItems = AlignItems.Center;
 		button.Gap = Theme.Current.Spacing;
-		button.KeyBindings = [new( Key.F2, KeyModifiers.None, () => context.Run( beginRename ) )];
+		button.OnKeyDown = e => { if ( e.Is( Key.F2, KeyModifiers.None ) ) { context.Run( beginRename ); return true; } return false; };
 		button.OnPointerUp = pointer => context.Run( () =>
 		{
 			if ( pointer.Button == PointerButton.Primary && pointer.ClickCount == 2 )
@@ -470,7 +466,6 @@ public sealed partial class SidebarRows( PanelContext context )
 		Handle = _renameEntry,
 		AutoFocus = true,
 		Value = _renameDraft.Value,
-		Controlled = true,
 		FlexGrow = 1,
 		MinWidth = 0,
 		Height = Theme.Current.ControlHeight,
@@ -486,7 +481,7 @@ public sealed partial class SidebarRows( PanelContext context )
 		OnChange = value => context.Run( () => _renameDraft.Value = value ),
 		OnSubmit = value => context.Run( () => UpdateRename( id, title, value, save ) ),
 		OnBlur = _ => context.Run( () => UpdateRename( id, title, _renameDraft.Value, save ) ),
-		KeyBindings = [new( Key.Escape, KeyModifiers.None, () => context.Run( () => _renaming.Value = Guid.Empty ) )],
+		OnKeyDown = e => { if ( e.Is( Key.Escape, KeyModifiers.None ) ) { context.Run( () => _renaming.Value = Guid.Empty ); return true; } return false; },
 	};
 
 	/// <summary>Ends renaming a row, saving a typed title that is not empty and differs from the old one.</summary>
@@ -588,7 +583,7 @@ internal sealed class SidebarSelection : GuardedCell<SidebarSelectionInput>
 				BorderRadius = Theme.Current.Radius,
 				BackgroundColor = Theme.Current.Hover,
 				HitTestSelf = false,
-				LayoutTransition = input.Duration > 0 && Environment.TickCount64 - _movedAt < input.Duration ? new( input.Duration, Easing.EaseOut ) : null,
+				LayoutTransition = input.Duration > 0 && Environment.TickCount64 - _movedAt < input.Duration ? new( TimeSpan.FromMilliseconds( input.Duration ), Easing.EaseOut ) : null,
 			}
 			: new Container { Key = "empty-selection", Position = PositionType.Absolute, Width = 0, Height = 0, HitTestSelf = false };
 
@@ -602,7 +597,7 @@ internal sealed class SidebarSelection : GuardedCell<SidebarSelectionInput>
 			Right = 0,
 			Bottom = 0,
 			OverflowY = Overflow.Scroll,
-			ScrollbarVisibilityY = ScrollbarVisibility.Hidden,
+			ScrollbarY = Scrollbar.Hidden,
 			HitTestSelf = false,
 			Children = [new Container { Height = _extent.Value, Children = [highlight] }],
 		};

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -92,7 +93,7 @@ internal sealed class ContextMeter : GuardedCell<ContextMeterInput>
 				Height = LineThickness,
 				BorderRadius = LineThickness / 2.0,
 				BackgroundColor = fill,
-				TransitionMs = ChatMotion.SlowMs,
+				TransitionDuration = TimeSpan.FromMilliseconds( ChatMotion.SlowMs ),
 				TransitionEasing = ChatMotion.Ease,
 				TransitionProperties = [TransitionProperty.Width, TransitionProperty.BackgroundColor],
 			},
@@ -107,7 +108,7 @@ internal sealed class ContextMeter : GuardedCell<ContextMeterInput>
 				Left = 0,
 				Top = (MeterHeight - TickHeight) / 2.0,
 				Width = Length.Percent( mark * 100 ),
-				JustifyContent = JustifyContent.FlexEnd,
+				JustifyContent = JustifyContent.End,
 				Children = [new Container { Width = 1, Height = TickHeight, BackgroundColor = input.IsCompacting ? theme.Attention : theme.Muted }],
 			} );
 		}
@@ -115,8 +116,8 @@ internal sealed class ContextMeter : GuardedCell<ContextMeterInput>
 		// The legend sits on the border like a fieldset's, its background breaking the line under it.
 		var legend = new List<Blob>();
 		if ( input.Tokens is not null )
-			legend.Add( Cell.Mount<RollingTextInput, RollingText>( "used-share", new( $"{Math.Round( used * 100 )}%", LabelSize, isDue ? theme.Attention : theme.Text ) { FontWeight = 600, FontFamily = ViewStyle.FontFamily, Shrink = false } ) );
-		legend.Add( Cell.Mount<RollingTextInput, RollingText>( "window-size", new( FormatTokens( input.Window ), LabelSize, theme.Muted ) { FontFamily = ViewStyle.FontFamily, Shrink = false } ) );
+			legend.Add( Cell.Mount<RollingTextInput, RollingText>( new( $"{Math.Round( used * 100 )}%", LabelSize, isDue ? theme.Attention : theme.Text ) { FontWeight = 600, FontFamily = ViewStyle.FontFamily, Shrink = false }, "used-share" ) );
+		legend.Add( Cell.Mount<RollingTextInput, RollingText>( new( FormatTokens( input.Window ), LabelSize, theme.Muted ) { FontFamily = ViewStyle.FontFamily, Shrink = false }, "window-size" ) );
 		// Only the legend reacts to the pointer: the line spans the prompt's whole top edge, where pointing at the prompt would open the details.
 		children.Add( new Button
 		{
@@ -138,7 +139,13 @@ internal sealed class ContextMeter : GuardedCell<ContextMeterInput>
 			Focusable = true,
 			// Enter opens the details for the keyboard; pointing away or Escape closes them, so a click never leaves them stuck open.
 			OnClick = () => _isOpen.Value = !_isOpen.Value,
-			KeyBindings = [new( Key.Escape, KeyModifiers.None, () => _isOpen.Value = false )],
+			OnKeyDown = e =>
+			{
+				if ( !e.Is( Key.Escape, KeyModifiers.None ) )
+					return false;
+				_isOpen.Value = false;
+				return true;
+			},
 			OnPointerEnter = _ => _isHovered.Value = true,
 			OnPointerLeave = _ => _isHovered.Value = _isOpen.Value = false,
 			Children = legend,
@@ -166,7 +173,7 @@ internal sealed class ContextMeter : GuardedCell<ContextMeterInput>
 					Left = 0,
 					Top = 0,
 					Width = Length.Percent( point * 100 ),
-					JustifyContent = JustifyContent.FlexEnd,
+					JustifyContent = JustifyContent.End,
 					Children = [new Container { Width = LineThickness, Height = TickHeight, BorderRadius = LineThickness / 2.0, BackgroundColor = theme.Text }],
 				} );
 			}

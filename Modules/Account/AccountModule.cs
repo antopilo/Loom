@@ -1,6 +1,7 @@
 using System.Reflection;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Account;
 
@@ -20,7 +21,7 @@ public sealed class AccountModule : ILoknModule
 	internal static readonly Setting<string> Entry = new(
 		"account.github", "Loom account", "Sign in with GitHub to share reports and other pages as links.", "", "Account" )
 	{
-		Editor = ( app, scope ) => Cell.Mount<AccountModule, AccountView>( "account", app.GetModule<AccountModule>() ),
+		Editor = ( app, scope ) => Cell.Mount<AccountModule, AccountView>( app.GetModule<AccountModule>(), "account" ),
 	};
 
 	/// <summary>Gets the module identifier.</summary>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Notifications;
 
@@ -380,7 +381,7 @@ internal sealed partial class NotificationsContent( PanelContext context, Action
 		};
 		if ( row.Items.Count > 1 )
 			head.Add( NotificationViews.BuildCount( row.Items.Count ) );
-		head.Add( new Spacer() );
+		head.Add( new Container { FlexGrow = 1 } );
 		head.Add( new Text { Content = NotificationViews.FormatAge( latest.Time, view.Now ), FontSize = ViewStyle.SmallSize, Color = theme.Muted, FlexShrink = 0, TextWrap = TextWrap.NoWrap } );
 
 		var body = new List<Blob> { new Row { Key = "head", AlignItems = AlignItems.Center, Gap = theme.Spacing * 0.75, MinWidth = 0, Children = head } };
@@ -419,7 +420,7 @@ internal sealed partial class NotificationsContent( PanelContext context, Action
 		{
 			Key = "row:" + row.Key,
 			FlexDirection = FlexDirection.Row,
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			Gap = theme.Spacing * 1.25,
 			MinWidth = 0,
 			FlexShrink = 0,
@@ -431,11 +432,6 @@ internal sealed partial class NotificationsContent( PanelContext context, Action
 			Cursor = Cursor.Pointer,
 			AccessibilityName = $"{(isUnread ? "Unread: " : "")}{ComputeTitle( row )}{(ComputeDetail( row, view ) is { Length: > 0 } said ? ", " + said : "")}",
 			OnClick = () => context.Run( activate ),
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, () => context.Run( activate ) ),
-				new( Key.Space, KeyModifiers.None, () => context.Run( activate ) ),
-			],
 			HoverStyle = new Style { BackgroundColor = isSelected ? theme.Raised : theme.Hover },
 			FocusStyle = new Style { BackgroundColor = isSelected ? theme.Raised : theme.Hover },
 			Children = children,
@@ -467,7 +463,7 @@ internal sealed partial class NotificationsContent( PanelContext context, Action
 			toggle.Color = theme.Accent;
 			toggle.Padding = new Edges( 0, 0 );
 			toggle.Height = 18;
-			toggle.AlignSelf = AlignSelf.FlexStart;
+			toggle.AlignSelf = AlignSelf.Start;
 			toggle.HoverStyle = new Style { Color = theme.Text };
 			lines.Add( toggle );
 		}
@@ -490,7 +486,7 @@ internal sealed partial class NotificationsContent( PanelContext context, Action
 		{
 			Key = "prompt:" + prompt.Key,
 			FlexDirection = FlexDirection.Row,
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			Gap = theme.Spacing * 1.25,
 			MinWidth = 0,
 			FlexShrink = 0,
@@ -502,11 +498,6 @@ internal sealed partial class NotificationsContent( PanelContext context, Action
 			Cursor = Cursor.Pointer,
 			AccessibilityName = $"{prompt.Title} is waiting for you",
 			OnClick = () => context.Run( activate ),
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, () => context.Run( activate ) ),
-				new( Key.Space, KeyModifiers.None, () => context.Run( activate ) ),
-			],
 			HoverStyle = new Style { BackgroundColor = isSelected ? theme.Raised : theme.Hover },
 			Children =
 			[
@@ -641,11 +632,11 @@ internal sealed partial class NotificationsContent( PanelContext context, Action
 			{ Icon: { } icon } => new Shape
 			{
 				Path = icon,
-				Fit = ShapeFit.Contain,
+				Fit = ContentFit.Contain,
 				Width = NotificationViews.SourceIconSize,
 				Height = NotificationViews.SourceIconSize,
 				FlexShrink = 0,
-				Fill = new VectorPaint( Theme.Current.Muted ),
+				Fill = new Paint( Theme.Current.Muted ),
 			},
 			{ } kind => BuildGlyph( kind.Glyph ),
 			null => BuildSourceIcon( ComputeSource( item, panelType ) ),

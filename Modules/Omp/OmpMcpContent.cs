@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Omp;
 
@@ -100,7 +101,6 @@ internal sealed class OmpMcpContent : PanelContent
 			children.Add( new TextEntry
 			{
 				Value = _projectFolder,
-				Controlled = true,
 				Placeholder = @"Project folder, for example F:\Code\MyRepo",
 				AccessibilityName = "Project folder",
 				OnChange = value =>
@@ -147,7 +147,7 @@ internal sealed class OmpMcpContent : PanelContent
 	{
 		var button = Theme.Current.BuildButton( label, () => _context.Run( select ) );
 		if ( isSelected )
-			button.BackgroundColor = Theme.Current.Accent.WithAlpha( 0.2 );
+			button.BackgroundColor = Theme.Current.Accent.WithOpacity( 0.2 );
 		return button;
 	}
 
@@ -207,7 +207,6 @@ internal sealed class OmpMcpContent : PanelContent
 				new TextEntry
 				{
 					Value = _name,
-					Controlled = true,
 					Placeholder = "Server name",
 					AccessibilityName = "Server name",
 					OnChange = value =>

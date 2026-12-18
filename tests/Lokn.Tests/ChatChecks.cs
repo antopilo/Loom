@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Git;
@@ -732,13 +733,13 @@ internal static class ChatChecks
 		var panel = BuildChat( new PanelContext( app, Guid.NewGuid(), CancellationToken.None, input: null ), store, chat.Id, module.Service );
 		var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
 		var rows = (List<TranscriptRow>)typeof( ChatContent ).GetMethod( "ComputeRows", flags )!.Invoke( panel, [store.GetMessages( chat.Id )] )!;
-		Button? FindThumbnail() => Descendants( (Blob)typeof( ChatContent ).GetMethod( "BuildMessage", flags )!.Invoke( panel, [rows[^1].Parts[0]] )! )
+		Button? FindThumbnail() => Descendants( panel.BuildUnwrappedMedia( () => (Blob)typeof( ChatContent ).GetMethod( "BuildMessage", flags )!.Invoke( panel, [rows[^1].Parts[0]] )! ) )
 			.OfType<Button>().FirstOrDefault( button => button.Key == "media-stage" );
 		PumpUntil( () => FindThumbnail() is not null );
 		var thumbnail = FindThumbnail();
 		CoreChecks.Check( thumbnail is not null && Descendants( thumbnail ).OfType<Image>().Any(), "A tool's image shows under its tool line." );
 		thumbnail!.OnClick!();
-		Blob? BuildViewer() => (Blob?)typeof( ChatContent ).GetMethod( "BuildViewer", flags )!.Invoke( panel, null );
+		Blob? BuildViewer() => panel.BuildViewerContent();
 		PumpUntil( () => BuildViewer() is not null );
 		CoreChecks.Check( BuildViewer() is Blob viewer && Descendants( viewer ).OfType<Button>().Any( button => button.AccessibilityName == "Close image" ),
 			"Clicking an image opens it full size over the chat." );
@@ -754,17 +755,6 @@ internal static class ChatChecks
 		{
 			foreach ( var child in children.SelectMany( Descendants ) )
 				yield return child;
-		}
-
-		// An entrance cell's mount holds its content in the input snapshot; look through it as the rendered tree would.
-		var fields = blob.GetType().GetFields( System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public );
-		foreach ( var field in fields )
-		{
-			if ( field.GetValue( blob ) is RevealInput reveal )
-			{
-				foreach ( var child in Descendants( reveal.Content ) )
-					yield return child;
-			}
 		}
 	}
 

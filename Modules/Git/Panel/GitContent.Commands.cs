@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -72,7 +73,7 @@ internal sealed partial class GitContent
 			children.Add( BuildToolGap() );
 			children.AddRange( actions );
 		}
-		children.Add( new Spacer() );
+		children.Add( new Container { FlexGrow = 1 } );
 		children.Add( BuildIconTool( "reload", GitIcons.Reload, "Reload", _running is null && !_isLoading, ReloadAll ) );
 		return new Row
 		{
@@ -98,7 +99,7 @@ internal sealed partial class GitContent
 
 	/// <summary>Builds one icon button of the toolbar, with its name as its tooltip; its key also names the handle a menu opens beside.</summary>
 	private Blob BuildIconTool( string key, VectorPath icon, string name, bool isEnabled, Action action, int badge = 0, bool narrow = false, bool isOn = false ) =>
-		Cell.Mount<GitToolInput, GitToolButton>( "tool:" + key, new( icon, name, isEnabled, () => _context.Run( action ), EnsureHandle( key ), badge, narrow, isOn ) );
+		Cell.Mount<GitToolInput, GitToolButton>( new( icon, name, isEnabled, () => _context.Run( action ), EnsureHandle( key ), badge, narrow, isOn ), "tool:" + key );
 
 	/// <summary>Builds the space between toolbar groups.</summary>
 	private static Container BuildToolGap() => new() { Width = Theme.Current.Spacing * 1.5, FlexShrink = 0 };
@@ -138,7 +139,7 @@ internal sealed partial class GitContent
 			AlignItems = AlignItems.Center,
 			Gap = theme.Spacing,
 			Padding = new Edges( theme.Spacing / 2, theme.Spacing ),
-			BackgroundColor = theme.AnsiYellow.WithAlpha( 0.14 ),
+			BackgroundColor = theme.AnsiYellow.WithOpacity( 0.14 ),
 			BorderWidth = new Edges( 0, 0, theme.BorderWidth, 0 ),
 			BorderColor = theme.AnsiYellow,
 			AccessibilityRole = AccessibilityRole.Group,
@@ -191,7 +192,7 @@ internal sealed partial class GitContent
 			AlignItems = AlignItems.Center,
 			Gap = theme.Spacing,
 			Padding = new Edges( theme.Spacing / 4, theme.Spacing ),
-			BackgroundColor = _running is null ? theme.Error.WithAlpha( 0.1 ) : Color.Transparent,
+			BackgroundColor = _running is null ? theme.Error.WithOpacity( 0.1 ) : Color.Transparent,
 			BorderWidth = new Edges( 0, 0, theme.BorderWidth, 0 ),
 			BorderColor = theme.Border,
 			AccessibilityRole = AccessibilityRole.Group,
@@ -213,7 +214,7 @@ internal sealed partial class GitContent
 		if ( _menu is not { } menu || !_handles.TryGetValue( menu.AnchorKey, out var anchor ) )
 			return null;
 
-		return Cell.Mount<ContextMenuInput, ContextMenu>( "git-menu", new(
+		return Cell.Mount<ContextMenuInput, ContextMenu>( new(
 			anchor,
 			menu.Name,
 			menu.Entries,
@@ -225,7 +226,7 @@ internal sealed partial class GitContent
 		{
 			AnchorRect = new ElementRect { X = menu.At.X, Y = menu.At.Y },
 			Width = 240,
-		} );
+		}, "git-menu" );
 	}
 
 	/// <summary>Builds a menu action that starts a command, disabled while another runs.</summary>
@@ -258,7 +259,7 @@ internal sealed partial class GitContent
 				"Every uncommitted change is discarded, and commits after this one leave the branch.", "Reset",
 				() => RunReset( id, shortId, GitResetMode.Hard ) ), isDestructive: true ),
 			new MenuSeparator(),
-			new MenuAction( "Copy SHA", () => _context.Run( () => _context.App.Window?.Clipboard.WriteText( id ) ) ) { AccessKey = Key.C },
+			new MenuAction( "Copy SHA", () => _context.Run( () => { if ( _context.App.Window is { } w ) _ = w.Clipboard.WriteTextAsync( id ); } ) ) { AccessKey = Key.C },
 			.. BuildActionEntries( GitActionScope.Commit, id, null ),
 		];
 	}

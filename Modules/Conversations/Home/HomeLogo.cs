@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 
 namespace Lokn.Modules.Conversations;
@@ -171,7 +172,7 @@ internal sealed class HomeLogo : GuardedCell
 	private void UpdateClock( bool isLive )
 	{
 		_clock?.Dispose();
-		_clock = isLive ? Every( FrameMs, () => _frame.Value++ ) : null;
+		_clock = isLive ? Every( TimeSpan.FromMilliseconds( FrameMs ), () => _frame.Value++ ) : null;
 	}
 
 	/// <summary>Gets where the weave's crest is along the weft, from 0 at its left end to 1 at its right, running a little past both ends so it enters and leaves softly.</summary>
@@ -229,11 +230,10 @@ internal sealed class HomeLogo : GuardedCell
 	}
 
 	/// <summary>Blends two opaque colors; 0 gives the first and 1 the second.</summary>
-	private static Color Mix( Color from, Color to, double amount ) => Color.FromNormalized(
-		(float)(from.R + (to.R - from.R) * amount),
-		(float)(from.G + (to.G - from.G) * amount),
-		(float)(from.B + (to.B - from.B) * amount),
-		1f );
+	private static Color Mix( Color from, Color to, double amount ) => Color.Rgb(
+		(int)Math.Round( from.R + (to.R - from.R) * amount ),
+		(int)Math.Round( from.G + (to.G - from.G) * amount ),
+		(int)Math.Round( from.B + (to.B - from.B) * amount ) );
 
 	/// <summary>Turns a color's hue around the color wheel while keeping its brightness, as CSS hue-rotate does.</summary>
 	/// <param name="color">The color to turn.</param>
@@ -243,14 +243,14 @@ internal sealed class HomeLogo : GuardedCell
 		var radians = degrees * Math.PI / 180;
 		var cos = Math.Cos( radians );
 		var sin = Math.Sin( radians );
-		var r = color.R;
-		var g = color.G;
-		var b = color.B;
-		return Color.FromNormalized(
-			(float)Math.Clamp( (0.213 + 0.787 * cos - 0.213 * sin) * r + (0.715 - 0.715 * cos - 0.715 * sin) * g + (0.072 - 0.072 * cos + 0.928 * sin) * b, 0, 1 ),
-			(float)Math.Clamp( (0.213 - 0.213 * cos + 0.143 * sin) * r + (0.715 + 0.285 * cos + 0.140 * sin) * g + (0.072 - 0.072 * cos - 0.283 * sin) * b, 0, 1 ),
-			(float)Math.Clamp( (0.213 - 0.213 * cos - 0.787 * sin) * r + (0.715 - 0.715 * cos + 0.715 * sin) * g + (0.072 + 0.928 * cos + 0.072 * sin) * b, 0, 1 ),
-			(float)color.A );
+		var r = color.R / 255.0;
+		var g = color.G / 255.0;
+		var b = color.B / 255.0;
+		return Color.Rgba(
+			(int)Math.Round( Math.Clamp( (0.213 + 0.787 * cos - 0.213 * sin) * r + (0.715 - 0.715 * cos - 0.715 * sin) * g + (0.072 - 0.072 * cos + 0.928 * sin) * b, 0, 1 ) * 255 ),
+			(int)Math.Round( Math.Clamp( (0.213 - 0.213 * cos + 0.143 * sin) * r + (0.715 + 0.285 * cos + 0.140 * sin) * g + (0.072 - 0.072 * cos - 0.283 * sin) * b, 0, 1 ) * 255 ),
+			(int)Math.Round( Math.Clamp( (0.213 - 0.213 * cos - 0.787 * sin) * r + (0.715 - 0.715 * cos + 0.715 * sin) * g + (0.072 + 0.928 * cos + 0.072 * sin) * b, 0, 1 ) * 255 ),
+			color.A );
 	}
 
 	/// <summary>Samples the weft, <c>M8 36 C16 22 24 46 32 32 S48 18 56 28</c>, as evenly spaced points along its two curves.</summary>

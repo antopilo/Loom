@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Account;
 
@@ -412,7 +413,7 @@ internal sealed class AccountService : IArtifactSharing
 
 			try
 			{
-				_avatar.Value = ImageSource.Decode( bytes );
+				_avatar.Value = ImageSource.FromBytes( bytes );
 			}
 			catch ( Exception error ) when ( error is FormatException or InvalidOperationException or ArgumentException or NotSupportedException )
 			{

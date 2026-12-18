@@ -3,7 +3,9 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Goo;
+using Goo.Embedding;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Browser;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Omp;
@@ -28,7 +30,6 @@ internal static class BrowserUiChecks
 	/// <summary>Runs the checks, failing when a view faulted; on a single-threaded apartment thread, which WebView2 needs.</summary>
 	internal static void Run()
 	{
-		Application.VerifyState = true;
 		var faults = new List<string>();
 		void Record( Type view, Exception error ) => faults.Add( $"{view.Name}: {error.Message}" );
 		CellFaults.Faulted += Record;
@@ -58,42 +59,51 @@ internal static class BrowserUiChecks
 				"The host loads its stores and Browser and starts the gateway." );
 			var gateway = hostRemote.Gateway!;
 
-			var first = OpenWindow( folder, "first", hostQueue, gateway, isRestored: false );
-			first.PumpUntil( () => first.Module.Daemon!.Status == ClientState.Connected && first.App.BrowserTabs.IsSynced, "The first window connects to the daemon." );
-			var firstPanel = first.App.Panels.Open( "browser.page", input: new BrowserRequest( one, FocusAddress: false ) );
-			var tabId = first.Browser( firstPanel ).Selected!.Id;
-			var firstTab = first.Browser( firstPanel ).Selected!;
-			first.PumpUntil( () => host.BrowserTabs.Find( tabId ) is { Title: "Page one" } && first.HasButton( "Page one (selected tab)" ),
-				"The first window's page loads and its title reaches the daemon's session.",
-				() => $"page started {firstTab.Started.IsCompleted}, running {firstTab.Page is not null}, failure '{firstTab.Failure}', session {first.App.BrowserTabs.Find( tabId )}, host {host.BrowserTabs.Find( tabId )}" );
+			Guid tabId = default;
+			var first = CreateWindow( folder, "first", hostQueue, gateway, isRestored: false );
+			UiTestLoop.Run( first.Window, ui =>
+			{
+				first.Pump();
+				first.PumpUntil( () => first.Module.Daemon!.Status == ClientState.Connected && first.App.BrowserTabs.IsSynced, "The first window connects to the daemon." );
+				var firstPanel = ui.OnUi( () => first.App.Panels.Open( "browser.page", input: new BrowserRequest( one, FocusAddress: false ) ) );
+				tabId = ui.OnUi( () => first.Browser( firstPanel ).Selected!.Id );
+				var firstTab = ui.OnUi( () => first.Browser( firstPanel ).Selected! );
+				first.PumpUntil( () => host.BrowserTabs.Find( tabId ) is { Title: "Page one" } && first.HasButton( "Page one (selected tab)" ),
+					"The first window's page loads and its title reaches the daemon's session.",
+					() => $"page started {firstTab.Started.IsCompleted}, running {firstTab.Page is not null}, failure '{firstTab.Failure}', session {first.App.BrowserTabs.Find( tabId )}, host {host.BrowserTabs.Find( tabId )}" );
 
-			var second = OpenWindow( folder, "second", hostQueue, gateway, isRestored: false );
-			Screen.PumpAllUntil( [first, second], () => second.Module.Daemon!.Status == ClientState.Connected && second.App.BrowserTabs.Find( tabId ) is not null,
-				"The second window receives the session tab." );
-			var secondPanel = second.App.Panels.Open( "browser.page", input: new BrowserRequest( null, FocusAddress: false, TabId: tabId ) );
-			Screen.PumpAllUntil( [first, second], () => second.HasButton( "Page one (selected tab)" ) && second.Browser( secondPanel ).Selected!.Page is not null,
-				"The second window shows the same tab with its own page." );
+				var second = CreateWindow( folder, "second", hostQueue, gateway, isRestored: false );
+				second.Open();
+				Screen.PumpAllUntil( [first, second], () => second.Module.Daemon!.Status == ClientState.Connected && second.App.BrowserTabs.Find( tabId ) is not null,
+					"The second window receives the session tab." );
+				var secondPanel = ui.OnUi( () => second.App.Panels.Open( "browser.page", input: new BrowserRequest( null, FocusAddress: false, TabId: tabId ) ) );
+				Screen.PumpAllUntil( [first, second], () => second.HasButton( "Page one (selected tab)" ) && second.Browser( secondPanel ).Selected!.Page is not null,
+					"The second window shows the same tab with its own page." );
 
-			// The second window took the system focus from the first; Screen.Type focuses the address bar first, as a click activating the window would.
-			first.Type( "Address", twoUrl );
-			first.Press( Key.Enter );
-			Screen.PumpAllUntil( [first, second], () => second.Browser( secondPanel ).Selected!.PageSource == twoUrl && second.HasButton( "Page two (selected tab)" )
-				&& second.Has( AccessibilityRole.TextInput, "Address", twoUrl ) && first.HasButton( "Page two (selected tab)" ) && host.BrowserTabs.Find( tabId ) is { Title: "Page two" },
-				"A navigation typed in the first window's address bar loads in the second window's page, with its address and title, and both windows and the daemon's session show it.",
-				() => $"first tab {first.App.BrowserTabs.Find( tabId )}, first page {first.Browser( firstPanel ).Selected!.PageSource}, host {host.BrowserTabs.Find( tabId )}" );
-			CoreChecks.Check( first.Browser( firstPanel ).Selected!.PageSource == twoUrl && host.BrowserTabs.Find( tabId ) is { Url: var url } shown && url == twoUrl && shown.By == firstTab.ViewId,
-				$"The daemon's session holds the typed address, set by the first window (first page {first.Browser( firstPanel ).Selected!.PageSource}, host {host.BrowserTabs.Find( tabId )}, first view {firstTab.ViewId}, second view {second.Browser( secondPanel ).Selected!.ViewId})." );
+				// The second window took the system focus from the first; Screen.Type focuses the address bar first, as a click activating the window would.
+				first.Type( "Address", twoUrl );
+				first.Press( Key.Enter );
+				Screen.PumpAllUntil( [first, second], () => second.Browser( secondPanel ).Selected!.PageSource == twoUrl && second.HasButton( "Page two (selected tab)" )
+					&& second.Has( AccessibilityRole.TextInput, "Address", twoUrl ) && first.HasButton( "Page two (selected tab)" ) && host.BrowserTabs.Find( tabId ) is { Title: "Page two" },
+					"A navigation typed in the first window's address bar loads in the second window's page, with its address and title, and both windows and the daemon's session show it.",
+					() => $"first tab {first.App.BrowserTabs.Find( tabId )}, first page {first.Browser( firstPanel ).Selected!.PageSource}, host {host.BrowserTabs.Find( tabId )}" );
+				CoreChecks.Check( ui.OnUi( () => first.Browser( firstPanel ).Selected!.PageSource == twoUrl && host.BrowserTabs.Find( tabId ) is { Url: var url } shown && url == twoUrl && shown.By == firstTab.ViewId ),
+					ui.OnUi( () => $"The daemon's session holds the typed address, set by the first window (first page {first.Browser( firstPanel ).Selected!.PageSource}, host {host.BrowserTabs.Find( tabId )}, first view {firstTab.ViewId}, second view {second.Browser( secondPanel ).Selected!.ViewId})." ) );
 
-			first.Close();
-			second.Close();
+				second.Close();
+				first.Close();
+			} );
 			CoreChecks.Check( host.BrowserTabs.Find( tabId ) is { Url: var kept } && kept == twoUrl, "The session keeps the tab while no window is open." );
 
-			var again = OpenWindow( folder, "first", hostQueue, gateway, isRestored: true );
-			again.PumpUntil( () => again.HasButton( "Page two (selected tab)" ) && again.App.Panels.Panels.Any( panel => panel.TypeId == "browser.page" )
-				&& again.Browser( again.App.Panels.Panels.First( panel => panel.TypeId == "browser.page" ).Id ).Selected is { Id: var restored, PageSource: var source } && restored == tabId && source == twoUrl,
-				"Opening the window again restores its browser panel with the session tab and loads its page." );
-			CoreChecks.Check( again.App.LastError is null && host.LastError is null, $"No window and not the daemon reported a failure ({again.App.LastError}; {host.LastError})." );
-			again.Close();
+			var again = CreateWindow( folder, "first", hostQueue, gateway, isRestored: true );
+			UiTestLoop.Run( again.Window, ui =>
+			{
+				again.Pump();
+				again.PumpUntil( () => again.HasButton( "Page two (selected tab)" ) && again.App.Panels.Panels.Any( panel => panel.TypeId == "browser.page" )
+					&& again.Browser( again.App.Panels.Panels.First( panel => panel.TypeId == "browser.page" ).Id ).Selected is { Id: var restored, PageSource: var source } && restored == tabId && source == twoUrl,
+					"Opening the window again restores its browser panel with the session tab and loads its page." );
+				CoreChecks.Check( again.App.LastError is null && host.LastError is null, $"No window and not the daemon reported a failure ({again.App.LastError}; {host.LastError})." );
+			} );
 			CheckPairedPage( folder, hostQueue, gateway );
 			CoreChecks.Check( faults.Count == 0, "No view faulted: " + string.Join( "; ", faults ) );
 		}
@@ -121,28 +131,31 @@ internal static class BrowserUiChecks
 			var deviceId = Guid.NewGuid().ToString( "N" );
 			using ( var keys = RemoteKeys.Create() )
 				gateway.Devices.Save( new PairedDevice { DeviceId = deviceId, Name = "Laptop", DeviceKey = keys.PublicKeyText, Scopes = DeviceScopes.Controlling, Paired = DateTimeOffset.UtcNow } );
-			var paired = OpenWindow( folder, "paired", hostQueue, gateway, isRestored: false, deviceId );
-			var hostId = gateway.Keys.HostId;
-			var desk = paired.App.Hosts.Get( hostId );
-			paired.PumpUntil( () => paired.Module.FindLink( hostId ) is { Status: ClientState.Connected } && desk.BrowserTabs.IsSynced && desk.BrowserTabs.ProxyServer is not null,
-				"The paired PC's window connects to the host." );
-			var panel = paired.App.Panels.Open( "browser.page", input: new BrowserRequest( hostPage, FocusAddress: false ), hostId: hostId );
-			var tab = paired.Browser( panel ).Selected!;
-			CoreChecks.Check( paired.Browser( panel ).Session == desk.BrowserTabs && !paired.App.Hosts.Local.BrowserTabs.Tabs.Any( info => info.Id == tab.Id ),
-				"The browser panel on the paired host shows that host's tabs, not This PC's." );
-			paired.PumpUntil( () => paired.HasButton( "Host page (selected tab)" ) && tab.LastLoad == "loaded", "The paired PC loads the host's localhost page through its proxy and the tunnel.",
-				() => $"load '{tab.LastLoad}', failure '{tab.Failure}', page {tab.PageSource}, proxy {desk.BrowserTabs.ProxyServer}" );
-			CoreChecks.Check( Directory.Exists( BrowserModule.ComputeDataPath( Path.Combine( folder, "paired-browser" ), hostId ) ),
-				"The paired host's pages keep their WebView2 data in the host's own folder." );
+			var paired = CreateWindow( folder, "paired", hostQueue, gateway, isRestored: false, deviceId );
+			UiTestLoop.Run( paired.Window, ui =>
+			{
+				paired.Pump();
+				var hostId = gateway.Keys.HostId;
+				var desk = ui.OnUi( () => paired.App.Hosts.Get( hostId ) );
+				paired.PumpUntil( () => paired.Module.FindLink( hostId ) is { Status: ClientState.Connected } && desk.BrowserTabs.IsSynced && desk.BrowserTabs.ProxyServer is not null,
+					"The paired PC's window connects to the host." );
+				var panel = ui.OnUi( () => paired.App.Panels.Open( "browser.page", input: new BrowserRequest( hostPage, FocusAddress: false ), hostId: hostId ) );
+				var tab = ui.OnUi( () => paired.Browser( panel ).Selected! );
+				CoreChecks.Check( ui.OnUi( () => paired.Browser( panel ).Session == desk.BrowserTabs && !paired.App.Hosts.Local.BrowserTabs.Tabs.Any( info => info.Id == tab.Id ) ),
+					"The browser panel on the paired host shows that host's tabs, not This PC's." );
+				paired.PumpUntil( () => paired.HasButton( "Host page (selected tab)" ) && tab.LastLoad == "loaded", "The paired PC loads the host's localhost page through its proxy and the tunnel.",
+					() => $"load '{tab.LastLoad}', failure '{tab.Failure}', page {tab.PageSource}, proxy {desk.BrowserTabs.ProxyServer}" );
+				CoreChecks.Check( Directory.Exists( BrowserModule.ComputeDataPath( Path.Combine( folder, "paired-browser" ), hostId ) ),
+					"The paired host's pages keep their WebView2 data in the host's own folder." );
 
-			gateway.Devices.SetScopes( deviceId, DeviceScopes.Paired );
-			gateway.CloseDevice( deviceId );
-			paired.PumpUntil( () => paired.Module.FindLink( hostId ) is { Status: ClientState.Connected } link && !link.Scopes.Contains( DeviceScopes.Control ),
-				"The paired PC reconnects with view only, which refuses the tunnel." );
-			tab.Page!.Reload();
-			paired.PumpUntil( () => tab.LastLoad.StartsWith( "failed", StringComparison.Ordinal ), "Reloading the host's localhost page fails rather than load this PC's own loopback service.",
-				() => $"load '{tab.LastLoad}', page {tab.PageSource}" );
-			paired.Close();
+				gateway.Devices.SetScopes( deviceId, DeviceScopes.Paired );
+				gateway.CloseDevice( deviceId );
+				paired.PumpUntil( () => paired.Module.FindLink( hostId ) is { Status: ClientState.Connected } link && !link.Scopes.Contains( DeviceScopes.Control ),
+					"The paired PC reconnects with view only, which refuses the tunnel." );
+				ui.OnUi( () => tab.Page!.Reload() );
+				paired.PumpUntil( () => tab.LastLoad.StartsWith( "failed", StringComparison.Ordinal ), "Reloading the host's localhost page fails rather than load this PC's own loopback service.",
+					() => $"load '{tab.LastLoad}', page {tab.PageSource}" );
+			} );
 		}
 		finally
 		{
@@ -191,10 +204,10 @@ internal static class BrowserUiChecks
 		}
 	}
 
-	/// <summary>Opens a window whose dialer hands the gateway the other end of an in-memory pair: in the <c>daemon</c> role as Loom on this PC, or with
+	/// <summary>Creates a window whose dialer hands the gateway the other end of an in-memory pair: in the <c>daemon</c> role as Loom on this PC, or with
 	/// <paramref name="deviceId"/> in the <c>local</c> role with the gateway listed as a paired host, as that paired device with its
 	/// current scopes; its layout is in a file of the folder, restored when <paramref name="isRestored"/>.</summary>
-	private static Screen OpenWindow( string folder, string name, List<Action> hostQueue, HostGateway gateway, bool isRestored, string? deviceId = null )
+	private static Screen CreateWindow( string folder, string name, List<Action> hostQueue, HostGateway gateway, bool isRestored, string? deviceId = null )
 	{
 		var app = new LoknApplication( null, Path.Combine( folder, name + "-workspace.json" ) );
 		var dataFolder = Path.Combine( folder, name );
@@ -269,7 +282,7 @@ internal static class BrowserUiChecks
 		/// <summary>Stores the window's accessibility tree.</summary>
 		private readonly SemanticAdapter _semantics = new();
 
-		/// <summary>Creates the window over the application, binds the application's dispatcher to it, runs <paramref name="load"/>, then opens the window.</summary>
+		/// <summary>Creates the window over the application, binds the application's dispatcher to it, and runs <paramref name="load"/>.</summary>
 		public Screen( LoknApplication app, RemoteModule module, List<Action> host, Action load )
 		{
 			App = app;
@@ -280,16 +293,21 @@ internal static class BrowserUiChecks
 				Title = "Lokn browser checks",
 				Size = new( 900, 700 ),
 				Decorated = false,
-				Transparent = true,
+				Backdrop = WindowBackdrop.Mica,
 				Background = Theme.Current.Canvas,
 				Foreground = Theme.Current.Text,
 				Root = new ShellView( app ) { AppliesNativeWindowHooks = false },
-				AccessibilityAdapter = _semantics,
 			};
-			app.BindDispatcher( Window.Post );
-			app.Commands.BindDispatcher( operation => Window.InvokeAsync( operation ) );
+			AccessibilityHost.SetAdapter( Window, _semantics );
+			app.BindDispatcher( action => Application.Post( action ) );
+			app.Commands.BindDispatcher( operation => Application.InvokeAsync( operation ) );
 			load();
-			Window.Open();
+		}
+
+		/// <summary>Opens this window on the active UI thread and settles its initial frames.</summary>
+		public void Open()
+		{
+			UiTestLoop.Invoke( Window.Open );
 			Pump();
 		}
 
@@ -318,12 +336,12 @@ internal static class BrowserUiChecks
 		public static void PumpAllUntil( IReadOnlyList<Screen> screens, Func<bool> condition, string what, Func<string>? detail = null )
 		{
 			var clock = Stopwatch.StartNew();
-			while ( !condition() )
+			while ( !UiTestLoop.Invoke( condition ) )
 			{
 				if ( clock.Elapsed > StepTimeout )
 				{
-					var shown = string.Join( " | ", screens.SelectMany( screen => screen.Nodes ).Select( node => node.Name ).Where( name => name is { Length: > 0 } ).Distinct() );
-					CoreChecks.Check( false, $"{what} (timed out; {detail?.Invoke()}; showing: {shown[..Math.Min( shown.Length, 3000 )]})" );
+					var (shown, info) = UiTestLoop.Invoke( () => (string.Join( " | ", screens.SelectMany( screen => screen.Nodes ).Select( node => node.Name ).Where( name => name is { Length: > 0 } ).Distinct() ), detail?.Invoke()) );
+					CoreChecks.Check( false, $"{what} (timed out; {info}; showing: {shown[..Math.Min( shown.Length, 3000 )]})" );
 				}
 				foreach ( var screen in screens )
 					screen.Pump();
@@ -340,26 +358,35 @@ internal static class BrowserUiChecks
 		/// element is focused; the entry is focused first, as a click on an inactive window would activate it.</remarks>
 		public void Type( string name, string text )
 		{
-			var node = Nodes.Single( candidate => candidate.Role == AccessibilityRole.TextInput && candidate.Name == name );
-			CoreChecks.Check( Window.PerformAccessibilityAction( node.Id, new AccessibilityActionRequest( AccessibilityAction.Focus ) ), $"The {name} entry takes the focus." );
-			var bounds = node.VisibleBounds ?? node.Bounds;
-			var x = (bounds.X + bounds.Width / 2) * Window.UiScale;
-			var y = (bounds.Y + bounds.Height / 2) * Window.UiScale;
-			Window.PlatformInput.PointerMove( 1, PointerDevice.Mouse, x, y, KeyModifiers.None, 0.0f );
-			Window.PlatformInput.PointerPress( 1, PointerDevice.Mouse, x, y, PointerButton.Primary, KeyModifiers.None, 0.0f );
-			Window.PlatformInput.PointerRelease( 1, PointerDevice.Mouse, x, y, PointerButton.Primary, KeyModifiers.None, 0.0f );
+			UiTestLoop.Invoke( () =>
+			{
+				var node = Nodes.Single( candidate => candidate.Role == AccessibilityRole.TextInput && candidate.Name == name );
+				CoreChecks.Check( AccessibilityHost.PerformAction( Window,  node.Id, new AccessibilityActionRequest( AccessibilityAction.Focus ) ), $"The {name} entry takes the focus." );
+				var bounds = node.VisibleBounds ?? node.Bounds;
+				var x = (bounds.X + bounds.Width / 2) * Window.UiScale;
+				var y = (bounds.Y + bounds.Height / 2) * Window.UiScale;
+				PlatformInput.For( Window ).PointerMove( 1, PointerDevice.Mouse, x, y, KeyModifiers.None, 0.0f );
+				PlatformInput.For( Window ).PointerPress( 1, PointerDevice.Mouse, x, y, PointerButton.Primary, KeyModifiers.None, 0.0f );
+				PlatformInput.For( Window ).PointerRelease( 1, PointerDevice.Mouse, x, y, PointerButton.Primary, KeyModifiers.None, 0.0f );
+			} );
 			Pump();
-			Window.PlatformInput.KeyPress( Key.A, KeyModifiers.Primary );
-			Window.PlatformInput.KeyRelease( Key.A );
-			Window.PlatformInput.CommitText( text );
+			UiTestLoop.Invoke( () =>
+			{
+				PlatformInput.For( Window ).KeyPress( Key.A, KeyModifiers.Primary );
+				PlatformInput.For( Window ).KeyRelease( Key.A );
+				PlatformInput.For( Window ).CommitText( text );
+			} );
 			Pump();
 		}
 
 		/// <summary>Presses and releases a key where the focus is.</summary>
 		public void Press( Key key )
 		{
-			Window.PlatformInput.KeyPress( key, KeyModifiers.None );
-			Window.PlatformInput.KeyRelease( key );
+			UiTestLoop.Invoke( () =>
+			{
+				PlatformInput.For( Window ).KeyPress( key, KeyModifiers.None );
+				PlatformInput.For( Window ).KeyRelease( key );
+			} );
 			Pump();
 		}
 
@@ -374,9 +401,13 @@ internal static class BrowserUiChecks
 					actions = [.. _host];
 					_host.Clear();
 				}
-				foreach ( var action in actions )
-					action();
-				Window.Pump( 0.016 );
+				if ( actions.Length > 0 )
+					UiTestLoop.Invoke( () =>
+					{
+						foreach ( var action in actions )
+							action();
+					} );
+				UiTestLoop.PumpFrames( Window, 1 );
 				Thread.Sleep( 10 );
 			}
 		}
@@ -384,7 +415,7 @@ internal static class BrowserUiChecks
 		/// <summary>Closes the window, which saves its layout and shuts its application down.</summary>
 		public void Close()
 		{
-			Window.RequestClose();
+			UiTestLoop.Invoke( Window.RequestClose );
 			Pump();
 		}
 	}

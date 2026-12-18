@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Editor;
 
@@ -118,11 +119,9 @@ public sealed class EditorModule : ILoknModule
 		if ( app.Window is not { } window )
 			return;
 
-		var result = await window.ShowFileDialogAsync( FileDialogKind.OpenFile, new FileDialogOptions { Title = "Open file" } );
+		var files = await window.ShowFileDialogAsync( FileDialogKind.OpenFile, new FileDialogOptions { Title = "Open file" } );
 		// The file chooser lists this PC's disk, whichever host is current.
-		if ( result.Status == FileDialogStatus.Success && result.Paths is [var path, ..] )
+		if ( files is [{ LocalPath: { Length: > 0 } path }, ..] )
 			app.Panels.Open( PanelType, input: path, hostId: LoknHost.LocalId );
-		else if ( result.Status != FileDialogStatus.Cancelled )
-			app.ReportError( "Editor", new IOException( $"Could not open the file chooser: {result.Error}" ) );
 	}
 }

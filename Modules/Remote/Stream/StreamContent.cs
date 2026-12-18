@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Remote;
 
@@ -44,8 +45,8 @@ public sealed partial class StreamContent : PanelContent
 	/// <summary>Stores the frame on screen, or null before the first.</summary>
 	private ImageSource? _frame;
 
-	/// <summary>Publishes frames through one provider identity, so Goo keeps the displayed frame until its replacement upload completes.</summary>
-	private readonly FrameImageSource _frameSource = new();
+	/// <summary>Publishes frames through one <see cref="DynamicImageSource"/> so the displayed frame stays visible until the next upload completes.</summary>
+	private readonly DynamicImageSource _frameSource = new();
 
 	/// <summary>Stores the status or error line, or empty.</summary>
 	private string _status = "";
@@ -148,7 +149,8 @@ public sealed partial class StreamContent : PanelContent
 			],
 		};
 
-		var picture = Blob.Sized( BuildFrame );
+		var box = _surface.ContentBox;
+		var picture = BuildFrame( new LayoutSize( box.Width, box.Height ) );
 		picture.FlexGrow = 1;
 		picture.MinHeight = 0;
 		var surface = new Container
@@ -167,8 +169,8 @@ public sealed partial class StreamContent : PanelContent
 			AccessibilityName = $"Stream of {window.Title}",
 			OnFocus = _ => _context.Run( () => UpdateFocus( true ) ),
 			OnBlur = _ => _context.Run( () => UpdateFocus( false ) ),
-			OnKeyDown = e => _context.Run( () => UpdateKey( e, isDown: true ) ),
-			OnKeyUp = e => _context.Run( () => UpdateKey( e, isDown: false ) ),
+			OnKeyDown = e => { var handled = false; _context.Run( () => handled = UpdateKey( e, isDown: true ) ); return handled; },
+			OnKeyUp = e => { var handled = false; _context.Run( () => handled = UpdateKey( e, isDown: false ) ); return handled; },
 			OnPointerDown = e => _context.Run( () => UpdatePointerDown( e ) ),
 			OnPointerMove = e => _context.Run( () => UpdatePointerMove( e ) ),
 			OnPointerUp = e => _context.Run( () => UpdatePointerUp( e ) ),
@@ -192,7 +194,7 @@ public sealed partial class StreamContent : PanelContent
 	}
 
 	/// <summary>Draws the frame centered and scaled to fit the space given, and remembers where, for pointer mapping.</summary>
-	private Blob BuildFrame( LayoutSize size )
+	private Container BuildFrame( LayoutSize size )
 	{
 		_ = _version.Value;
 		NoteViewport( size );
@@ -220,7 +222,7 @@ public sealed partial class StreamContent : PanelContent
 				new Image
 				{
 					Source = _frameSource,
-					Fit = ImageFit.Fill,
+					Fit = ContentFit.Fill,
 					Position = PositionType.Absolute,
 					Left = fit.Left,
 					Top = fit.Top,
@@ -352,7 +354,7 @@ public sealed partial class StreamContent : PanelContent
 		ImageSource? image;
 		try
 		{
-			image = frame.Codec == CaptureOptions.H264 ? DecodeH264( frame, generation ) : ImageSource.Decode( frame.Data );
+			image = frame.Codec == CaptureOptions.H264 ? DecodeH264( frame, generation ) : ImageSource.FromBytes( frame.Data );
 		}
 		catch ( Exception error ) when ( error is FormatException or InvalidOperationException or ArgumentException or NotSupportedException or ImageLimitException or System.Runtime.InteropServices.COMException )
 		{
@@ -405,7 +407,7 @@ public sealed partial class StreamContent : PanelContent
 
 		_arrivals.Enqueue( now );
 		_frame = image;
-		_frameSource.Publish( image );
+		_frameSource.Publish( image, takeOwnership: true );
 		_requestedAt = Stopwatch.GetTimestamp();
 		_source.Ack();
 		UpdateVersion();
@@ -461,71 +463,5 @@ public readonly record struct FrameFit( double Left, double Top, double Scale )
 			return (frameX, frameY);
 
 		return clamp ? (Math.Clamp( frameX, 0, frameWidth - 1 ), Math.Clamp( frameY, 0, frameHeight - 1 )) : null;
-	}
-}
-
-/// <summary>Publishes immutable stream frames through one Goo image-provider identity, retaining the displayed generation until Goo uploads its replacement.</summary>
-internal sealed class FrameImageSource : ImageSourceProvider, IDisposable
-{
-	/// <summary>Stores the newest frame owned by this provider, or null before one is published.</summary>
-	private ImageSource? _image;
-
-	/// <summary>Counts published and cleared generations.</summary>
-	private ulong _contentVersion;
-
-	/// <summary>Tracks whether this provider released its owner reference.</summary>
-	private bool _isDisposed;
-
-	/// <inheritdoc/>
-	public ulong ContentVersion => _contentVersion;
-
-	/// <inheritdoc/>
-	public event Action? ContentChanged;
-
-	/// <inheritdoc/>
-	public ImageSourceLease Acquire()
-	{
-		if ( _image is { } image )
-			return image.Acquire();
-
-		var lease = new ImageSourceLease();
-		_ = lease.Fail();
-		return lease;
-	}
-
-	/// <summary>Publishes a new frame and takes ownership of it.</summary>
-	/// <param name="image">The immutable frame.</param>
-	public void Publish( ImageSource image )
-	{
-		ObjectDisposedException.ThrowIf( _isDisposed, this );
-		var previous = _image;
-		_image = image;
-		_contentVersion++;
-		previous?.Dispose();
-		ContentChanged?.Invoke();
-	}
-
-	/// <summary>Clears and releases the published frame.</summary>
-	public void Clear()
-	{
-		if ( _image is null )
-			return;
-
-		var previous = _image;
-		_image = null;
-		_contentVersion++;
-		previous.Dispose();
-		ContentChanged?.Invoke();
-	}
-
-	/// <summary>Releases this provider's current frame owner.</summary>
-	public void Dispose()
-	{
-		if ( _isDisposed )
-			return;
-
-		_isDisposed = true;
-		_image?.Dispose();
-		_image = null;
 	}
 }

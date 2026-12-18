@@ -23,7 +23,7 @@ public static class PopupMotion
 	/// <param name="appear">An animation the cell created with <c>Animate( 0.0 )</c>.</param>
 	public static Anim<double> Start( Anim<double> appear )
 	{
-		appear.Play( 0, 1, Motion.Tween( EnterMs, Easing.EaseOut ) );
+		appear.Play( 0, 1, Motion.Tween( TimeSpan.FromMilliseconds( EnterMs ), Easing.EaseOut ) );
 		return appear;
 	}
 
@@ -37,6 +37,6 @@ public static class PopupMotion
 			return;
 
 		surface.Opacity = progress;
-		surface.Transform = new PanelTransform { Scale = StartScale + (1 - StartScale) * progress, TranslateY = (1 - progress) * rise };
+		surface.Transform = new Transform { Scale = StartScale + (1 - StartScale) * progress, TranslateY = (1 - progress) * rise };
 	}
 }

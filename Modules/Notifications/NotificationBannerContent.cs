@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Notifications;
 
@@ -90,7 +91,7 @@ internal sealed class NotificationBannerContent : PanelContent
 			BorderColor = dialog is null ? theme.Border : theme.Attention,
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius * 2,
-			BoxShadow = new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithAlpha( 0.35 ) },
+			BoxShadow = new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithOpacity( 0.35 ) },
 			Overflow = Overflow.Hidden,
 			FontFamily = ViewStyle.FontFamily,
 			FontSize = theme.FontSize,
@@ -159,18 +160,13 @@ internal sealed class NotificationBannerContent : PanelContent
 			FlexShrink = 1,
 			MinWidth = 0,
 			FlexDirection = FlexDirection.Row,
-			AlignItems = isWaiting ? AlignItems.Center : AlignItems.FlexStart,
+			AlignItems = isWaiting ? AlignItems.Center : AlignItems.Start,
 			Gap = theme.Spacing * 1.25,
 			Padding = new Edges( theme.Spacing * 1.25, theme.Spacing / 2, theme.Spacing * 1.25, theme.Spacing * 1.5 ),
 			Focusable = true,
 			Cursor = Cursor.Pointer,
 			AccessibilityName = $"Open {_item.Title}",
 			OnClick = Open,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Open ),
-				new( Key.Space, KeyModifiers.None, Open ),
-			],
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			Children =
 			[
@@ -184,7 +180,7 @@ internal sealed class NotificationBannerContent : PanelContent
 		return new Row
 		{
 			Key = "header",
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			MinWidth = 0,
 			Children = [open, close],
 		};

@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Projects;
 using Lokn.Modules.Workspaces;
@@ -80,7 +81,7 @@ internal sealed class TabsContent( PanelContext context, ConversationsModule mod
 		var title = conversation.Emoji is { } emoji ? $"{emoji} {conversation.Title}" : conversation.Title;
 		return new RecentTab( conversation.Id, title, conversation.IsPinned, lastOpened > conversation.UpdatedAt ? lastOpened : conversation.UpdatedAt )
 		{
-			Marks = isWorking ? [Cell.Mount<Color, HistoryContent.ActivityOrb>( "activity", Theme.Current.Accent )]
+			Marks = isWorking ? [Cell.Mount<Color, HistoryContent.ActivityOrb>( Theme.Current.Accent, "activity" )]
 				: isWaiting ? [HistoryContent.BuildWaitingDot()]
 				: [],
 			AccessibilityName = isWorking ? $"{conversation.Title}, working" : isWaiting ? $"{conversation.Title}, waiting for you" : null,

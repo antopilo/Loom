@@ -69,7 +69,7 @@ internal static class OverviewChecks
 			browser.RecordReport( stray, "Stray report", new AgentToolContext( app, null, CancellationToken.None ) { Conversation = elsewhere.Id } );
 
 			var sidebar = app.Slots.Get( ShellSlots.Sidebar ).Single( item => item.ModuleId == "conversations" ).Content;
-			var name = Descendants( sidebar.Build() ).OfType<Button>().SingleOrDefault( button => button.AccessibilityName == "App, open overview" );
+			var name = Descendants( ((HistoryContent)sidebar).BuildSnapshot().Rows ).OfType<Button>().SingleOrDefault( button => button.AccessibilityName == "App, open overview" );
 			CoreChecks.Check( name is not null, "A project's name in the sidebar links to its overview while the Overview module is loaded." );
 			var workspaces = app.GetModule<WorkspacesModule>();
 			var scratch = app.Panels.Open( "conversations.chat" );
@@ -176,12 +176,6 @@ internal static class OverviewChecks
 		if ( blob is Virtual list )
 		{
 			foreach ( var child in CoreChecks.BuildRows( list ).SelectMany( Descendants ) )
-				yield return child;
-		}
-		var fields = blob.GetType().GetFields( System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public );
-		foreach ( var slide in fields.Select( field => field.GetValue( blob ) ).OfType<ProfileSlideInput>() )
-		{
-			foreach ( var child in Descendants( slide.Content ) )
 				yield return child;
 		}
 	}

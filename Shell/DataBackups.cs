@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -23,7 +24,7 @@ internal static class DataBackups
 	};
 
 	/// <summary>Builds the list of backups, each with its Restore button.</summary>
-	private static Blob Build( LoknApplication app, SettingsScope scope ) => Cell.Mount<LoknApplication, BackupsView>( "backups", app );
+	private static Blob Build( LoknApplication app, SettingsScope scope ) => Cell.Mount<LoknApplication, BackupsView>( app, "backups" );
 }
 
 /// <summary>The Settings list of backups, newest first, and the dialog that confirms a restore.</summary>
@@ -80,7 +81,7 @@ internal sealed class BackupsView : GuardedCell<LoknApplication>
 	private Blob BuildConfirm( LoknApplication app, DataBackup backup )
 	{
 		var when = backup.Created.ToString( "g", CultureInfo.CurrentCulture );
-		return Cell.Mount<ConfirmDialogInput, ConfirmDialog>( "restore", new ConfirmDialogInput( app, $"Restore the backup from {when}?",
+		return Cell.Mount<ConfirmDialogInput, ConfirmDialog>( new ConfirmDialogInput( app, $"Restore the backup from {when}?",
 			"Loom closes, stops the daemon on this PC if it runs, puts back the chats, projects, workspaces and settings of "
 			+ $"{DescribeVersion( backup.Version )}, and starts again. Changes made since then are replaced.", "Restart and restore",
 			() =>
@@ -97,7 +98,7 @@ internal sealed class BackupsView : GuardedCell<LoknApplication>
 					_error.Value = $"Loom could not ask for the restore: {exception.Message}";
 				}
 			},
-			() => _confirming.Value = "" ) );
+			() => _confirming.Value = "" ), "restore" );
 	}
 
 	/// <summary>Names a backup's version for the user: <c>Loom 0.2.0</c>, or a Loom before 0.3.0 for data without <c>version.json</c>.</summary>

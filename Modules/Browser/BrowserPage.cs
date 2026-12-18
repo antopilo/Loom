@@ -3,11 +3,48 @@ using Goo;
 
 namespace Lokn.Modules.Browser;
 
+/// <summary>Names the pointer transitions forwarded from a Goo <see cref="GpuSurface"/> into a composition-hosted page.</summary>
+internal enum BrowserPointerAction
+{
+	/// <summary>A mouse button was pressed.</summary>
+	Down,
+
+	/// <summary>The pointer moved.</summary>
+	Move,
+
+	/// <summary>A mouse button was released.</summary>
+	Up,
+
+	/// <summary>The pointer left the page surface.</summary>
+	Leave,
+}
+
 /// <summary>Shows one web page on Lokn's window with the system's web engine: WebView2 (Edge) on Windows (<see cref="WebView2Page"/>), WebKit on macOS
 /// (<see cref="WebKitPage"/>). Tabs, history, the address bar, the session and the agent tools are the same on both; only this page differs.</summary>
 /// <remarks>Call on the UI thread; events are raised on it too.</remarks>
 internal abstract class BrowserPage
 {
+	/// <summary>Occurs when the page requests a different pointer cursor while hosted in a Goo <see cref="GpuSurface"/>.</summary>
+	internal event Action<Cursor>? CursorChanged;
+
+	/// <summary>Gets whether this page renders into a Goo <see cref="GpuSurface"/> instead of a child HWND.</summary>
+	internal virtual bool UsesGpuSurface => false;
+
+	/// <summary>Attaches or detaches the page's offscreen composition visual target in GPU surface mode.</summary>
+	internal virtual void AttachVisualTarget( object? visualTarget ) { }
+
+	/// <summary>Forwards a Goo pointer event into the page in GPU surface mode.</summary>
+	internal virtual void ForwardPointer( PointerEvent e, BrowserPointerAction action, double scaleX, double scaleY ) { }
+
+	/// <summary>Notifies the page that the pointer left its GPU surface.</summary>
+	internal virtual void ForwardPointerLeave() { }
+
+	/// <summary>Forwards a Goo mouse wheel event into the page in GPU surface mode.</summary>
+	internal virtual void ForwardWheel( WheelEvent e, double scaleX, double scaleY ) { }
+
+	/// <summary>Raises <see cref="CursorChanged"/>.</summary>
+	protected void OnCursorChanged( Cursor cursor ) => CursorChanged?.Invoke( cursor );
+
 	/// <summary>Occurs when the page's address changes; the argument tells whether a new document replaced the page rather than the page changing its own address.</summary>
 	internal event Action<bool>? SourceChanged;
 
@@ -175,6 +212,9 @@ internal abstract class BrowserEngine
 	/// <param name="parent">Lokn's native window: an HWND on Windows, an NSWindow on macOS.</param>
 	/// <param name="profile">The settings profile whose cookies and history the page uses.</param>
 	internal abstract Task<BrowserPage> CreatePageAsync( nint parent, string profile );
+
+	/// <summary>Creates a page inside Lokn's window, optionally using visual-hosted composition for Goo <see cref="GpuSurface"/> Z-layering.</summary>
+	internal virtual Task<BrowserPage> CreatePageAsync( nint parent, string profile, bool composition ) => CreatePageAsync( parent, profile );
 
 	/// <summary>Describes why a page could not start for the user, or returns null for an error the browser does not expect.</summary>
 	internal static string? DescribeFailure( Exception error ) => OperatingSystem.IsMacOS() ? WebKitEngine.DescribeStartFailure( error ) : WebView2Engine.DescribeStartFailure( error );

@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Workspaces;
 
@@ -149,7 +150,6 @@ internal sealed class WorkspacesContent : PanelContent
 				Handle = _nameEntry,
 				AutoFocus = true,
 				Value = _draft.Value,
-				Controlled = true,
 				Height = NameHeight,
 				Padding = new Edges( 0, theme.Spacing / 2 - theme.BorderWidth ),
 				FontSize = NameSize,
@@ -164,7 +164,7 @@ internal sealed class WorkspacesContent : PanelContent
 				OnChange = value => _context.Run( () => _draft.Value = value ),
 				OnSubmit = value => _context.Run( () => UpdateName( item.Id, value ) ),
 				OnBlur = _ => _context.Run( () => UpdateName( item.Id, _draft.Value ) ),
-				KeyBindings = [new( Key.Escape, KeyModifiers.None, () => _context.Run( () => _renaming.Value = Guid.Empty ) )],
+				OnKeyDown = e => { if ( e.Is( Key.Escape, KeyModifiers.None ) ) { _context.Run( () => _renaming.Value = Guid.Empty ); return true; } return false; },
 			}
 			: new Container
 			{
@@ -201,22 +201,17 @@ internal sealed class WorkspacesContent : PanelContent
 			BorderRadius = theme.Radius + 3,
 			BorderWidth = theme.BorderWidth,
 			BorderColor = isCurrent ? theme.Accent : Color.Transparent,
-			BackgroundColor = isCurrent ? theme.Accent.WithAlpha( 0.12 ) : theme.Raised,
-			TransitionMs = 150,
+			BackgroundColor = isCurrent ? theme.Accent.WithOpacity( 0.12 ) : theme.Raised,
+			TransitionDuration = TimeSpan.FromMilliseconds( 150 ),
 			TransitionProperties = [TransitionProperty.BackgroundColor, TransitionProperty.BorderColor],
-			HoverStyle = new Style { BackgroundColor = isCurrent ? theme.Accent.WithAlpha( 0.18 ) : theme.Hover },
+			HoverStyle = new Style { BackgroundColor = isCurrent ? theme.Accent.WithOpacity( 0.18 ) : theme.Hover },
 			FocusStyle = new Style { BorderColor = theme.Accent },
 			Cursor = Cursor.Pointer,
 			Focusable = true,
 			AccessibilityRole = AccessibilityRole.ListItem,
 			AccessibilityName = isCurrent ? $"{item.Name}, current workspace" : $"Switch to {item.Name}",
 			OnClick = Open,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Open ),
-				new( Key.Space, KeyModifiers.None, Open ),
-				new( Key.F2, KeyModifiers.None, () => _context.Run( () => UpdateRenaming( item ) ) ),
-			],
+			OnKeyDown = e => { if ( e.Is( Key.F2, KeyModifiers.None ) ) { _context.Run( () => UpdateRenaming( item ) ); return true; } return false; },
 			OnPointerDown = pointer => _context.Run( () =>
 			{
 				if ( pointer.Button != PointerButton.Secondary )
@@ -274,17 +269,12 @@ internal sealed class WorkspacesContent : PanelContent
 			Focusable = true,
 			AccessibilityName = "Save layout as new workspace",
 			OnClick = Create,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Create ),
-				new( Key.Space, KeyModifiers.None, Create ),
-			],
 			Children = [new Text { Content = "+", FontSize = 20, Color = theme.Muted }],
 		};
 	}
 
 	/// <summary>Draws a layout tree as nested blocks in proportion to its splits; panes with a panel are filled.</summary>
-	private static Blob BuildPreview( DockNode? node, bool isCurrent )
+	private static Container BuildPreview( DockNode? node, bool isCurrent )
 	{
 		var theme = Theme.Current;
 		if ( node is DockSplit split )
@@ -314,12 +304,12 @@ internal sealed class WorkspacesContent : PanelContent
 			MinWidth = 0,
 			MinHeight = 0,
 			BorderRadius = 2,
-			BackgroundColor = tint.WithAlpha( isFilled ? 0.35 : 0.1 ),
+			BackgroundColor = tint.WithOpacity( isFilled ? 0.35 : 0.1 ),
 		};
 	}
 
 	/// <summary>Builds a tile's menu at the pointer: rename, and delete unless it is the last workspace.</summary>
-	private Blob BuildMenu( SavedWorkspace item, bool canDelete ) => Cell.Mount<ContextMenuInput, ContextMenu>( "workspace-menu", new(
+	private Blob BuildMenu( SavedWorkspace item, bool canDelete ) => Cell.Mount<ContextMenuInput, ContextMenu>( new(
 		_tiles[item.Id],
 		$"{item.Name} options",
 		[
@@ -336,7 +326,7 @@ internal sealed class WorkspacesContent : PanelContent
 	{
 		AnchorRect = _menuAt,
 		Width = 160,
-	} );
+	}, "workspace-menu" );
 
 	/// <summary>Starts renaming a workspace with its current name selected for typing over.</summary>
 	private void UpdateRenaming( SavedWorkspace item )

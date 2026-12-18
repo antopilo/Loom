@@ -325,7 +325,29 @@ internal static class HotloadChecks
 			}
 
 			var app = new LoknApplication();
+			var queued = new List<Action>();
+			app.BindDispatcher( action =>
+			{
+				lock ( queued )
+					queued.Add( action );
+
+				return true;
+			} );
 			app.Load( new HotloadModule( modules, cache ) );
+			var deadline = Stopwatch.StartNew();
+			while ( app.LastError is null && !app.Modules.Any( module => module.Id == "notes" ) && deadline.Elapsed < TimeSpan.FromSeconds( WatchTimeoutSeconds ) )
+			{
+				Action[] pending;
+				lock ( queued )
+				{
+					pending = [.. queued];
+					queued.Clear();
+				}
+				foreach ( var action in pending )
+					action();
+				if ( pending.Length == 0 )
+					Thread.Sleep( 20 );
+			}
 			string? title = null;
 			if ( app.LastError is null && app.Modules.Any( module => module.Id == "notes" ) )
 			{

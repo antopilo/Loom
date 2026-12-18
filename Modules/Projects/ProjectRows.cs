@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Workspaces;
 
 namespace Lokn.Modules.Projects;
@@ -98,7 +99,6 @@ public sealed class ProjectRows( PanelContext context, SidebarRows sidebar, Proj
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			OnClick = () => Choose( emoji ),
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, () => Choose( emoji ) )],
 			Children = [new Text { Content = emoji, FontFamily = ViewStyle.FontFamily, FontSize = theme.FontSize + 3 }],
 		} ).ToList();
 		var actions = new List<Blob>();
@@ -138,7 +138,7 @@ public sealed class ProjectRows( PanelContext context, SidebarRows sidebar, Proj
 						if ( ComputeIcon( value ) is { Length: > 0 } icon )
 							Choose( icon );
 					},
-					KeyBindings = [new( Key.Escape, KeyModifiers.None, () => context.Run( () => _choosingIcon.Value = Guid.Empty ) )],
+					OnKeyDown = e => { if ( e.Is( Key.Escape, KeyModifiers.None ) ) { context.Run( () => _choosingIcon.Value = Guid.Empty ); return true; } return false; },
 				},
 				new Row { Key = "icon-actions", Gap = theme.Spacing, Children = actions },
 			],
@@ -194,8 +194,14 @@ public sealed class ProjectRows( PanelContext context, SidebarRows sidebar, Proj
 	/// <param name="keepKeys">Whether the button keeps its own keys, such as Enter that opens a linked heading's project, beside F2.</param>
 	private void AddRename( Button heading, ProjectInfo project, bool keepKeys )
 	{
-		var rename = new KeyBinding( Key.F2, KeyModifiers.None, () => context.Run( () => BeginRename( project ) ) );
-		heading.KeyBindings = keepKeys ? [.. heading.KeyBindings ?? [], rename] : [rename];
+		var previous = keepKeys ? heading.OnKeyDown : null;
+		heading.OnKeyDown = e =>
+		{
+			if ( previous is not null && previous( e ) )
+				return true;
+			if ( e.Is( Key.F2, KeyModifiers.None ) ) { context.Run( () => BeginRename( project ) ); return true; }
+			return false;
+		};
 		heading.OnPointerUp = pointer => context.Run( () =>
 		{
 			if ( pointer.Button == PointerButton.Primary && pointer.ClickCount == 2 )
@@ -219,10 +225,8 @@ public sealed class ProjectRows( PanelContext context, SidebarRows sidebar, Proj
 		var result = await window.ShowFileDialogAsync( FileDialogKind.Folder, options );
 		context.Post( () =>
 		{
-			if ( result.Status == FileDialogStatus.Success && result.Paths.FirstOrDefault() is { } directory )
+			if ( result.FirstOrDefault()?.LocalPath is { } directory )
 				chosen( directory );
-			else if ( result.Status != FileDialogStatus.Cancelled )
-				context.App.ReportError( "Projects", new IOException( $"Could not open the folder chooser: {result.Error}" ) );
 		} );
 	}
 }

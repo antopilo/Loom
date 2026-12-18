@@ -194,12 +194,9 @@ internal static unsafe class WebKitInput
 	private static KeyModifiers ReadModifiers( nint e )
 	{
 		var flags = ObjC.SendLong( e, "modifierFlags" );
-		return new()
-		{
-			Ctrl = (flags & ControlFlag) != 0,
-			Shift = (flags & ShiftFlag) != 0,
-			Alt = (flags & OptionFlag) != 0,
-			Super = (flags & CommandFlag) != 0,
-		};
+		return ((flags & ControlFlag) != 0 ? KeyModifiers.Ctrl : KeyModifiers.None)
+			| ((flags & ShiftFlag) != 0 ? KeyModifiers.Shift : KeyModifiers.None)
+			| ((flags & OptionFlag) != 0 ? KeyModifiers.Alt : KeyModifiers.None)
+			| ((flags & CommandFlag) != 0 ? KeyModifiers.Super : KeyModifiers.None);
 	}
 }

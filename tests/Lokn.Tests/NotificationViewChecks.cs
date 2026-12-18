@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Goo;
+using Goo.Embedding;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Markdown;
@@ -19,7 +21,6 @@ internal static class NotificationViewChecks
 	/// <summary>Runs the page, popover and banner checks.</summary>
 	internal static void Run( string[] args )
 	{
-		Application.VerifyState = true;
 		var captureAt = Array.IndexOf( args, "--capture" );
 		var captures = captureAt >= 0 && captureAt + 1 < args.Length ? args[captureAt + 1] : null;
 		var directory = Path.Combine( Path.GetTempPath(), "lokn-notification-view-" + Guid.NewGuid().ToString( "N" ) );
@@ -139,94 +140,96 @@ internal static class NotificationViewChecks
 			Title = "Lokn notification checks",
 			Size = new( 1440, 900 ),
 			Decorated = false,
-			Transparent = true,
+			Backdrop = WindowBackdrop.Mica,
 			Background = Theme.Current.Canvas,
 			Foreground = Theme.Current.Text,
 			Root = new ShellView( app ) { AppliesNativeWindowHooks = false },
-			AccessibilityAdapter = semantics,
 		};
-		app.BindDispatcher( window.Post );
-		app.Commands.BindDispatcher( operation => window.InvokeAsync( operation ) );
-		window.Open();
-		// On macOS the window opens at half its size, as the shell's does, so the size is set again once it is open.
-		if ( OperatingSystem.IsMacOS() )
-			window.Size = new( 1440, 900 );
-		Pump( window );
-		void Capture( string name )
+		AccessibilityHost.SetAdapter( window, semantics );
+		app.BindDispatcher( action => Application.Post( action ) );
+		app.Commands.BindDispatcher( operation => Application.InvokeAsync( operation ) );
+		UiTestLoop.Run( window, ui =>
 		{
+			// On macOS the window opens at half its size, as the shell's does, so the size is set again once it is open.
+			if ( OperatingSystem.IsMacOS() )
+				ui.OnUi( () => window.Size = new( 1440, 900 ) );
 			Pump( window );
-			if ( captures is not null )
-				NativeChecks.BuildCapture( window, captures, name );
-		}
+			void Capture( string name )
+			{
+				Pump( window );
+				if ( captures is not null )
+					NativeChecks.BuildCapture( window, captures, name );
+			}
 
-		// The page: filters, the list and the reading pane; each question shows in the reading pane when its row is selected.
-		NotificationsModule.OpenFeed( app );
-		PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Group, "Filters" ), "The Notifications page opens with its filter rail." );
-		CoreChecks.Check( app.LastError is null, $"The page builds without contained failures: {app.LastError}" );
-		CoreChecks.Check( HasName( semantics, "Waiting for you, 4" ) && HasName( semantics, "Chats, 9" ) && HasName( semantics, "GitHub, 3" ) && HasName( semantics, "Lokn, 9" ),
-			"The rail counts what waits, each source and each project." );
-		foreach ( var (title, file) in new[] { (chats[0].Title, "page-ask"), (chats[1].Title, "page-steps"), (chats[2].Title, "page-form"), (chats[3].Title, "page-select") } )
-		{
-			Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.Contains( title + ", Is waiting for you", StringComparison.Ordinal ) == true, title );
-			PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Group, "Tool question" ) && HasName( semantics, title + " asks" ), $"Selecting {title} shows its question in the reading pane." );
-			CoreChecks.Check( app.LastError is null, $"{title}'s question builds without contained failures: {app.LastError}" );
-			Capture( file );
-			CoreChecks.Check( HasName( semantics, title + " asks" ) && chats.Count( entry => HasName( semantics, entry.Title + " asks" ) ) == 1, $"The reading pane still shows {title}'s question alone after it settled." );
-		}
+			// The page: filters, the list and the reading pane; each question shows in the reading pane when its row is selected.
+			ui.OnUi( () => NotificationsModule.OpenFeed( app ) );
+			PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Group, "Filters" ), "The Notifications page opens with its filter rail." );
+			CoreChecks.Check( app.LastError is null, $"The page builds without contained failures: {app.LastError}" );
+			ui.OnUi( () => CoreChecks.Check( HasName( semantics, "Waiting for you, 4" ) && HasName( semantics, "Chats, 9" ) && HasName( semantics, "GitHub, 3" ) && HasName( semantics, "Lokn, 9" ),
+				"The rail counts what waits, each source and each project." ) );
+			foreach ( var (title, file) in new[] { (chats[0].Title, "page-ask"), (chats[1].Title, "page-steps"), (chats[2].Title, "page-form"), (chats[3].Title, "page-select") } )
+			{
+				Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.Contains( title + ", Is waiting for you", StringComparison.Ordinal ) == true, title );
+				PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Group, "Tool question" ) && HasName( semantics, title + " asks" ), $"Selecting {title} shows its question in the reading pane." );
+				CoreChecks.Check( app.LastError is null, $"{title}'s question builds without contained failures: {app.LastError}" );
+				Capture( file );
+				ui.OnUi( () => CoreChecks.Check( HasName( semantics, title + " asks" ) && chats.Count( entry => HasName( semantics, entry.Title + " asks" ) ) == 1, $"The reading pane still shows {title}'s question alone after it settled." ) );
+			}
 
-		Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.Contains( "Refactor auth flow, Done.", StringComparison.Ordinal ) == true, "Refactor auth flow" );
-		PumpUntil( window, semantics, () => HasText( semantics, "Moved the token cache" ), "Selecting a chat's reply shows its Markdown in the reading pane." );
-		Capture( "page-message" );
+			Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.Contains( "Refactor auth flow, Done.", StringComparison.Ordinal ) == true, "Refactor auth flow" );
+			PumpUntil( window, semantics, () => HasText( semantics, "Moved the token cache" ), "Selecting a chat's reply shows its Markdown in the reading pane." );
+			Capture( "page-message" );
 
-		Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name == "GitHub, 3", "GitHub filter" );
-		PumpUntil( window, semantics, () => !HasText( semantics, "Download finished" ) && HasText( semantics, "Profile store" ), "The GitHub filter keeps only GitHub's notifications." );
-		Capture( "page-github" );
-		Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( "All,", StringComparison.Ordinal ) == true, "All filter" );
+			Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name == "GitHub, 3", "GitHub filter" );
+			PumpUntil( window, semantics, () => !HasText( semantics, "Download finished" ) && HasText( semantics, "Profile store" ), "The GitHub filter keeps only GitHub's notifications." );
+			Capture( "page-github" );
+			Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( "All,", StringComparison.Ordinal ) == true, "All filter" );
 
-		// The popover under the bell.
-		Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( "Notifications, ", StringComparison.Ordinal ) == true && node.Name.EndsWith( " unread", StringComparison.Ordinal ), "bell" );
-		PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Dialog, "Notifications" ), "The bell opens its popover." );
-		CoreChecks.Check( app.LastError is null, $"The popover builds without contained failures: {app.LastError}" );
-		Capture( "popover" );
-		CoreChecks.Check( HasNode( semantics, AccessibilityRole.Button, "Restart now" ), "A notification's own buttons show on its row in the popover, without opening it." );
-		Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( "Waiting", StringComparison.Ordinal ) == true, "Waiting tab" );
-		PumpUntil( window, semantics, () => !HasText( semantics, "Download finished" ), "The Waiting tab keeps only what waits." );
-		Capture( "popover-waiting" );
-		UiInput.PressKey( window, Nodes( semantics ).First( node => node.Role == AccessibilityRole.Dialog ), Key.Escape, KeyModifiers.None );
-		PumpUntil( window, semantics, () => !HasNode( semantics, AccessibilityRole.Dialog, "Notifications" ), "Escape closes the popover." );
+			// The popover under the bell.
+			Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( "Notifications, ", StringComparison.Ordinal ) == true && node.Name.EndsWith( " unread", StringComparison.Ordinal ), "bell" );
+			PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Dialog, "Notifications" ), "The bell opens its popover." );
+			CoreChecks.Check( app.LastError is null, $"The popover builds without contained failures: {app.LastError}" );
+			Capture( "popover" );
+			CoreChecks.Check( ui.OnUi( () => HasNode( semantics, AccessibilityRole.Button, "Restart now" ) ), "A notification's own buttons show on its row in the popover, without opening it." );
+			Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( "Waiting", StringComparison.Ordinal ) == true, "Waiting tab" );
+			PumpUntil( window, semantics, () => !HasText( semantics, "Download finished" ), "The Waiting tab keeps only what waits." );
+			Capture( "popover-waiting" );
+			ui.OnUi( () => UiInput.PressKey( window, Nodes( semantics ).First( node => node.Role == AccessibilityRole.Dialog ), Key.Escape, KeyModifiers.None ) );
+			PumpUntil( window, semantics, () => !HasNode( semantics, AccessibilityRole.Dialog, "Notifications" ), "Escape closes the popover." );
 
-		// Banners: a chat's question with its card, and a plain update.
-		feed.Post( new( "GitHub", "Checks passed on antopilo/Lokn#89 Banner" ) { Source = "github", Tone = NotificationTone.Success, Project = "antopilo/Lokn" } );
-		feed.Post( new( chats[0].Title, "Your input is needed" ) { PanelId = chats[0].PanelId, Source = "conversations.chat", Tone = NotificationTone.Attention } );
-		PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Group, "New notifications" ) && HasName( semantics, chats[0].Title + " is waiting for you" ), "A banner announces each notification, a chat's question answered in it." );
-		CoreChecks.Check( app.LastError is null, $"The banners build without contained failures: {app.LastError}" );
-		Capture( "banners" );
+			// Banners: a chat's question with its card, and a plain update.
+			ui.OnUi( () =>
+			{
+				feed.Post( new( "GitHub", "Checks passed on antopilo/Lokn#89 Banner" ) { Source = "github", Tone = NotificationTone.Success, Project = "antopilo/Lokn" } );
+				feed.Post( new( chats[0].Title, "Your input is needed" ) { PanelId = chats[0].PanelId, Source = "conversations.chat", Tone = NotificationTone.Attention } );
+			} );
+			PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Group, "New notifications" ) && HasName( semantics, chats[0].Title + " is waiting for you" ), "A banner announces each notification, a chat's question answered in it." );
+			CoreChecks.Check( app.LastError is null, $"The banners build without contained failures: {app.LastError}" );
+			Capture( "banners" );
 
-		while ( Nodes( semantics ).FirstOrDefault( node => node.Role == AccessibilityRole.Button && node.Name == "Close notification" ) is { } close )
-		{
-			Click( window, semantics, node => node.Id == close.Id, "Close notification" );
-			Pump( window );
-		}
+			while ( ui.OnUi( () => Nodes( semantics ).FirstOrDefault( node => node.Role == AccessibilityRole.Button && node.Name == "Close notification" ) ) is { } close )
+			{
+				Click( window, semantics, node => node.Id == close.Id, "Close notification" );
+				Pump( window );
+			}
 
-		// Narrow: the list alone with its filters as tabs, a picked notification in its place with a way back.
-		window.Size = new( 560, 900 );
-		PumpUntil( window, semantics, () => !HasNode( semantics, AccessibilityRole.Group, "Filters" ) && HasNode( semantics, AccessibilityRole.Group, "Show" ),
-			"A narrow page hides the rail and shows its filters as tabs over the list." );
-		CoreChecks.Check( HasNode( semantics, AccessibilityRole.Button, "Restart now" ), "A notification's own buttons show on its row in the page's list." );
-		Capture( "page-narrow" );
-		Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.Contains( "Refactor auth flow, Done.", StringComparison.Ordinal ) == true, "Refactor auth flow" );
-		PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Button, "Back to notifications" ) && !HasNode( semantics, AccessibilityRole.Group, "Show" ),
-			"A narrow page shows the picked notification in the list's place, with a way back." );
-		Capture( "page-narrow-reading" );
-		Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name == "Back to notifications", "Back" );
-		PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Group, "Show" ), "Back returns to the list." );
-		window.Size = new( 1060, 900 );
-		PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Group, "Show" ) && HasNode( semantics, AccessibilityRole.Group, "Notification" ),
-			"A medium page shows the list with filter tabs beside the reading pane." );
-		Capture( "page-medium" );
-
-		window.RequestClose();
-		Pump( window );
+			// Narrow: the list alone with its filters as tabs, a picked notification in its place with a way back.
+			ui.OnUi( () => window.Size = new( 560, 900 ) );
+			PumpUntil( window, semantics, () => !HasNode( semantics, AccessibilityRole.Group, "Filters" ) && HasNode( semantics, AccessibilityRole.Group, "Show" ),
+				"A narrow page hides the rail and shows its filters as tabs over the list." );
+			CoreChecks.Check( ui.OnUi( () => HasNode( semantics, AccessibilityRole.Button, "Restart now" ) ), "A notification's own buttons show on its row in the page's list." );
+			Capture( "page-narrow" );
+			Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name?.Contains( "Refactor auth flow, Done.", StringComparison.Ordinal ) == true, "Refactor auth flow" );
+			PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Button, "Back to notifications" ) && !HasNode( semantics, AccessibilityRole.Group, "Show" ),
+				"A narrow page shows the picked notification in the list's place, with a way back." );
+			Capture( "page-narrow-reading" );
+			Click( window, semantics, node => node.Role == AccessibilityRole.Button && node.Name == "Back to notifications", "Back" );
+			PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Group, "Show" ), "Back returns to the list." );
+			ui.OnUi( () => window.Size = new( 1060, 900 ) );
+			PumpUntil( window, semantics, () => HasNode( semantics, AccessibilityRole.Group, "Show" ) && HasNode( semantics, AccessibilityRole.Group, "Notification" ),
+				"A medium page shows the list with filter tabs beside the reading pane." );
+			Capture( "page-medium" );
+		} );
 		Console.WriteLine( "PASS notification page with filters and reading pane, popover with tabs, banners with questions answered in place." );
 	}
 
@@ -262,11 +265,11 @@ internal static class NotificationViewChecks
 	private static void PumpUntil( Window window, SemanticAdapter semantics, Func<bool> predicate, string what )
 	{
 		var timeout = System.Diagnostics.Stopwatch.StartNew();
-		while ( !predicate() )
+		while ( !UiTestLoop.Invoke( predicate ) )
 		{
 			if ( timeout.Elapsed > TimeSpan.FromSeconds( 20 ) )
 			{
-				var shown = string.Join( " | ", Nodes( semantics ).Select( node => node.Name ).Where( name => name is { Length: > 0 } ).Distinct() );
+				var shown = UiTestLoop.Invoke( () => string.Join( " | ", Nodes( semantics ).Select( node => node.Name ).Where( name => name is { Length: > 0 } ).Distinct() ) );
 				CoreChecks.Check( false, $"{what} (timed out; showing: {shown[..Math.Min( shown.Length, 3000 )]})" );
 			}
 			Pump( window );
@@ -275,12 +278,5 @@ internal static class NotificationViewChecks
 	}
 
 	/// <summary>Settles layout and accessibility delivery.</summary>
-	private static void Pump( Window window )
-	{
-		for ( var index = 0; index < SettleFrames; index++ )
-		{
-			window.Pump( 0.016 );
-			Thread.Sleep( 10 );
-		}
-	}
+	private static void Pump( Window window ) => UiTestLoop.PumpFrames( window, SettleFrames );
 }

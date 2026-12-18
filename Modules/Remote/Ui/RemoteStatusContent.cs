@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Remote;
 
@@ -45,7 +46,6 @@ public sealed class RemoteStatusContent( PanelContext context, RemoteModule modu
 			Cursor = Cursor.Pointer,
 			AccessibilityName = $"{label}. {client.StatusText} Open Remote access.",
 			OnClick = Open,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, Open ), new( Key.Space, KeyModifiers.None, Open )],
 			HoverStyle = new Style { BackgroundColor = theme.Hover, },
 			Children =
 			[
@@ -59,7 +59,7 @@ public sealed class RemoteStatusContent( PanelContext context, RemoteModule modu
 		return new Row
 		{
 			AlignItems = AlignItems.Center,
-			Children = [button, Cell.Mount<ConfirmDialogInput, ConfirmDialog>( "pairing-confirm", dialog )],
+			Children = [button, Cell.Mount<ConfirmDialogInput, ConfirmDialog>( dialog, "pairing-confirm" )],
 		};
 	}
 }

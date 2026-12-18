@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -47,6 +48,9 @@ internal static class WindowControls
 			return new Row { Key = "window-controls" };
 
 		var isMaximized = window.State == WindowState.Maximized;
+		var maximize = BuildControl( isMaximized ? "Restore" : "Maximize", isMaximized ? RestoreGlyph : MaximizeGlyph,
+			() => window.State = window.State == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized, height );
+		maximize.MaximizesWindow = true;
 		var close = BuildControl( "Close", CloseGlyph, window.RequestClose, height, isClose: true );
 		close.BorderTopRightRadius = cornerRadius;
 		return new Row
@@ -56,8 +60,7 @@ internal static class WindowControls
 			Children =
 			[
 				BuildControl( "Minimize", MinimizeGlyph, () => window.State = WindowState.Minimized, height ),
-				BuildControl( isMaximized ? "Restore" : "Maximize", isMaximized ? RestoreGlyph : MaximizeGlyph,
-					() => window.State = window.State == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized, height ),
+				maximize,
 				close,
 			],
 		};
@@ -75,11 +78,6 @@ internal static class WindowControls
 		Focusable = true,
 		AccessibilityName = label,
 		OnClick = action,
-		KeyBindings =
-		[
-			new KeyBinding( Key.Enter, KeyModifiers.None, action ),
-			new KeyBinding( Key.Space, KeyModifiers.None, action ),
-		],
 		HoverStyle = new Style
 		{
 			BackgroundColor = isClose ? CloseHighlight : Theme.Current.CaptionHover,

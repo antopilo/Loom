@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -89,7 +90,6 @@ internal sealed partial class GitContent
 				Handle = _dialogEntry,
 				AutoFocus = true,
 				Value = _dialogText,
-				Controlled = true,
 				AccessibilityName = dialog.Title,
 				MinHeight = theme.ControlHeight,
 				Padding = new Edges( 0, theme.Spacing ),
@@ -109,12 +109,12 @@ internal sealed partial class GitContent
 		// A confirmation starts on Cancel, so Enter never deletes by accident.
 		cancel.AutoFocus = dialog.Value is null;
 		var accept = theme.BuildButton( dialog.Accept, () => _context.Run( AcceptDialog ) );
-		accept.BackgroundColor = (dialog.IsDestructive ? theme.Error : theme.Accent).WithAlpha( 0.22 );
+		accept.BackgroundColor = (dialog.IsDestructive ? theme.Error : theme.Accent).WithOpacity( 0.22 );
 		accept.Color = dialog.IsDestructive ? theme.Error : theme.Text;
 		children.Add( new Row
 		{
 			Gap = theme.Spacing,
-			JustifyContent = JustifyContent.FlexEnd,
+			JustifyContent = JustifyContent.End,
 			Children = [cancel, accept],
 		} );
 
@@ -129,10 +129,10 @@ internal sealed partial class GitContent
 			Bottom = 0,
 			AlignItems = AlignItems.Center,
 			JustifyContent = JustifyContent.Center,
-			BackgroundColor = theme.Panel.WithAlpha( ScrimOpacity ),
+			BackgroundColor = theme.Panel.WithOpacity( ScrimOpacity ),
 			AccessibilityRole = AccessibilityRole.Group,
 			AccessibilityName = dialog.Title,
-			KeyBindings = [new( Key.Escape, KeyModifiers.None, () => _context.Run( CancelDialog ) )],
+			OnKeyDown = e => { if ( e.Is( Key.Escape, KeyModifiers.None ) ) { _context.Run( CancelDialog ); return true; } return false; },
 			Children =
 			[
 				new Container
@@ -145,7 +145,7 @@ internal sealed partial class GitContent
 					BorderColor = theme.Border,
 					BorderWidth = theme.BorderWidth,
 					BorderRadius = theme.Radius + 3,
-					BoxShadow = new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithAlpha( 0.35 ) },
+					BoxShadow = new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithOpacity( 0.35 ) },
 					AccessibilityRole = AccessibilityRole.Group,
 					AccessibilityName = dialog.Title,
 					Children = children,

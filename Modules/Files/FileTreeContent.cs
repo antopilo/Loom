@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Files;
 
@@ -276,7 +277,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 			Height = RowHeight,
 			FlexShrink = 0,
 			FlexDirection = FlexDirection.Row,
-			JustifyContent = JustifyContent.FlexStart,
+			JustifyContent = JustifyContent.Start,
 			AlignSelf = AlignSelf.Stretch,
 			AlignItems = AlignItems.Center,
 			Gap = theme.Spacing * 0.75,
@@ -287,11 +288,6 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 			Cursor = Cursor.Pointer,
 			AccessibilityName = entry.IsFolder ? $"{entry.Name} folder, {(isOpen ? "open" : "closed")}" : entry.Name,
 			OnClick = Activate,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Activate ),
-				new( Key.Space, KeyModifiers.None, Activate ),
-			],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			Children =
@@ -308,7 +304,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 					TextWrap = TextWrap.NoWrap,
 					TextTrimming = TextTrimming.Ellipsis,
 				},
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				// A file shows its state's letter; a folder that holds changes shows a dot.
 				.. state is not { } marked || marked == FileState.Ignored ? Array.Empty<Blob>()
 					: entry.IsFolder
@@ -359,7 +355,6 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 			Cursor = Cursor.Pointer,
 			AccessibilityName = name,
 			OnClick = Run,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, Run ), new( Key.Space, KeyModifiers.None, Run )],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			Children = [new Text { Content = glyph, FontFamily = IconFont, FontSize = 13, Color = theme.Muted }],

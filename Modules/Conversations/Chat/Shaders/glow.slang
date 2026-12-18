@@ -4,7 +4,7 @@
 // Parameter 1: the light's color (straight alpha).
 // Parameter 2: x = seconds per lap, y = tail length as a share of the lap, z = steady glow (0 to 1), w = overall strength (0 to 1).
 // Parameter 3: x = how far the light fades inward from the border, in layout units.
-#include "goo_effect.slang"
+#include "goo.slang"
 
 float roundedBox(float2 p, float2 half, float radius)
 {
@@ -12,12 +12,12 @@ float roundedBox(float2 p, float2 half, float radius)
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
 
-float4 gooEffect(float2 uv, float4 source, float4 backdrop)
+float4 gooShader(float2 uv, float4 source, float4 backdrop)
 {
-    float4 box = gooParameter(0);
-    float4 color = gooParameter(1);
-    float4 motion = gooParameter(2);
-    float width = max(gooParameter(3).x, 0.5);
+    float4 box = gooParam(0);
+    float4 color = gooParam(1);
+    float4 motion = gooParam(2);
+    float width = max(gooParam(3).x, 0.5);
     float2 size = max(box.xy, float2(1.0, 1.0));
     float2 p = uv * size - size * 0.5;
     float2 half = size * 0.5 - box.w;
@@ -37,7 +37,7 @@ float4 gooEffect(float2 uv, float4 source, float4 backdrop)
         along = p.x > 0.0 ? w + (p.y + half.y) : 2.0 * w + h + (half.y - p.y);
     float angle = along / (2.0 * (w + h));
     // The head runs clockwise; points behind it light up less the further back they are.
-    float head = frac(gooElapsedSeconds() / max(motion.x, 0.1));
+    float head = frac(gooTime() / max(motion.x, 0.1));
     float behind = frac(head - angle);
     // A short fade ahead of the head softens its front; the head itself stays at full light, so the light shows no notch where it starts.
     float tail = max(exp(-behind / max(motion.y, 0.01)), exp(-(1.0 - behind) / 0.008));

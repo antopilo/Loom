@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Markdown;
 
 namespace Lokn.Modules.Chat;
@@ -66,7 +67,7 @@ public sealed partial class ChatContent
 		// The image sits in a card like Tern's: its name, the scale it shows at and an expand button over a dark stage; clicking opens it full size.
 		var original = _imageSizes.TryGetValue( key, out var known ) ? known : (source.Width, source.Height);
 		var card = MediaCard.Build( "image:" + key, ComputeImageName( block ), source, original, () => context.Run( () => UpdateViewing( key ) ) );
-		return Cell.Mount<RevealInput, Reveal>( "image:" + key, new( card, isNew ) );
+		return _skipReveal ? card : MountReveal( card, isNew, "image:" + key );
 	}
 
 	/// <summary>Gets the name an image shows under: its own file name when the block has one, else "image" with its format.</summary>
@@ -146,14 +147,42 @@ public sealed partial class ChatContent
 		return images;
 	}
 
+	/// <summary>When true during headless checks, returns image and viewer content directly without wrapping in <see cref="Reveal"/>.</summary>
+	private bool _skipReveal;
+
+	/// <summary>Evaluates <paramref name="build"/> with image and viewer content returned directly without <see cref="Reveal"/> wrappers.</summary>
+	internal T BuildUnwrappedMedia<T>( Func<T> build )
+	{
+		_skipReveal = true;
+		try
+		{
+			return build();
+		}
+		finally
+		{
+			_skipReveal = false;
+		}
+	}
+
+	/// <summary>Mounts <paramref name="content"/> inside <see cref="Reveal"/>, or returns it unwrapped during <see cref="BuildUnwrappedMedia{T}"/>.</summary>
+	private Blob MountReveal( Blob content, bool animate, string key, double delayMs = 0, bool cover = false, bool blur = false ) =>
+		_skipReveal ? content : Cell.Mount<RevealInput, Reveal>( new( content, animate, delayMs, cover, blur ), key );
+
 	/// <summary>Builds the image being viewed full size over the whole chat, fading in as it opens; a click or Escape closes it.</summary>
 	private Blob? BuildViewer()
+	{
+		var content = BuildViewerContent();
+		return content is null ? null : MountReveal( content, true, "image-viewer:" + _viewing, cover: true );
+	}
+
+	/// <summary>Builds the full-size viewer button without <see cref="Reveal"/> animation wrapping.</summary>
+	internal Blob? BuildViewerContent()
 	{
 		if ( _viewing is not { } key || _fullImage is not { } source )
 			return null;
 
 		void Close() => context.Run( () => UpdateViewing( null ) );
-		var viewer = new Button
+		return new Button
 		{
 			Key = "image-viewer",
 			Position = PositionType.Absolute,
@@ -166,20 +195,16 @@ public sealed partial class ChatContent
 			JustifyContent = JustifyContent.Center,
 			Focusable = true,
 			Cursor = Cursor.Pointer,
-			BackgroundColor = Theme.Current.Panel.WithAlpha( ViewerBackdropOpacity ),
+			BackgroundColor = Theme.Current.Panel.WithOpacity( ViewerBackdropOpacity ),
 			AccessibilityName = "Close image",
 			OnClick = Close,
-			KeyBindings =
-			[
-				new( Key.Escape, KeyModifiers.None, Close ),
-				new( Key.Enter, KeyModifiers.None, Close ),
-			],
+			OnKeyDown = e => { if ( e.Is( Key.Escape, KeyModifiers.None ) ) { Close(); return true; } return false; },
 			Children =
 			[
 				new Image
 				{
 					Source = source,
-					Fit = ImageFit.Contain,
+					Fit = ContentFit.Contain,
 					Width = Length.Percent( 100 ),
 					Height = Length.Percent( 100 ),
 					// A small image stays sharp at its own size rather than being blown up.
@@ -188,8 +213,6 @@ public sealed partial class ChatContent
 				},
 			],
 		};
-		// The viewer mounts only while open, so each image opened enters once.
-		return Cell.Mount<RevealInput, Reveal>( "image-viewer:" + key, new( viewer, true, Cover: true ) );
 	}
 
 	/// <summary>Opens an image full size once its decode off the UI thread arrives, or closes the viewer when the key is null; the full image is released on close.</summary>
@@ -207,7 +230,7 @@ public sealed partial class ChatContent
 				ImageSource? source = null;
 				try
 				{
-					source = ImageSource.Decode( Convert.FromBase64String( data ) );
+					source = ImageSource.FromBytes( Convert.FromBase64String( data ) );
 				}
 				catch ( Exception )
 				{
@@ -245,7 +268,7 @@ public sealed partial class ChatContent
 		File.WriteAllBytes( path, encoded );
 		try
 		{
-			return ImageSource.LoadThumbnail( path, ThumbnailMaxWidth, ThumbnailPixels );
+			return ImageSource.FromFile( path, ImageDecodeOptions.Thumbnail( ThumbnailMaxWidth, ThumbnailPixels ) );
 		}
 		finally
 		{

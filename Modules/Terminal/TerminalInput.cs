@@ -96,8 +96,8 @@ internal static partial class TerminalInput
 	/// <param name="translate">Names the character a key types in the active layout, with Shift and with AltGr, or on macOS what Option types as text.</param>
 	internal static string? EncodeKey( Key key, KeyModifiers modifiers, bool isApplicationCursor, bool isNewLineMode, Func<Key, KeyChord, string?> translate )
 	{
-		var parameter = 1 + (modifiers.Shift ? 1 : 0) + (modifiers.Alt ? 2 : 0) + (modifiers.Ctrl ? 4 : 0);
-		var escape = modifiers.Alt ? "\x1b" : "";
+		var parameter = 1 + (modifiers.HasShift ? 1 : 0) + (modifiers.HasAlt ? 2 : 0) + (modifiers.HasCtrl ? 4 : 0);
+		var escape = modifiers.HasAlt ? "\x1b" : "";
 		switch ( key )
 		{
 			case Key.Up:
@@ -129,33 +129,33 @@ internal static partial class TerminalInput
 			case Key.Enter or Key.KeypadEnter:
 				return escape + (isNewLineMode ? "\r\n" : "\r");
 			case Key.Tab:
-				if ( modifiers.Ctrl )
+				if ( modifiers.HasCtrl )
 					return null;
 
-				return modifiers.Shift ? "\x1b[Z" : escape + "\t";
+				return modifiers.HasShift ? "\x1b[Z" : escape + "\t";
 			case Key.Backspace:
-				return escape + (modifiers.Ctrl ? "\b" : "\x7f");
+				return escape + (modifiers.HasCtrl ? "\b" : "\x7f");
 			case Key.Escape:
 				return escape + "\x1b";
 		}
 
-		if ( !modifiers.Ctrl && !modifiers.Alt )
+		if ( !modifiers.HasCtrl && !modifiers.HasAlt )
 			return null;
 
 		// AltGr arrives as Ctrl+Alt; when the layout types a character with it, that character comes as text input. On macOS, Option alone stands for
 		// AltGr, and it is Meta, as Alt is elsewhere, for every key the layout does not need it for.
 		if ( OperatingSystem.IsMacOS()
-			? !modifiers.Ctrl && translate( key, modifiers.Shift ? KeyChord.ShiftAltGraph : KeyChord.AltGraph ) is { Length: > 0 }
-			: modifiers.Ctrl && modifiers.Alt && translate( key, KeyChord.AltGraph ) is { Length: > 0 } )
+			? !modifiers.HasCtrl && translate( key, modifiers.HasShift ? KeyChord.ShiftAltGraph : KeyChord.AltGraph ) is { Length: > 0 }
+			: modifiers.HasCtrl && modifiers.HasAlt && translate( key, KeyChord.AltGraph ) is { Length: > 0 } )
 			return null;
 
-		if ( modifiers.Ctrl )
+		if ( modifiers.HasCtrl )
 		{
 			var typed = translate( key, KeyChord.Control );
 			return typed is { Length: 1 } && ComputeControl( typed[0] ) is { } control ? escape + control : null;
 		}
 
-		return translate( key, modifiers.Shift ? KeyChord.Shift : KeyChord.Plain ) is { Length: > 0 } text ? escape + text : null;
+		return translate( key, modifiers.HasShift ? KeyChord.Shift : KeyChord.Plain ) is { Length: > 0 } text ? escape + text : null;
 	}
 
 	/// <summary>Translates modified character keys. Goo supplies committed text separately.</summary>
@@ -279,7 +279,7 @@ internal static partial class TerminalInput
 	/// <param name="isSgr">Whether the SGR encoding is active.</param>
 	internal static string? EncodePointer( int button, KeyModifiers modifiers, int column, int row, bool isRelease, bool isSgr )
 	{
-		var code = button + (modifiers.Shift ? 4 : 0) + (modifiers.Alt ? 8 : 0) + (modifiers.Ctrl ? 16 : 0);
+		var code = button + (modifiers.HasShift ? 4 : 0) + (modifiers.HasAlt ? 8 : 0) + (modifiers.HasCtrl ? 16 : 0);
 		if ( isSgr )
 			return $"\x1b[<{code};{column + 1};{row + 1}{(isRelease ? 'm' : 'M')}";
 

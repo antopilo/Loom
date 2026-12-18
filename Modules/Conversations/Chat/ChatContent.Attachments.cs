@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -109,7 +110,7 @@ public sealed partial class ChatContent
 		{
 			Key = key,
 			Source = source,
-			Fit = ImageFit.Contain,
+			Fit = ContentFit.Contain,
 			Width = Math.Max( 1, Math.Round( source.Width * scale ) ),
 			AspectRatio = ( double )source.Width / source.Height,
 			MaxWidth = Length.Percent( 100 ),
@@ -117,7 +118,7 @@ public sealed partial class ChatContent
 			AccessibilityName = Path.GetFileName( path ),
 		};
 		Blob shown = number > 0 ? new Container { MaxWidth = Length.Percent( 100 ), Children = [image, BuildImageNumber( number )] } : image;
-		return Cell.Mount<RevealInput, Reveal>( key, new( shown, _loadedThumbnails.Remove( path ) ) );
+		return Cell.Mount<RevealInput, Reveal>( new( shown, _loadedThumbnails.Remove( path ) ), key );
 	}
 
 	/// <summary>Builds the badge in an image's top-left corner with the number the prompt refers to it by, such as <c>#1</c>.</summary>
@@ -129,7 +130,7 @@ public sealed partial class ChatContent
 		Top = 3,
 		Padding = new Edges( 0, 4 ),
 		BorderRadius = Theme.Current.Radius,
-		BackgroundColor = Theme.Current.Panel.WithAlpha( 0.85 ),
+		BackgroundColor = Theme.Current.Panel.WithOpacity( 0.85 ),
 		Color = Theme.Current.AnsiMagenta,
 		FontSize = ViewStyle.SmallSize,
 		FontWeight = 600,
@@ -151,7 +152,7 @@ public sealed partial class ChatContent
 			ImageSource? source = null;
 			try
 			{
-				source = ImageSource.LoadThumbnail( path, ThumbnailWidth * ThumbnailDensity, ThumbnailHeight * ThumbnailDensity, lifetime );
+				source = ImageSource.FromFile( path, ImageDecodeOptions.Thumbnail( ThumbnailWidth * ThumbnailDensity, ThumbnailHeight * ThumbnailDensity ), lifetime );
 			}
 			catch ( Exception )
 			{
@@ -258,14 +259,9 @@ public sealed partial class ChatContent
 		} );
 		context.Post( () =>
 		{
-			if ( result.Status == FileDialogStatus.Success )
-			{
-				UpdateAttach( result.Paths );
-			}
-			else if ( result.Status != FileDialogStatus.Cancelled )
-			{
-				session.UpdateStatus( $"Could not open the file chooser: {result.Error}" );
-			}
+			var paths = result.Select( file => file.LocalPath ).Where( path => path is not null ).Cast<string>().ToArray();
+			if ( paths.Length > 0 )
+				UpdateAttach( paths );
 		} );
 	}
 
@@ -275,33 +271,40 @@ public sealed partial class ChatContent
 		if ( context.App.Window?.Clipboard is not { } clipboard )
 			return;
 
-		var formats = clipboard.GetFormats();
-		if ( formats.HasFiles && clipboard.ReadFiles() is { Status: ClipboardReadStatus.Success } files )
+		_ = PasteAsync( clipboard );
+	}
+
+	/// <summary>Reads files, an image, or text from the clipboard and attaches or pastes it on the UI thread.</summary>
+	private async Task PasteAsync( WindowClipboard clipboard )
+	{
+		var data = await clipboard.ReadAsync( ["text/uri-list", "image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"], context.Lifetime );
+		if ( data is { Uris.Count: > 0 } )
 		{
-			UpdateAttach( files.Paths );
-			return;
+			var paths = data.Uris.Where( uri => uri.IsFile ).Select( uri => uri.LocalPath ).ToArray();
+			if ( paths.Length > 0 )
+			{
+				context.Post( () => UpdateAttach( paths ) );
+				return;
+			}
 		}
-		if ( formats.HasImage )
+		if ( data is { Representations.Count: > 0 } )
 		{
-			var image = clipboard.ReadImage();
-			if ( image.Status == ClipboardReadStatus.Success )
+			var image = data.Representations.FirstOrDefault( rep => rep.ContentType.StartsWith( "image/", StringComparison.OrdinalIgnoreCase ) );
+			if ( !image.Bytes.IsEmpty )
 			{
-				UpdateAttach( [SaveClipboardImage( image )] );
+				var saved = SaveClipboardImage( image );
+				context.Post( () => UpdateAttach( [saved] ) );
+				return;
 			}
-			else
-			{
-				session.UpdateStatus( $"Could not paste the image: {image.Error}" );
-			}
-			return;
 		}
 
-		var text = clipboard.ReadText();
-		if ( text.Status == ClipboardReadStatus.Success && text.Text.Length > 0 )
-			_composer.Execute( new TextCommand( TextCommandKind.Paste, text.Text.ReplaceLineEndings( "\n" ), false ) );
+		var text = await clipboard.ReadTextAsync( context.Lifetime );
+		if ( text is { Length: > 0 } )
+			context.Post( () => _composer.Execute( new TextCommand( TextCommandKind.Paste, text.ReplaceLineEndings( "\n" ), false ) ) );
 	}
 
 	/// <summary>Writes a pasted image beside this conversation's other local data so Omp can read it by path.</summary>
-	private string SaveClipboardImage( ClipboardImage image )
+	private string SaveClipboardImage( TransferRepresentation image )
 	{
 		var extension = image.ContentType switch
 		{
@@ -319,14 +322,18 @@ public sealed partial class ChatContent
 	}
 
 	/// <summary>Accepts files dragged from outside the window.</summary>
-	private static DragEffect QueryFileDrop( DragEvent item ) => item.Data.Value is NativeFileDrop ? DragEffect.Copy : DragEffect.None;
+	private static DragEffect QueryFileDrop( DragEvent item ) => item.Data.Value is TransferData { Uris.Count: > 0 } ? DragEffect.Copy : DragEffect.None;
 
 	/// <summary>Highlights the composer while files hover over it and attaches them on drop.</summary>
 	private void UpdateFileDrop( DragEvent item )
 	{
 		var isOver = item.Kind is DragEventKind.Enter or DragEventKind.Move;
-		if ( item.Kind == DragEventKind.Drop && item.Data.Value is NativeFileDrop { IsPreview: false } drop )
-			UpdateAttach( drop.Paths );
+		if ( item.Kind == DragEventKind.Drop && !item.IsPreview && item.Data.Value is TransferData { Uris.Count: > 0 } drop )
+		{
+			var paths = drop.Uris.Where( uri => uri.IsFile ).Select( uri => uri.LocalPath ).ToArray();
+			if ( paths.Length > 0 )
+				UpdateAttach( paths );
+		}
 		if ( isOver == _isFileDragOver )
 			return;
 
@@ -368,8 +375,8 @@ public sealed partial class ChatContent
 		remove.Color = Theme.Current.Muted;
 		var number = isLeaving ? 0 : ComputeImageNumber( _attachments, path );
 		var chip = BuildComposerThumbnail( path, remove, number ) ?? BuildTypedFileChip( path, remove, number );
-		var exit = Reveal.BuildExit( "chip:" + path, Cell.Mount<RevealInput, Reveal>( "chip-reveal", new( chip, true ) ), isLeaving );
-		exit.LayoutTransition = new( ChatMotion.SlowMs, ChatMotion.Ease );
+		var exit = Reveal.BuildExit( "chip:" + path, Cell.Mount<RevealInput, Reveal>( new( chip, true ), "chip-reveal" ), isLeaving );
+		exit.LayoutTransition = new( TimeSpan.FromMilliseconds( ChatMotion.SlowMs ), ChatMotion.Ease );
 		return exit;
 	}
 
@@ -378,7 +385,7 @@ public sealed partial class ChatContent
 
 	/// <summary>Builds a square thumbnail of an attached image with its number and its remove button in the corners, or null for a file that is not a
 	/// loaded image.</summary>
-	private Blob? BuildComposerThumbnail( string path, Blob remove, int number )
+	private Blob? BuildComposerThumbnail( string path, Button remove, int number )
 	{
 		if ( !_thumbnailExtensions.Contains( Path.GetExtension( path ), StringComparer.OrdinalIgnoreCase ) )
 			return null;
@@ -413,7 +420,7 @@ public sealed partial class ChatContent
 			AccessibilityName = Path.GetFileName( path ),
 			Children =
 			[
-				new Image { Source = source, Fit = ImageFit.Cover, Width = Length.Percent( 100 ), Height = Length.Percent( 100 ) },
+				new Image { Source = source, Fit = ContentFit.Cover, Width = Length.Percent( 100 ), Height = Length.Percent( 100 ) },
 				remove,
 				.. number > 0 ? new Blob[] { BuildImageNumber( number ) } : [],
 			],

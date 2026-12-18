@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Tests;
 
@@ -199,15 +200,26 @@ internal static class SettingsChecks
 		CoreChecks.Check( app.Load( new ShellModule() ), "The shell settings register." );
 		CoreChecks.Check( app.Settings.Get( ShellSettings.Backdrop ) == ShellSettings.MicaBackdrop, "Mica is the built-in shell backdrop." );
 
-		var window = new Window { Transparent = true };
+		var window = new Window { Backdrop = WindowBackdrop.Mica };
 		ShellBackdrop.Apply( window, ShellSettings.AcrylicBackdrop );
-		CoreChecks.Check( window.Backdrop == WindowBackdrop.Blur && window.WindowsBackdrop.Material == WindowsBackdropMaterial.Acrylic
+		CoreChecks.Check( window.Backdrop == WindowBackdrop.Blurred
 			&& ShellBackdrop.Alpha( ShellSettings.AcrylicBackdrop, 40 ) == 0.4,
 			"Acrylic enables the native blur and the chosen surface opacity." );
 		ShellBackdrop.Apply( window, ShellSettings.NoBackdrop );
-		CoreChecks.Check( window.Backdrop == WindowBackdrop.None && window.Background == Theme.Current.Canvas
+		CoreChecks.Check( window.Backdrop == WindowBackdrop.Transparent && window.Background == Theme.Current.Canvas
 			&& ShellBackdrop.Alpha( ShellSettings.NoBackdrop, 40 ) == 1,
-			"Turning the backdrop off restores an opaque native window and ignores the opacity settings." );
+			"Turning the backdrop off restores an opaque canvas on a transparent window and ignores the opacity settings." );
+		ShellBackdrop.IsSupported = false;
+		try
+		{
+			ShellBackdrop.Apply( window, ShellSettings.NoBackdrop );
+			CoreChecks.Check( window.Backdrop == WindowBackdrop.Opaque && window.Background == Theme.Current.Canvas,
+				"Unsupported hosts select an opaque window surface." );
+		}
+		finally
+		{
+			ShellBackdrop.IsSupported = true;
+		}
 		app.Shutdown();
 	}
 

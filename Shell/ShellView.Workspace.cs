@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -122,7 +123,7 @@ internal sealed partial class ShellView
 			children.Add( new Container
 			{
 				Key = "drop-preview",
-				BackgroundColor = Theme.Current.Drop.WithAlpha( PreviewOpacity ),
+				BackgroundColor = Theme.Current.Drop.WithOpacity( PreviewOpacity ),
 				BorderColor = Theme.Current.Accent,
 				BorderWidth = Theme.Current.BorderWidth,
 				BorderRadius = PaneRadius,
@@ -161,7 +162,7 @@ internal sealed partial class ShellView
 	/// <param name="host">The paired host the panel works on, or null.</param>
 	private Blob BuildControlsStrip( bool isOverlaid, LoknHost? host = null )
 	{
-		var children = new List<Blob> { Window.DragRegion( new Container { Key = "window-drag", FlexGrow = 1 } ) };
+		var children = new List<Blob> { new Container { Key = "window-drag", FlexGrow = 1, DragsWindow = true } };
 		if ( host is not null )
 			children.Add( BuildHostChip( host, isFloating: false ) );
 		children.Add( WindowControls.Build( Host, PaneHeaderHeight, PaneRadius ) );
@@ -210,19 +211,10 @@ internal sealed partial class ShellView
 	/// <summary>Captures and crops Goo's current scene when no native provider is available.</summary>
 	private static async Task<PanelCaptureImage> CaptureSceneAsync( Window window, PanelCaptureRegion region, CancellationToken cancellation )
 	{
-		var status = window.RequestCapture();
-		if ( status != WindowCaptureRequestStatus.Accepted )
-			throw new InvalidOperationException( $"Loom could not start a panel capture ({status})." );
-
-		var deadline = DateTime.UtcNow + TimeSpan.FromSeconds( 2 );
-		WindowCapture? capture;
-		while ( (capture = window.PollCapture()) is null )
-		{
-			if ( DateTime.UtcNow >= deadline )
-				throw new InvalidOperationException( "Loom's panel capture did not finish." );
-			await Task.Delay( 15, cancellation );
-		}
-
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource( cancellation );
+		timeout.CancelAfter( TimeSpan.FromSeconds( 2 ) );
+		var capture = await window.CaptureAsync( timeout.Token )
+			?? throw new InvalidOperationException( "Loom's panel capture did not finish." );
 		return await Task.Run( () => EncodeRegion( capture, region ), cancellation );
 	}
 
@@ -280,7 +272,7 @@ internal sealed partial class ShellView
 			BorderRadius = Theme.Current.Radius,
 			BackgroundColor = isMenuOpen ? Theme.Current.Hover : Theme.Current.Raised,
 			Opacity = isVisible ? 1 : 0,
-			TransitionMs = HighlightFadeMs,
+			TransitionDuration = TimeSpan.FromMilliseconds( HighlightFadeMs ),
 			TransitionProperties = [TransitionProperty.Opacity, TransitionProperty.BackgroundColor],
 			Cursor = panel is null ? Cursor.Pointer : Cursor.Move,
 			HoverStyle = new Style
@@ -299,11 +291,13 @@ internal sealed partial class ShellView
 				if ( pointer.Button == PointerButton.Secondary )
 					Open();
 			},
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Open ),
-				new( Key.Space, KeyModifiers.None, Open ),
-			],
+			OnKeyDown = e =>
+			{
+				if ( !e.Is( Key.Enter, KeyModifiers.None ) && !e.Is( Key.Space, KeyModifiers.None ) )
+					return false;
+				Open();
+				return true;
+			},
 			DragSource = panel is null ? null : new DragSource(
 				_ => new DragData( new PanelDrag( _app.Panels, panel.Id ), DragEffect.Move ),
 				_ => UpdateDropPreview( null ) ),
@@ -352,7 +346,7 @@ internal sealed partial class ShellView
 			Key = $"empty:{pane.Id}",
 			Handle = handle,
 			Overflow = Overflow.Hidden,
-			BackgroundColor = theme.Panel.WithAlpha( PanelAlpha ),
+			BackgroundColor = theme.Panel.WithOpacity( PanelAlpha ),
 			BorderColor = ComputeOutline( pane, isSplit ),
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = PaneRadius,
@@ -390,11 +384,6 @@ internal sealed partial class ShellView
 			Focusable = true,
 			AccessibilityName = $"Open {title} here",
 			OnClick = Choose,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Choose ),
-				new( Key.Space, KeyModifiers.None, Choose ),
-			],
 			Children =
 			[
 				new Text { Content = glyph, FontFamily = TitleBar.CaptionFont.Family, FontSize = StarterGlyphSize, Color = theme.Text },
@@ -429,17 +418,17 @@ internal sealed partial class ShellView
 			// With a header, or the window controls' strip, it lies over this room at the top.
 			Padding = HasPaneHeaders || pane.Id == _controlsPaneId ? new Edges( PaneHeaderHeight, 0, 0, 0 ) : new Edges( 0, 0, 0, 0 ),
 			Overflow = Overflow.Hidden,
-			BackgroundColor = Theme.Current.Panel.WithAlpha( PanelAlpha ),
+			BackgroundColor = Theme.Current.Panel.WithOpacity( PanelAlpha ),
 			// A panel waiting for the user keeps a calm, thicker outline until the user activates it.
 			BorderColor = isWaiting ? Theme.Current.Attention : ComputeOutline( pane, isSplit ),
 			BorderWidth = isWaiting ? Theme.Current.BorderWidth * 2 : Theme.Current.BorderWidth,
 			BorderRadius = PaneRadius,
 			// The outline eases in when the panel starts waiting and settles quickly once the user activates it.
-			TransitionMs = isWaiting ? AttentionFadeMs : HighlightFadeMs,
+			TransitionDuration = TimeSpan.FromMilliseconds( isWaiting ? AttentionFadeMs : HighlightFadeMs ),
 			TransitionProperties = [TransitionProperty.BorderColor, TransitionProperty.Opacity],
 			// A panel a workspace switch brings back fades in while it slides from the full area into its pane.
 			Opacity = 1,
-			LayoutTransition = _resize is null && !_isSidebarResized ? new( _app.Settings.Get( ShellSettings.MoveDuration ), Easing.EaseOut ) : null,
+			LayoutTransition = _resize is null && !_isSidebarResized ? new( TimeSpan.FromMilliseconds( _app.Settings.Get( ShellSettings.MoveDuration ) ), Easing.EaseOut ) : null,
 			OnPointerDown = _ => _app.Panels.Activate( session.Info.Id ),
 			OnPointerMove = item => UpdateGripZone( pane.Id, handle, item ),
 			OnPointerLeave = _ => ReleaseGripZone( pane.Id ),
@@ -506,7 +495,7 @@ internal sealed partial class ShellView
 					Width = HostDotSize,
 					Height = HostDotSize,
 					BorderRadius = HostDotSize / 2.0,
-					BackgroundColor = isFilled ? color : color.WithAlpha( 0 ),
+					BackgroundColor = isFilled ? color : color.WithOpacity( 0 ),
 					BorderColor = color,
 					BorderWidth = theme.BorderWidth,
 				},
@@ -564,7 +553,7 @@ internal sealed partial class ShellView
 			JustifyContent = JustifyContent.Center,
 			Gap = theme.Spacing,
 			Padding = theme.Spacing * 3,
-			BackgroundColor = theme.Panel.WithAlpha( HostOverlayAlpha ),
+			BackgroundColor = theme.Panel.WithOpacity( HostOverlayAlpha ),
 			AccessibilityRole = AccessibilityRole.Group,
 			AccessibilityName = title,
 			Children = children,
@@ -619,7 +608,7 @@ internal sealed partial class ShellView
 	/// <summary>Mounts a panel's content under whether it is on screen (<see cref="LiveMotion.IsShown"/>), the same way shown or hidden, so the panel keeps
 	/// its state as layouts change and its continuous motion runs only while it is seen.</summary>
 	private static Blob BuildPanelSurface( PanelSession session, bool isShown ) =>
-		LiveMotion.IsShown.Scope( isShown, () => Mount<PanelSurface>( session.Info.Id.ToString(), () => new( session ) ) );
+		LiveMotion.IsShown.Scope( isShown, () => Cell.Mount( () => new PanelSurface( session ), session.Info.Id.ToString() ) );
 
 	/// <summary>Gets whether a modal window, such as Search or a popup panel, covers the workspace.</summary>
 	private bool IsWorkspaceCovered => _isPaletteOpen || _app.Popups.Top is not null;
@@ -710,13 +699,20 @@ internal sealed partial class ShellView
 				_resize = null;
 				Rebuild();
 			},
-			KeyBindings =
-			[
-				new( isHorizontal ? Key.Left : Key.Up, KeyModifiers.None,
-					() => _app.Panels.UpdateSplitRatio( split.Id, split.Ratio - ResizeStep ) ),
-				new( isHorizontal ? Key.Right : Key.Down, KeyModifiers.None,
-					() => _app.Panels.UpdateSplitRatio( split.Id, split.Ratio + ResizeStep ) ),
-			],
+			OnKeyDown = e =>
+			{
+				if ( e.Is( isHorizontal ? Key.Left : Key.Up, KeyModifiers.None ) )
+				{
+					_app.Panels.UpdateSplitRatio( split.Id, split.Ratio - ResizeStep );
+					return true;
+				}
+				if ( e.Is( isHorizontal ? Key.Right : Key.Down, KeyModifiers.None ) )
+				{
+					_app.Panels.UpdateSplitRatio( split.Id, split.Ratio + ResizeStep );
+					return true;
+				}
+				return false;
+			},
 			Children =
 			[
 				new Container
@@ -725,8 +721,8 @@ internal sealed partial class ShellView
 					Width = isHorizontal ? DividerLineWidth : Length.Auto,
 					Height = isHorizontal ? Length.Auto : DividerLineWidth,
 					BorderRadius = DividerLineWidth / 2.0,
-					BackgroundColor = Theme.Current.Accent.WithAlpha( isHighlighted ? 1 : 0 ),
-					TransitionMs = HighlightFadeMs,
+					BackgroundColor = Theme.Current.Accent.WithOpacity( isHighlighted ? 1 : 0 ),
+					TransitionDuration = TimeSpan.FromMilliseconds( HighlightFadeMs ),
 					TransitionProperties = [TransitionProperty.BackgroundColor],
 				},
 			],

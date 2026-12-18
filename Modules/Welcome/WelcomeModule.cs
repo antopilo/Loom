@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules;
 
@@ -79,7 +80,6 @@ internal sealed class WelcomeContent( PanelContext context ) : PanelContent
 				new TextEntry
 				{
 					Value = _scratch.Value,
-					Controlled = true,
 					Placeholder = "Type something — it stays when you move this panel",
 					AccessibilityName = "Workspace scratch text",
 					Padding = new Edges( 0, Theme.Current.Spacing ),

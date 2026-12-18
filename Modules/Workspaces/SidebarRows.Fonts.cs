@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Workspaces;
 
@@ -42,7 +43,7 @@ public sealed partial class SidebarRows
 			?? throw new InvalidOperationException( $"The Workspaces module lacks its font {file}." );
 		var bytes = new byte[stream.Length];
 		stream.ReadExactly( bytes );
-		var font = new FontSource( family, weight, italic, bytes, 0, variations );
+		var font = FontSource.FromMemory( family, bytes, weight, italic, 0, variations );
 		font.Register();
 		return font;
 	}

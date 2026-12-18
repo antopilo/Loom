@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Account;
 
@@ -138,7 +139,7 @@ internal sealed class AccountView : GuardedCell<AccountModule>
 						new Text { Content = artifact.Url.AbsoluteUri, Color = theme.Muted, Selectable = true, TextWrap = TextWrap.Wrap },
 					],
 				},
-				theme.BuildButton( "Copy link", () => service.App?.Window?.Clipboard.WriteText( artifact.Url.AbsoluteUri ) ),
+				theme.BuildButton( "Copy link", () => _ = service.App?.Window?.Clipboard.WriteTextAsync( artifact.Url.AbsoluteUri ) ),
 				theme.BuildButton( isPrivate ? "Make public" : "Make private", () => Change( service, artifact.Id, async () =>
 				{
 					var changed = await service.SetVisibilityAsync( artifact.Id, isPrivate ? ArtifactVisibility.Public : ArtifactVisibility.Private ).ConfigureAwait( false );

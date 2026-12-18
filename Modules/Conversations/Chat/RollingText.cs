@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -127,7 +128,7 @@ internal sealed class RollingText : GuardedCell<RollingTextInput>
 
 		_layers = [.. layers];
 		_text = input.Text;
-		_progress.Play( 0, 1, Motion.Tween( ChatMotion.BaseMs, ChatMotion.Ease ) );
+		_progress.Play( 0, 1, Motion.Tween( TimeSpan.FromMilliseconds( ChatMotion.BaseMs ), ChatMotion.Ease ) );
 	}
 
 	/// <summary>Builds the label at rest, or its change at the current progress.</summary>
@@ -171,7 +172,7 @@ internal sealed class RollingText : GuardedCell<RollingTextInput>
 			run.Left = 0;
 			run.Top = 0;
 			run.Opacity = Lerp( layer.FromOpacity, layer.ToOpacity, progress );
-			run.Transform = new PanelTransform { TranslateY = Lerp( layer.FromOffset, layer.ToOffset, progress ) };
+			run.Transform = new Transform { TranslateY = Lerp( layer.FromOffset, layer.ToOffset, progress ) };
 			runs.Add( run );
 		}
 
@@ -189,7 +190,7 @@ internal sealed class RollingText : GuardedCell<RollingTextInput>
 			children.Add( BuildStill( input, _text![^_suffix..] ) );
 		return new Row
 		{
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			FlexGrow = input.Grow ? 1 : 0,
 			FlexShrink = input.Shrink ? 1 : 0,
 			MinWidth = 0,
@@ -208,7 +209,7 @@ internal sealed class RollingText : GuardedCell<RollingTextInput>
 			text.TextMaxLines = Math.Max( 1, input.MaxLines );
 			text.TextTrimming = TextTrimming.Ellipsis;
 			text.Opacity = Lerp( layer.FromOpacity, layer.ToOpacity, progress );
-			text.Transform = new PanelTransform { TranslateY = Lerp( layer.FromOffset, layer.ToOffset, progress ) };
+			text.Transform = new Transform { TranslateY = Lerp( layer.FromOffset, layer.ToOffset, progress ) };
 			// The incoming text, last, sizes the label; outgoing ones lie over it.
 			if ( index < _layers.Length - 1 )
 			{
@@ -269,18 +270,23 @@ internal sealed class RollingText : GuardedCell<RollingTextInput>
 	private string ComputeRun( string text ) => text[_prefix..(text.Length - _suffix)];
 
 	/// <summary>Measures a text's single-line width in the label's font, in logical pixels.</summary>
-	private double Measure( RollingTextInput input, string text ) => text.Length == 0 ? 0 : Host.MeasureText( text, BuildMeasureStyle( input ) );
+	private static double Measure( RollingTextInput input, string text ) => text.Length == 0 ? 0 : Text.Measure( text, BuildMeasureStyle( input ) ).Width;
 
 	/// <summary>Measures the characters of a text between two positions, negative when the end comes first.</summary>
-	private double MeasureBetween( RollingTextInput input, string text, int start, int end ) => start <= end
+	private static double MeasureBetween( RollingTextInput input, string text, int start, int end ) => start <= end
 		? Measure( input, text[start..end] )
 		: -Measure( input, text[end..start] );
 
 	/// <summary>Builds the font declarations a run is measured with; an inherited family is measured in the theme's font.</summary>
-	private static Text BuildMeasureStyle( RollingTextInput input )
+	private static Style BuildMeasureStyle( RollingTextInput input )
 	{
-		var style = BuildText( input, "" );
-		style.FontFamily = input.FontFamily ?? Theme.Current.FontFamily;
+		var style = new Style
+		{
+			FontSize = input.FontSize,
+			FontFamily = input.FontFamily ?? Theme.Current.FontFamily,
+		};
+		if ( input.FontWeight is { } weight )
+			style.FontWeight = weight;
 		return style;
 	}
 

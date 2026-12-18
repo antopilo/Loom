@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -49,12 +50,12 @@ internal sealed class Reveal : GuardedCell<RevealInput>
 		if ( !input.Animate )
 			return;
 
-		_opacity = AnimateValue( 0.0 );
-		_offset = AnimateValue( new Point { X = 0, Y = ChatMotion.Rise } );
+		_opacity = Animate( 0.0 );
+		_offset = Animate( new Point { X = 0, Y = ChatMotion.Rise } );
 		// The blur is a layer over the content that fades away; Goo blurs what is behind an element, not the element itself.
 		if ( input.Blur && !input.Cover && Motion.TimeScale > 0 )
 		{
-			_blur = AnimateValue( 1.0 );
+			_blur = Animate( 1.0 );
 			_hasBlurHolder = true;
 		}
 	}
@@ -65,16 +66,16 @@ internal sealed class Reveal : GuardedCell<RevealInput>
 		if ( _opacity is null || _offset is null )
 			return;
 
-		var spec = Motion.Tween( ChatMotion.BaseMs, ChatMotion.Ease );
+		var spec = Motion.Tween( TimeSpan.FromMilliseconds( ChatMotion.BaseMs ), ChatMotion.Ease );
 		if ( Input.DelayMs > 0 )
-			spec = Motion.Delay( Input.DelayMs, spec );
+			spec = Motion.Delay( TimeSpan.FromMilliseconds( Input.DelayMs ), spec );
 		_opacity.To( 1.0, spec );
 		_offset.To( new Point { X = 0, Y = 0 }, spec );
 		if ( _blur is not null )
 		{
 			_blur.To( 0.0, spec );
 			// The blur layer costs a pass every frame while present, so it leaves once the entrance has played.
-			After( (Input.DelayMs + ChatMotion.BaseMs) / Motion.TimeScale + ChatMotion.FastMs, () =>
+			After( TimeSpan.FromMilliseconds( (Input.DelayMs + ChatMotion.BaseMs) / Motion.TimeScale + ChatMotion.FastMs ), () =>
 			{
 				_blur = null;
 				Rebuild();
@@ -87,8 +88,7 @@ internal sealed class Reveal : GuardedCell<RevealInput>
 	{
 		var wrapper = new Container
 		{
-			OpacityAnim = _opacity,
-			TranslateAnim = _offset,
+			Animated = new AnimatedStyle { Opacity = _opacity, Translate = _offset },
 			Children = [input.Content],
 		};
 		if ( input.Cover )
@@ -115,7 +115,7 @@ internal sealed class Reveal : GuardedCell<RevealInput>
 					Right = 0,
 					Bottom = 0,
 					BackdropBlur = EnterBlur,
-					OpacityAnim = _blur,
+					Animated = new AnimatedStyle { Opacity = _blur },
 				},
 			],
 		};
@@ -130,8 +130,8 @@ internal sealed class Reveal : GuardedCell<RevealInput>
 	{
 		Key = key,
 		Opacity = isLeaving ? 0 : 1,
-		Transform = isLeaving ? new PanelTransform { TranslateY = ChatMotion.Rise } : new PanelTransform(),
-		TransitionMs = ChatMotion.FastMs,
+		Transform = isLeaving ? new Transform { TranslateY = ChatMotion.Rise } : new Transform(),
+		TransitionDuration = TimeSpan.FromMilliseconds( ChatMotion.FastMs ),
 		TransitionEasing = ChatMotion.Ease,
 		TransitionProperties = [TransitionProperty.Opacity, TransitionProperty.Transform],
 		Children = [content],

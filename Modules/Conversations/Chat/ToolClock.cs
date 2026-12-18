@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -24,7 +25,7 @@ internal sealed class ToolClock : GuardedCell<ToolClockInput>
 	protected override void InputChanged( ToolClockInput input )
 	{
 		if ( input.Ended is null )
-			_timer ??= Every( TickMs, () => _tick.Value++ );
+			_timer ??= Every( TimeSpan.FromMilliseconds( TickMs ), () => _tick.Value++ );
 		else
 		{
 			_timer?.Dispose();

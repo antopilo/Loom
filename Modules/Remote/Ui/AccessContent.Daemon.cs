@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Remote;
 
@@ -50,7 +51,7 @@ internal sealed partial class AccessContent
 		yield return BuildParagraph( $"The daemon runs another build of Loom ({client.HostVersion ?? "an older one"}; this window runs {RemoteProtocol.AppVersion}). "
 			+ "Restart it to update; that stops its running agent turns.", theme.Attention );
 		var restart = theme.BuildButton( "Restart daemon", () => _context.Run( client.RestartDaemon ) );
-		restart.AlignSelf = AlignSelf.FlexStart;
+		restart.AlignSelf = AlignSelf.Start;
 		yield return restart;
 	}
 
@@ -132,10 +133,10 @@ internal sealed partial class AccessContent
 				new Shape
 				{
 					Path = VectorPath.Parse( path.ToString(), new ElementRect { Width = total, Height = total } ),
-					Fit = ShapeFit.Contain,
+					Fit = ContentFit.Contain,
 					Width = pixels,
 					Height = pixels,
-					Fill = new VectorPaint( QrColors.Dark ),
+					Fill = new Paint( QrColors.Dark ),
 				},
 			],
 		};

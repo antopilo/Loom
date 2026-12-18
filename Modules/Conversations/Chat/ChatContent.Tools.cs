@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Git;
 using Lokn.Modules.Markdown;
@@ -97,7 +98,7 @@ public sealed partial class ChatContent
 	private Blob BuildStep( string key, Blob step, bool isThinking, bool joinsAbove, bool joinsBelow, double gapAbove )
 	{
 		var enters = _shownSteps.Add( key ) && (_isRowEntering || _isRowLive);
-		var rail = Cell.Mount<StepRailInput, StepRail>( "step-rail", new( isThinking, joinsAbove, joinsBelow, gapAbove, enters ) );
+		var rail = Cell.Mount<StepRailInput, StepRail>( new( isThinking, joinsAbove, joinsBelow, gapAbove, enters ), "step-rail" );
 		return new Container { Key = "step:" + key, Children = [rail, step] };
 	}
 
@@ -108,7 +109,7 @@ public sealed partial class ChatContent
 		var id = ReadText( block, "id" );
 		var isNew = _shownTools.Add( id ) && _isRowLive;
 		// A tool joining a run on screen waits for the line to reach it, then sharpens into place.
-		return Cell.Mount<RevealInput, Reveal>( key, new( BuildToolBody( key, id, block ), isNew, isNew ? StepRail.GrowMs : 0, Blur: true ) );
+		return MountReveal( BuildToolBody( key, id, block ), isNew, key, isNew ? StepRail.GrowMs : 0, blur: true );
 	}
 
 	/// <summary>Builds the tool's card, todo list, or line with its status mark, diffs, images and opened details.</summary>
@@ -171,19 +172,19 @@ public sealed partial class ChatContent
 		};
 		var head = new List<Blob>
 		{
-			Cell.Mount<RevealInput, Reveal>( markKey, new( markContent, isMarkChanged ) ),
+			MountReveal( markContent, isMarkChanged, markKey ),
 			toggle,
 		};
 		if ( name == "eval" && ReadText( arguments, "language" ) is { Length: > 0 } language )
 			head.Add( ChatIcons.BuildBadge( language ) );
 		// Finished tools stay quiet and running ones spin; only failures need words.
 		if ( status == "Failed" )
-			head.Add( Cell.Mount<RevealInput, Reveal>( "tool-failed", new( new Text { Content = status, Color = Theme.Current.Error, FontSize = ViewStyle.SmallSize, FlexShrink = 0, }, isMarkChanged ) ) );
+			head.Add( MountReveal( new Text { Content = status, Color = Theme.Current.Error, FontSize = ViewStyle.SmallSize, FlexShrink = 0, }, isMarkChanged, "tool-failed" ) );
 		// An edit of one file names it on this line, so its diff card below shows only the code, and its counts sit at this line's end.
 		var isOneFile = path.Length > 0 && diffs.Count == 1;
 		if ( isOneFile )
 		{
-			head.Add( new Spacer() );
+			head.Add( new Container { FlexGrow = 1 } );
 			if ( diffs[0].Added > 0 )
 				head.Add( new Text { Content = $"+{diffs[0].Added:N0}", Color = Theme.Current.Success, FontFamily = ViewStyle.CodeFontFamily, FontSize = ViewStyle.SmallSize, FlexShrink = 0 } );
 			if ( diffs[0].Removed > 0 )

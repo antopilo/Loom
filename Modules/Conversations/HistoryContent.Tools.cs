@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Projects;
 using Lokn.Modules.Workspaces;
@@ -206,7 +207,7 @@ internal sealed partial class HistoryContent
 			AlignItems = AlignItems.Center,
 			Gap = ToolGap,
 			Padding = new Edges( 0, 0, 0, FadeWidth ),
-			BackgroundGradient = isRevealed && children.Count > 0 ? new LinearGradient( 90, [theme.Hover.WithAlpha( 0 ), theme.Hover, theme.Hover, theme.Hover] ) : null,
+			BackgroundGradient = isRevealed && children.Count > 0 ? new LinearGradient( 90, [theme.Hover.WithOpacity( 0 ), theme.Hover, theme.Hover, theme.Hover] ) : null,
 			Children = children,
 		};
 		Blob? atRest = mark is not null && !(isRevealed && children.Count > 0)
@@ -231,7 +232,7 @@ internal sealed partial class HistoryContent
 			Height = ToolSize,
 			FlexShrink = 0,
 			AlignItems = AlignItems.Center,
-			JustifyContent = JustifyContent.FlexEnd,
+			JustifyContent = JustifyContent.End,
 			Children = atRest is null ? [overlay] : [atRest, overlay],
 		};
 	}
@@ -254,7 +255,7 @@ internal sealed partial class HistoryContent
 	}
 
 	/// <summary>Builds the thread the chat shows while its agent works, sewing along the Loom weft.</summary>
-	private static Blob BuildWorkingMark() => Cell.Mount( "working", () => new StitchMark() );
+	private static Blob BuildWorkingMark() => Cell.Mount( () => new StitchMark(), "working" );
 
 	/// <summary>Builds the muted pin of a pinned task at rest.</summary>
 	private static Text BuildPinMark()

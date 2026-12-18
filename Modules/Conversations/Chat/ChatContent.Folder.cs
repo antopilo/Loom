@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Git;
 using Lokn.Modules.Projects;
@@ -49,7 +50,7 @@ public sealed partial class ChatContent
 					AlignItems = AlignItems.Center,
 					Gap = Theme.Current.Spacing / 4,
 					MinWidth = 0,
-					Children = [BuildBranchIcon(), Cell.Mount<RollingTextInput, RollingText>( "conversation-branch-name", new( head, ViewStyle.SmallSize, Theme.Current.Muted ) { FontFamily = ViewStyle.FontFamily } )],
+					Children = [BuildBranchIcon(), Cell.Mount<RollingTextInput, RollingText>( new( head, ViewStyle.SmallSize, Theme.Current.Muted ) { FontFamily = ViewStyle.FontFamily }, "conversation-branch-name" )],
 				},
 			];
 			rail.Add( branch );
@@ -95,7 +96,7 @@ public sealed partial class ChatContent
 
 	/// <summary>Builds a small piece of text for the line under the prompt that rolls to its new value when it changes, such as a count.</summary>
 	private static Blob BuildRailRolling( string key, string content, Color color ) =>
-		Cell.Mount<RollingTextInput, RollingText>( key, new( content, ViewStyle.SmallSize, color ) { FontFamily = ViewStyle.FontFamily, Shrink = false } );
+		Cell.Mount<RollingTextInput, RollingText>( new( content, ViewStyle.SmallSize, color ) { FontFamily = ViewStyle.FontFamily, Shrink = false }, key );
 
 	/// <summary>Defines the branch icon's view box in logical pixels.</summary>
 	private const double BranchBox = 12;
@@ -111,15 +112,11 @@ public sealed partial class ChatContent
 	private static Shape BuildBranchIcon() => new()
 	{
 		Path = BranchIcon,
-		Fit = ShapeFit.Contain,
+		Fit = ContentFit.Contain,
 		Width = ViewStyle.SmallSize,
 		Height = ViewStyle.SmallSize,
 		FlexShrink = 0,
-		Stroke = new VectorStroke( 1.1, Theme.Current.Muted )
-		{
-			Cap = StrokeCap.Round,
-			Join = StrokeJoin.Round,
-		},
+		Stroke = new Stroke( new Paint( Theme.Current.Muted ), 1.1, cap: StrokeCap.Round, join: StrokeJoin.Round ),
 	};
 
 	/// <summary>Gets the Git module while it is on, or null; looked up on each use, so turning Git on or off takes effect at once.</summary>
@@ -173,14 +170,8 @@ public sealed partial class ChatContent
 		} );
 		context.Post( () =>
 		{
-			if ( result.Status == FileDialogStatus.Success && result.Paths.FirstOrDefault() is { } directory )
-			{
+			if ( result.FirstOrDefault()?.LocalPath is { } directory )
 				UpdateDirectory( directory );
-			}
-			else if ( result.Status != FileDialogStatus.Cancelled )
-			{
-				session.UpdateStatus( $"Could not open the folder chooser: {result.Error}" );
-			}
 		} );
 	}
 

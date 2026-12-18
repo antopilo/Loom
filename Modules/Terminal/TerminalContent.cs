@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Terminal;
 
@@ -105,7 +106,7 @@ internal sealed partial class TerminalContent : PanelContent
 		_isIdle = _startsIdle;
 		_terminal = new( InitialColumns, InitialRows, context.App.Settings.Get( TerminalModule.Scrollback ) );
 		_terminal.Replied += Write;
-		_terminal.Copied += text => context.App.Window?.Clipboard.WriteText( text );
+		_terminal.Copied += text => _ = context.App.Window?.Clipboard.WriteTextAsync( text );
 		_terminal.Prompted += () => _isIdle = true;
 		module.Terminals.Add( this );
 	}

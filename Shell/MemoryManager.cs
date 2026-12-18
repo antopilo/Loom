@@ -35,7 +35,7 @@ internal sealed class MemoryManager
 	{
 		var generation = Interlocked.Increment( ref _generation );
 		_timer?.Dispose();
-		_timer = isFocused ? null : new Timer( _ => _window.Post( () =>
+		_timer = isFocused ? null : new Timer( _ => Application.Post( () =>
 		{
 			if ( Volatile.Read( ref _generation ) == generation )
 				TrimMemory();

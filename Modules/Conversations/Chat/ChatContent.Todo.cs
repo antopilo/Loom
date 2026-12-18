@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -153,13 +154,16 @@ public sealed partial class ChatContent
 	/// <summary>Builds one task: its status mark beside its text, emphasized while active and struck through once settled.</summary>
 	private static Row BuildTodoTask( TodoTask task )
 	{
-		var mark = ChatIcons.BuildTaskMark( task.State );
-		// The mark centers on the first line of text, which may wrap.
-		mark.Margin = new Edges( (ChatStyle.BodySize * ChatStyle.BodyLineHeight - ChatIcons.MarkSize) / 2, 0, 0, 0 );
+		var mark = new Container
+		{
+			// The mark centers on the first line of text, which may wrap.
+			Margin = new Edges( (ChatStyle.BodySize * ChatStyle.BodyLineHeight - ChatIcons.MarkSize) / 2, 0, 0, 0 ),
+			Children = [ChatIcons.BuildTaskMark( task.State )],
+		};
 		var isSettled = task.State is TaskState.Done or TaskState.Dropped;
 		return new Row
 		{
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			FlexShrink = 0,
 			Gap = Theme.Current.Spacing,
 			AccessibilityName = $"{task.Content}, {task.State switch
@@ -190,7 +194,7 @@ public sealed partial class ChatContent
 
 	/// <summary>Builds a finished-over-total count that rolls up as tasks finish.</summary>
 	private static Blob BuildTodoCount( string key, IEnumerable<TodoTask> tasks ) =>
-		Cell.Mount<RollingTextInput, RollingText>( key, new( ComputeTodoCount( tasks ), ViewStyle.SmallSize, Theme.Current.Muted ) { FontFamily = ViewStyle.FontFamily, Shrink = false } );
+		Cell.Mount<RollingTextInput, RollingText>( new( ComputeTodoCount( tasks ), ViewStyle.SmallSize, Theme.Current.Muted ) { FontFamily = ViewStyle.FontFamily, Shrink = false }, key );
 
 	/// <summary>Formats finished over total tasks, such as "2/5".</summary>
 	private static string ComputeTodoCount( IEnumerable<TodoTask> tasks )

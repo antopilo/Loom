@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Remote;
 
@@ -109,7 +110,7 @@ internal sealed partial class AccessContent
 					_module.CancelSwitch();
 					_version.Value++;
 				} ) );
-				cancel.AlignSelf = AlignSelf.FlexStart;
+				cancel.AlignSelf = AlignSelf.Start;
 				yield return cancel;
 			}
 			yield break;
@@ -154,7 +155,6 @@ internal sealed partial class AccessContent
 				Cursor = Cursor.Pointer,
 				AccessibilityName = isPicked ? $"{label}, selected" : label,
 				OnClick = Pick,
-				KeyBindings = [new( Key.Enter, KeyModifiers.None, Pick ), new( Key.Space, KeyModifiers.None, Pick )],
 				HoverStyle = new Style { BackgroundColor = isPicked ? theme.Raised : theme.Hover, Color = theme.Text },
 				FocusStyle = new Style { BorderColor = theme.Accent },
 				Children =
@@ -206,14 +206,13 @@ internal sealed partial class AccessContent
 				Key = "advanced",
 				FlexDirection = FlexDirection.Row,
 				AlignItems = AlignItems.Center,
-				AlignSelf = AlignSelf.FlexStart,
+				AlignSelf = AlignSelf.Start,
 				Gap = theme.Spacing / 2,
 				Color = theme.Muted,
 				Focusable = true,
 				Cursor = Cursor.Pointer,
 				AccessibilityName = "Advanced",
 				OnClick = Toggle,
-				KeyBindings = [new( Key.Enter, KeyModifiers.None, Toggle ), new( Key.Space, KeyModifiers.None, Toggle )],
 				HoverStyle = new Style { Color = theme.Text },
 				Children = [theme.BuildChevron( _isAdvancedOpen ), new Text { Content = "Advanced" }],
 			},
@@ -399,7 +398,7 @@ internal sealed partial class AccessContent
 			_version.Value++;
 			_ = WithdrawPairingAsync( client );
 		} ) );
-		done.AlignSelf = AlignSelf.FlexStart;
+		done.AlignSelf = AlignSelf.Start;
 		yield return done;
 	}
 

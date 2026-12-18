@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Markdown;
 
 namespace Lokn.Modules.Chat;
@@ -68,7 +69,7 @@ public sealed partial class ChatContent
 				Height = ConnectorIconSize,
 				FlexShrink = 0,
 				BorderRadius = theme.Radius,
-				Fit = ImageFit.Contain,
+				Fit = ContentFit.Contain,
 			},
 			_ => ChatIcons.BuildIcon( ChatIcons.ComputeToolGlyph( "mcp" ) ),
 		};
@@ -89,7 +90,7 @@ public sealed partial class ChatContent
 		{
 			Key = "connector-head",
 			AccessibilityName = $"{ComputeConnectorWords( server )} · {ComputeConnectorWords( tool )} · {status}",
-			AlignSelf = AlignSelf.FlexStart,
+			AlignSelf = AlignSelf.Start,
 			MaxWidth = Length.Percent( 100 ),
 			FlexDirection = FlexDirection.Row,
 			AlignItems = AlignItems.Center,
@@ -174,7 +175,7 @@ internal static class ConnectorIcons
 			ImageSource? source = null;
 			try
 			{
-				source = bytes is null ? null : ImageSource.Decode( bytes );
+				source = bytes is null ? null : ImageSource.FromBytes( bytes );
 			}
 			catch ( Exception error ) when ( error is FormatException or InvalidOperationException or ArgumentException or NotSupportedException )
 			{

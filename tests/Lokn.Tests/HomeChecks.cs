@@ -72,7 +72,7 @@ internal static class HomeChecks
 		CoreChecks.Check( store.ProjectStore.Projects( profile ).Any( item => item.Name == "tools" && item.Directory == tools ), "A new folder becomes a project named after it." );
 
 		Color[] palette = [Color.Parse( "#ff0000" ), Color.Parse( "#00ff00" ), Color.Parse( "#0000ff" ), Color.Parse( "#ffffff" )];
-		CoreChecks.Check( HomeLogo.Sample( palette, 0 ) == Color.FromNormalized( 1, 0, 0, 1 ) && HomeLogo.Sample( palette, 0.25 ) == Color.FromNormalized( 0, 1, 0, 1 )
+		CoreChecks.Check( HomeLogo.Sample( palette, 0 ) == Color.FromVector4( new( 1, 0, 0, 1 ) ) && HomeLogo.Sample( palette, 0.25 ) == Color.FromVector4( new( 0, 1, 0, 1 ) )
 			&& HomeLogo.Sample( palette, 1.25 ) == HomeLogo.Sample( palette, 0.25 ), "The logo gradient reaches each palette color and cycles." );
 		double Ring( HomeLogo.LogoPoint point ) => Math.Abs( Math.Sqrt( Math.Pow( point.X / HomeLogo.Scale - 32, 2 ) + Math.Pow( point.Y / HomeLogo.Scale - 32, 2 ) ) - HomeLogo.RingRadius );
 		double Weft( HomeLogo.LogoPoint point ) => HomeLogo.MeasureWeft( point.X / HomeLogo.Scale, point.Y / HomeLogo.Scale ).Distance;

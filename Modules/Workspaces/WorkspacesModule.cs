@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Workspaces;
 
@@ -54,9 +55,9 @@ public sealed partial class WorkspacesModule : ILoknModule, IPanelPlaces
 			.SearchProvider( "tasks", "Tasks", TasksSearchOrder, context => ListTasks( context.App ) )
 			.Service<IPanelPlaces>( this )
 			.Command( "next", "Workspaces: next workspace", context => SwitchBy( context.App, 1 ),
-				new( Key.Right, new KeyModifiers { Ctrl = true, Alt = true } ) )
+				new( Key.Right, KeyModifiers.Ctrl | KeyModifiers.Alt ) )
 			.Command( "previous", "Workspaces: previous workspace", context => SwitchBy( context.App, -1 ),
-				new( Key.Left, new KeyModifiers { Ctrl = true, Alt = true } ) )
+				new( Key.Left, KeyModifiers.Ctrl | KeyModifiers.Alt ) )
 			.Tool( "list",
 				"Lists the user's saved workspaces (named panel layouts such as Dev or Review) and which one is current.",
 				"""{ "type": "object", "properties": {}, "additionalProperties": false }""",

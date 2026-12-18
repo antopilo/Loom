@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Remote;
 
@@ -79,7 +80,6 @@ public sealed partial class StreamContent
 					{
 						Key = "filter",
 						Value = _filter,
-						Controlled = true,
 						Placeholder = "Filter…",
 						AccessibilityName = "Filter windows",
 						Width = 200,
@@ -180,11 +180,6 @@ public sealed partial class StreamContent
 			Cursor = Cursor.Pointer,
 			AccessibilityName = $"Stream {window.Title}, {details}",
 			OnClick = Start,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Start ),
-				new( Key.Space, KeyModifiers.None, Start ),
-			],
 			HoverStyle = new Style { BackgroundColor = theme.Hover, },
 			FocusStyle = new Style { BorderColor = theme.Accent, },
 			Children =
@@ -226,7 +221,7 @@ public sealed partial class StreamContent
 		Children =
 		[
 			preview?.Picture is { } picture
-				? new Image { Source = picture, Fit = ImageFit.Contain, Width = Length.Percent( 100 ), Height = Length.Percent( 100 ), }
+				? new Image { Source = picture, Fit = ContentFit.Contain, Width = Length.Percent( 100 ), Height = Length.Percent( 100 ), }
 				: new Text
 				{
 					Content = preview is null || !preview.IsLoaded ? "Loading…" : preview.IsMinimized ? "Minimized" : "No preview",
@@ -240,7 +235,7 @@ public sealed partial class StreamContent
 	private Blob BuildIcon( CaptureWindow window, bool isScreen, Theme theme )
 	{
 		if ( !isScreen && _icons.GetValueOrDefault( window.Process ) is { } icon )
-			return new Image { Source = icon, Fit = ImageFit.Contain, Width = IconSide, Height = IconSide, FlexShrink = 0, };
+			return new Image { Source = icon, Fit = ContentFit.Contain, Width = IconSide, Height = IconSide, FlexShrink = 0, };
 
 		var name = window.Process.Length > 0 ? window.Process : window.Title;
 		return new Container
@@ -336,7 +331,7 @@ public sealed partial class StreamContent
 		try
 		{
 			if ( preview?.Jpeg is { Length: > 0 } jpeg )
-				picture = ImageSource.Decode( jpeg );
+				picture = ImageSource.FromBytes( jpeg );
 			if ( preview?.Icon is { } pixels && pixels.Length == WindowPreviews.IconSize * WindowPreviews.IconSize * 4 )
 				icon = new ImageSource( WindowPreviews.IconSize, WindowPreviews.IconSize, pixels );
 		}

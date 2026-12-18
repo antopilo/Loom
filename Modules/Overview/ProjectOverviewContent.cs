@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Browser;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Projects;
@@ -209,7 +210,7 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 		// The page always sits in the same wrapper, so the fade runs from the page as it shows instead of starting it again hidden.
 		page.Key = "page";
 		page.Opacity = leaving is null ? 1 : 0;
-		page.TransitionMs = leaving is null ? 0 : LeaveMs;
+		page.TransitionDuration = TimeSpan.FromMilliseconds( leaving is null ? 0 : LeaveMs );
 		page.TransitionEasing = Easing.EaseOut;
 		page.TransitionProperties = [TransitionProperty.Opacity];
 		var children = new List<Blob> { page };
@@ -224,8 +225,8 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 					Top = bar.Y - box.Y,
 					Width = bar.Width,
 					HitTestSelf = false,
-					Transform = new PanelTransform { TranslateY = _isLanded.Value ? Math.Max( 0, box.Height - LandedInset - bar.Height - (bar.Y - box.Y) ) : 0 },
-					TransitionMs = LeaveMs,
+					Transform = new Transform { TranslateY = _isLanded.Value ? Math.Max( 0, box.Height - LandedInset - bar.Height - (bar.Y - box.Y) ) : 0 },
+					TransitionDuration = TimeSpan.FromMilliseconds( LeaveMs ),
 					TransitionEasing = Easing.EaseInOut,
 					TransitionProperties = [TransitionProperty.Transform],
 					Children = [BuildBarCopy( _leavingText )],
@@ -344,7 +345,6 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 					Key = "entry",
 					Handle = _promptBar,
 					Value = _prompt.Value,
-					Controlled = true,
 					Placeholder = $"Ask anything…   Enter: chat   {ShortcutLabels.Format( "Ctrl+Enter" )}: task",
 					PlaceholderColor = paper.Ink3,
 					AccessibilityName = $"Start a chat in {project.Name}",
@@ -361,7 +361,13 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 					FocusStyle = new Style { BorderColor = paper.Ink2 },
 					OnChange = value => _context.Run( () => _prompt.Value = value ),
 					OnSubmit = value => _context.Run( () => UpdateStart( host, project, value, isTask: false ) ),
-					KeyBindings = [new( Key.Enter, KeyModifiers.Primary, () => _context.Run( () => UpdateStart( host, project, _prompt.Value, isTask: true ) ) )],
+					OnKeyDown = e =>
+					{
+						if ( !e.Is( Key.Enter, KeyModifiers.Primary ) )
+							return false;
+						_context.Run( () => UpdateStart( host, project, _prompt.Value, isTask: true ) );
+						return true;
+					},
 				},
 			],
 		};
@@ -702,7 +708,7 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 			: number is not null ? new Text { Key = "number", Content = number, FontFamily = ViewStyle.CodeFontFamily, FontSize = 10, Color = BriefPaper.Current.Ink3, Padding = new Edges( 5, 0, 0, 0 ) }
 			: null;
 		Blob[] children = style == SectionStyle.Full ? [body]
-			: layout.IsWide ? [new Container { Key = "aside", Width = AsideWidth, FlexShrink = 0, AlignItems = title is null ? AlignItems.FlexEnd : AlignItems.Stretch,
+			: layout.IsWide ? [new Container { Key = "aside", Width = AsideWidth, FlexShrink = 0, AlignItems = title is null ? AlignItems.End : AlignItems.Stretch,
 				Padding = new Edges( 0, title is null ? 16 : 0, 0, 0 ), Children = aside is null ? [] : [aside] }, body]
 			: aside is null ? [body]
 			: [new Container { Key = "aside", Width = 30, FlexShrink = 0, Children = [aside] }, body];
@@ -710,7 +716,7 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 		{
 			Key = "section-row",
 			FlexDirection = FlexDirection.Row,
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			Padding = new Edges( isTop ? 44 : 0, 0, 0, 0 ),
 			Children = children,
 		};
@@ -744,7 +750,6 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 			Focusable = true,
 			AccessibilityName = name,
 			OnClick = Run,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, Run ), new( Key.Space, KeyModifiers.None, Run )],
 			Children =
 			[
 				icon,
@@ -788,7 +793,6 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 			Focusable = true,
 			AccessibilityName = name,
 			OnClick = Run,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, Run ), new( Key.Space, KeyModifiers.None, Run )],
 			Children =
 			[
 				new Row
@@ -803,7 +807,7 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 					],
 				},
 				new Text { Content = detail, FontSize = DetailSize, Color = paper.Ink2, MinWidth = 0, TextMaxLines = 1, TextTrimming = TextTrimming.Ellipsis },
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				new Text { Content = footnote, FontSize = DetailSize, Color = paper.Ink3, MinWidth = 0, TextMaxLines = 1, TextTrimming = TextTrimming.Ellipsis },
 			],
 		};
@@ -818,7 +822,7 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 		return new Button
 		{
 			Key = key,
-			AlignSelf = AlignSelf.FlexStart,
+			AlignSelf = AlignSelf.Start,
 			Padding = new Edges( 4, 10 ),
 			BorderRadius = theme.Radius,
 			BackgroundColor = Color.Transparent,
@@ -827,7 +831,6 @@ internal sealed partial class ProjectOverviewContent : PanelContent
 			Focusable = true,
 			AccessibilityName = label,
 			OnClick = Run,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, Run )],
 			Children = [new Text { Content = label, FontSize = DetailSize + 1, FontWeight = 600, Color = paper.Ink2 }],
 		};
 	}

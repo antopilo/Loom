@@ -151,9 +151,9 @@ internal static class TerminalChecks
 	{
 		static string? Encode( Key key, KeyModifiers modifiers, bool isApplication = false ) => TerminalInput.EncodeKey( key, modifiers, isApplication, false, Translate );
 
-		var ctrl = new KeyModifiers { Ctrl = true };
-		var alt = new KeyModifiers { Alt = true };
-		var shift = new KeyModifiers { Shift = true };
+		var ctrl = KeyModifiers.Ctrl;
+		var alt = KeyModifiers.Alt;
+		var shift = KeyModifiers.Shift;
 		CoreChecks.Check( Encode( Key.Up, KeyModifiers.None ) == "\x1b[A" && Encode( Key.Up, KeyModifiers.None, isApplication: true ) == "\x1bOA" && Encode( Key.Left, ctrl ) == "\x1b[1;5D", "Cursor keys follow DECCKM and carry modifiers." );
 		CoreChecks.Check( Encode( Key.F1, KeyModifiers.None ) == "\x1bOP" && Encode( Key.F5, KeyModifiers.None ) == "\x1b[15~" && Encode( Key.Delete, shift ) == "\x1b[3;2~", "Function and editing keys use xterm sequences." );
 		CoreChecks.Check( Encode( Key.C, ctrl ) == "\x03" && Encode( Key.LeftBracket, ctrl ) == "\x1b" && Encode( Key.Space, ctrl ) == "\0" && Encode( Key.X, alt ) == "\x1bx", "Ctrl makes control characters and Alt prefixes ESC." );
@@ -168,16 +168,16 @@ internal static class TerminalChecks
 				KeyChord.ShiftAltGraph => key == Key.Number7 ? "\\" : null,
 				_ => Translate( key, chord ),
 			};
-			var option = new KeyModifiers { Alt = true };
-			CoreChecks.Check( TerminalInput.EncodeKey( Key.L, option, false, false, Option ) is null && TerminalInput.EncodeKey( Key.Number7, new KeyModifiers { Alt = true, Shift = true }, false, false, Option ) is null,
+			var option = KeyModifiers.Alt;
+			CoreChecks.Check( TerminalInput.EncodeKey( Key.L, option, false, false, Option ) is null && TerminalInput.EncodeKey( Key.Number7, KeyModifiers.Alt | KeyModifiers.Shift, false, false, Option ) is null,
 				"Characters the layout types with Option, with or without Shift, are left to text input." );
-			CoreChecks.Check( TerminalInput.EncodeKey( Key.B, option, false, false, Option ) == "\u001bb" && TerminalInput.EncodeKey( Key.L, new KeyModifiers { Ctrl = true, Alt = true }, false, false, Option ) == "\x1b\x0c",
+			CoreChecks.Check( TerminalInput.EncodeKey( Key.B, option, false, false, Option ) == "\u001bb" && TerminalInput.EncodeKey( Key.L, KeyModifiers.Ctrl | KeyModifiers.Alt, false, false, Option ) == "\x1b\x0c",
 				"Option is Meta for keys the layout does not need it for, and with Ctrl." );
 			CoreChecks.Check( TerminalInput.TranslateKey( Key.Space, KeyChord.Plain ) == " " && Enumerable.Range( (int)Key.A, 26 ).All( key => TerminalInput.TranslateKey( (Key)key, KeyChord.Control ) is [>= 'a' and <= 'z'] ),
 				"The active macOS layout names the space and gives every letter key a Latin letter for Ctrl." );
 		}
 		else
-			CoreChecks.Check( TerminalInput.EncodeKey( Key.Q, new KeyModifiers { Ctrl = true, Alt = true }, false, false, ( key, chord ) => chord == KeyChord.AltGraph ? "@" : Translate( key, chord ) ) is null, "AltGr characters are left to text input." );
+			CoreChecks.Check( TerminalInput.EncodeKey( Key.Q, KeyModifiers.Ctrl | KeyModifiers.Alt, false, false, ( key, chord ) => chord == KeyChord.AltGraph ? "@" : Translate( key, chord ) ) is null, "AltGr characters are left to text input." );
 
 		CoreChecks.Check( TerminalInput.EncodePaste( "a\r\nb\nc", isBracketed: false ) == "a\rb\rc" && TerminalInput.EncodePaste( "x\x1b[201~y", isBracketed: true ) == "\x1b[200~xy\x1b[201~", "Paste normalizes line breaks and cannot end its bracket early." );
 		CoreChecks.Check( TerminalInput.EncodePointer( 0, KeyModifiers.None, 4, 2, isRelease: false, isSgr: true ) == "\x1b[<0;5;3M" && TerminalInput.EncodePointer( 0, ctrl, 4, 2, isRelease: true, isSgr: true ) == "\x1b[<16;5;3m", "SGR pointer reports carry the button, modifiers and release." );

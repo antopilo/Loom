@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -113,7 +114,7 @@ internal sealed class GitAvatars
 		{
 			try
 			{
-				picture = ImageSource.Decode( bytes );
+				picture = ImageSource.FromBytes( bytes );
 			}
 			catch ( Exception error ) when ( error is FormatException or InvalidOperationException or ArgumentException or NotSupportedException )
 			{
@@ -194,7 +195,7 @@ internal sealed class GitAvatar : GuardedCell<GitAvatarInput>
 	private bool _hasPicture;
 
 	/// <summary>Prepares the picture's fade.</summary>
-	protected override void InputChanged( GitAvatarInput input ) => _fade ??= AnimateValue( 1.0 );
+	protected override void InputChanged( GitAvatarInput input ) => _fade ??= Animate( 1.0 );
 
 	/// <summary>Builds the disc with the initials, and the picture over it when it has loaded.</summary>
 	protected override Blob BuildView( GitAvatarInput input )
@@ -222,10 +223,10 @@ internal sealed class GitAvatar : GuardedCell<GitAvatarInput>
 				fade.Set( 0 );
 				// Goo refuses Cell.Post during Build and ends the process; the window's queue runs the fade after this frame's build.
 				var lifetime = Lifetime;
-				Host.Post( () =>
+				Application.Post( () =>
 				{
 					if ( !lifetime.IsCancellationRequested )
-						fade.To( 1.0, Motion.Tween( FadeMs, Easing.EaseOut ) );
+						fade.To( 1.0, Motion.Tween( TimeSpan.FromMilliseconds( FadeMs ), Easing.EaseOut ) );
 				} );
 			}
 			_hasPicture = true;
@@ -236,8 +237,8 @@ internal sealed class GitAvatar : GuardedCell<GitAvatarInput>
 				Top = 0,
 				Right = 0,
 				Bottom = 0,
-				OpacityAnim = _fade,
-				Children = [new Image { Source = picture, Fit = ImageFit.Cover, Width = Length.Percent( 100 ), Height = Length.Percent( 100 ) }],
+				Animated = new AnimatedStyle { Opacity = _fade },
+				Children = [new Image { Source = picture, Fit = ContentFit.Cover, Width = Length.Percent( 100 ), Height = Length.Percent( 100 ) }],
 			} );
 		}
 
@@ -295,14 +296,14 @@ internal sealed class GitReveal : GuardedCell<GitRevealInput>
 	/// <summary>Starts the content hidden and lowered.</summary>
 	protected override void InputChanged( GitRevealInput input )
 	{
-		_opacity ??= AnimateValue( 0.0 );
-		_offset ??= AnimateValue( new Point { X = 0, Y = Rise } );
+		_opacity ??= Animate( 0.0 );
+		_offset ??= Animate( new Point { X = 0, Y = Rise } );
 	}
 
 	/// <summary>Plays the entrance once the content has its place.</summary>
 	protected override void Mounted()
 	{
-		var spec = Motion.Tween( EnterMs, Easing.EaseOut );
+		var spec = Motion.Tween( TimeSpan.FromMilliseconds( EnterMs ), Easing.EaseOut );
 		_opacity?.To( 1.0, spec );
 		_offset?.To( new Point { X = 0, Y = 0 }, spec );
 	}
@@ -313,8 +314,7 @@ internal sealed class GitReveal : GuardedCell<GitRevealInput>
 		FlexGrow = input.Grow ? 1 : 0,
 		MinWidth = 0,
 		MinHeight = 0,
-		OpacityAnim = _opacity,
-		TranslateAnim = _offset,
+		Animated = new AnimatedStyle { Opacity = _opacity, Translate = _offset },
 		Children = [input.Content],
 	};
 }
