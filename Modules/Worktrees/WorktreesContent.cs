@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 
 namespace Lokn.Modules.Worktrees;
@@ -522,7 +523,6 @@ internal sealed partial class WorktreesContent : PanelContent
 		{
 			Key = key,
 			Value = value.Value,
-			Controlled = true,
 			Disabled = _isBusy.Value,
 			Placeholder = placeholder,
 			AccessibilityName = name,

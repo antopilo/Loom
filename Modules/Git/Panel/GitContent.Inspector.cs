@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -68,7 +69,7 @@ internal sealed partial class GitContent
 		List<Blob> children =
 		[
 			BuildInspectorHeader(),
-			Cell.Mount<GitRevealInput, GitReveal>( "git-inspector-reveal:" + _selectedId, new( new Virtual
+			Cell.Mount<GitRevealInput, GitReveal>( new( new Virtual
 			{
 				Key = "git-inspector-commit:" + _selectedId,
 				Source = new MeasuredRowsSource<GitInspectorRow>( ComputeInspectorRows(), _buildInspectorRow, ComputeInspectorEstimate, FollowEnd: false ),
@@ -79,7 +80,7 @@ internal sealed partial class GitContent
 				Padding = new Edges( 0, theme.Spacing, theme.Spacing * 2, theme.Spacing ),
 				OverflowX = Overflow.Hidden,
 				ScrollbarY = ViewStyle.GetScrollbar(),
-			} ) ),
+			} ), "git-inspector-reveal:" + _selectedId ),
 		];
 		return new Container
 		{
@@ -117,8 +118,8 @@ internal sealed partial class GitContent
 				GitIcons.Build( GitIcons.Commit, 14, theme.Muted ),
 				new Text { Content = "Commit", FontWeight = EmphasisWeight, FlexShrink = 0, TextWrap = TextWrap.NoWrap },
 				new Text { Content = shortId, FontFamily = ViewStyle.CodeFontFamily, FontSize = ViewStyle.SmallSize, Color = theme.Muted, FlexShrink = 0, TextWrap = TextWrap.NoWrap },
-				new Spacer(),
-				BuildIconTool( "inspector-copy", GitIcons.Copy, "Copy the SHA", id.Length > 0, () => _context.App.Window?.Clipboard.WriteText( id ) ),
+				new Container { FlexGrow = 1 },
+				BuildIconTool( "inspector-copy", GitIcons.Copy, "Copy the SHA", id.Length > 0, () => { if ( _context.App.Window is { } w ) _ = w.Clipboard.WriteTextAsync( id ); } ),
 				BuildIconTool( "inspector-close", GitIcons.Close, "Close the commit details", true, SelectWorkingTree ),
 			],
 		};
@@ -230,7 +231,7 @@ internal sealed partial class GitContent
 					[
 						new Text { Content = "Files", FontWeight = EmphasisWeight, FlexShrink = 0 },
 						BuildChip( count.ToString( "N0" ), theme.Muted ),
-						new Spacer(),
+						new Container { FlexGrow = 1 },
 						BuildIconTool( "inspector-list", GitIcons.List, "Show files as a list", true, () => UpdateInspectorList( true ), isOn: _inspectorAsList ),
 						BuildIconTool( "inspector-tree", GitIcons.Folder, "Show files as folders", true, () => UpdateInspectorList( false ), isOn: !_inspectorAsList ),
 					],
@@ -242,7 +243,7 @@ internal sealed partial class GitContent
 					Children =
 					[
 						new Text { Content = string.Join( " · ", kinds ), FontSize = ViewStyle.SmallSize, Color = theme.Muted, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
-						new Spacer(),
+						new Container { FlexGrow = 1 },
 						.. counts,
 					],
 				},
@@ -259,7 +260,7 @@ internal sealed partial class GitContent
 		folder.Height = Length.Auto;
 		folder.MinHeight = InspectorRowHeight;
 		folder.FlexDirection = FlexDirection.Row;
-		folder.JustifyContent = JustifyContent.FlexStart;
+		folder.JustifyContent = JustifyContent.Start;
 		folder.AlignItems = AlignItems.Center;
 		folder.Gap = theme.Spacing / 2;
 		folder.Padding = new Edges( 0, theme.Spacing / 2, 0, theme.Spacing / 2 + row.Depth * InspectorIndent );
@@ -269,7 +270,7 @@ internal sealed partial class GitContent
 			theme.BuildChevron( row.IsOpen ),
 			GitIcons.Build( GitIcons.Folder, 13, theme.Muted ),
 			new Text { Content = row.Label, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
-			new Spacer(),
+			new Container { FlexGrow = 1 },
 			new Text { Content = row.Count.ToString( "N0" ), Color = theme.Muted, FontSize = ViewStyle.SmallSize, FlexShrink = 0 },
 		];
 		return folder;
@@ -289,7 +290,7 @@ internal sealed partial class GitContent
 				AlignItems = AlignItems.Center,
 				JustifyContent = JustifyContent.Center,
 				BorderRadius = 3,
-				BackgroundColor = ComputeStatusColor( file.Status ).WithAlpha( 0.18 ),
+				BackgroundColor = ComputeStatusColor( file.Status ).WithOpacity( 0.18 ),
 				Children =
 				[
 					new Text
@@ -307,7 +308,7 @@ internal sealed partial class GitContent
 		};
 		if ( _inspectorAsList && Path.GetDirectoryName( file.Path ) is { Length: > 0 } folder )
 			children.Add( new Text { Content = folder.Replace( Path.DirectorySeparatorChar, '/' ), Color = theme.Muted, FontSize = ViewStyle.SmallSize, FlexShrink = 4, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis } );
-		children.Add( new Spacer() );
+		children.Add( new Container { FlexGrow = 1 } );
 		if ( file.IsBinary )
 			children.Add( new Text { Content = "binary", Color = theme.Muted, FontSize = ViewStyle.SmallSize, FlexShrink = 0 } );
 		if ( file.Added > 0 )
@@ -324,7 +325,7 @@ internal sealed partial class GitContent
 		button.Height = Length.Auto;
 		button.MinHeight = InspectorRowHeight;
 		button.FlexDirection = FlexDirection.Row;
-		button.JustifyContent = JustifyContent.FlexStart;
+		button.JustifyContent = JustifyContent.Start;
 		button.AlignItems = AlignItems.Center;
 		button.Gap = theme.Spacing / 2;
 		button.Padding = new Edges( 0, theme.Spacing / 2, 0, theme.Spacing / 2 + row.Depth * InspectorIndent + (_inspectorAsList ? 0 : theme.Spacing * 1.5) );

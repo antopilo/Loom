@@ -152,11 +152,6 @@ public sealed record Theme
 			Color = isEnabled ? Text : Muted,
 			Cursor = Cursor.Pointer,
 			OnClick = action,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, action ),
-				new( Key.Space, KeyModifiers.None, action ),
-			],
 			HoverStyle = new Style
 			{
 				BackgroundColor = Hover,
@@ -205,7 +200,7 @@ public sealed record Theme
 			FlexShrink = 0,
 			Padding = KnobInset,
 			FlexDirection = FlexDirection.Row,
-			JustifyContent = isOn ? JustifyContent.FlexEnd : JustifyContent.FlexStart,
+			JustifyContent = isOn ? JustifyContent.End : JustifyContent.Start,
 			BorderRadius = SwitchHeight / 2.0,
 			BackgroundColor = isOn ? Accent : Hover,
 			Opacity = isEnabled ? 1 : 0.4,
@@ -213,7 +208,6 @@ public sealed record Theme
 			Cursor = isEnabled ? Cursor.Pointer : Cursor.Default,
 			AccessibilityName = $"{name}: {(isOn ? "on" : "off")}",
 			OnClick = isEnabled ? toggle : null,
-			KeyBindings = isEnabled ? [new( Key.Enter, KeyModifiers.None, toggle ), new( Key.Space, KeyModifiers.None, toggle )] : [],
 			FocusStyle = new Style { BorderColor = Text, BorderWidth = BorderWidth },
 			Children = [new Container { Width = knob, Height = knob, BorderRadius = knob / 2.0, BackgroundColor = isOn ? Canvas : Muted }],
 		};
@@ -247,7 +241,6 @@ public sealed record Theme
 				Cursor = Cursor.Pointer,
 				AccessibilityName = isPicked ? $"{label}, selected" : label,
 				OnClick = Pick,
-				KeyBindings = [new( Key.Enter, KeyModifiers.None, Pick ), new( Key.Space, KeyModifiers.None, Pick )],
 				HoverStyle = new Style { Color = Text },
 				FocusStyle = new Style { BorderColor = Accent },
 				Children = [new Text { Content = label, TextWrap = TextWrap.NoWrap }],
@@ -258,7 +251,7 @@ public sealed record Theme
 		{
 			AccessibilityRole = AccessibilityRole.Group,
 			AccessibilityName = name,
-			AlignSelf = AlignSelf.FlexStart,
+			AlignSelf = AlignSelf.Start,
 			FlexWrap = FlexWrap.Wrap,
 			Padding = 2,
 			Gap = 2,
@@ -289,15 +282,11 @@ public sealed record Theme
 	public Shape BuildChevron( bool isOpen, Color? color = null, double? size = null ) => new()
 	{
 		Path = isOpen ? OpenChevron : ClosedChevron,
-		Fit = ShapeFit.Contain,
+		Fit = ContentFit.Contain,
 		Width = size ?? ChevronBox,
 		Height = size ?? ChevronBox,
 		FlexShrink = 0,
-		Stroke = new VectorStroke( ChevronStroke, color ?? Muted )
-		{
-			Cap = StrokeCap.Round,
-			Join = StrokeJoin.Round,
-		},
+		Stroke = Stroke.Solid( new Paint( color ?? Muted ), ChevronStroke, StrokeCap.Round, StrokeJoin.Round ),
 	};
 
 	/// <summary>Reads theme file JSON; tokens it leaves out keep their values in <paramref name="baseTheme"/>, or <see cref="Default"/>.</summary>
@@ -346,16 +335,14 @@ public sealed record Theme
 		public override Color Read( ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options )
 		{
 			var text = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
-			return (text is null ? null : Color.TryParse( text )) ?? throw new JsonException( $"Expected a CSS color string such as \"#d5a583\", found {(text is null ? reader.TokenType.ToString() : $"\"{text}\"")}." );
+			return text is not null && Color.TryParse( text, out var parsed ) ? parsed : throw new JsonException( $"Expected a CSS color string such as \"#d5a583\", found {(text is null ? reader.TokenType.ToString() : $"\"{text}\"")}." );
 		}
 
 		/// <summary>Writes a color as #rrggbb, or #rrggbbaa when it is translucent.</summary>
 		public override void Write( Utf8JsonWriter writer, Color value, JsonSerializerOptions options )
 		{
-			static string ComputeChannel( double channel ) => ((int)Math.Round( channel * 255 )).ToString( "x2" );
-
-			var alpha = value.A < 1 ? ComputeChannel( value.A ) : "";
-			writer.WriteStringValue( $"#{ComputeChannel( value.R )}{ComputeChannel( value.G )}{ComputeChannel( value.B )}{alpha}" );
+			var alpha = value.A < 255 ? value.A.ToString( "x2" ) : "";
+			writer.WriteStringValue( $"#{value.R:x2}{value.G:x2}{value.B:x2}{alpha}" );
 		}
 	}
 }

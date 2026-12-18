@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Editor;
 
@@ -160,7 +161,7 @@ internal sealed class EditorContent : PanelContent
 			new Image
 			{
 				Source = image,
-				Fit = ImageFit.Contain,
+				Fit = ContentFit.Contain,
 				Width = Length.Percent( 100 ),
 				Height = Length.Percent( 100 ),
 				MaxWidth = image.Width,
@@ -205,13 +206,14 @@ internal sealed class EditorContent : PanelContent
 			MinHeight = 0,
 			MinWidth = 0,
 			OnChange = _ => UpdateChanged(),
-			KeyBindings =
-			[
-				new( Key.S, KeyModifiers.Primary, () => _context.Run( () => _ = SaveAsync( saveAs: false ) ) ),
-				new( Key.S, KeyModifiers.PrimaryShift, () => _context.Run( () => _ = SaveAsync( saveAs: true ) ) ),
-				new( Key.Left, new KeyModifiers { Alt = true }, () => _context.Run( () => Move( -1 ) ) ),
-				new( Key.Right, new KeyModifiers { Alt = true }, () => _context.Run( () => Move( 1 ) ) ),
-			],
+			OnKeyDown = e =>
+			{
+				if ( e.Key == Key.S && e.Modifiers == KeyModifiers.Primary ) { _context.Run( () => _ = SaveAsync( saveAs: false ) ); return true; }
+				if ( e.Key == Key.S && e.Modifiers == (KeyModifiers.Primary | KeyModifiers.Shift) ) { _context.Run( () => _ = SaveAsync( saveAs: true ) ); return true; }
+				if ( e.Key == Key.Left && e.Modifiers == KeyModifiers.Alt ) { _context.Run( () => Move( -1 ) ); return true; }
+				if ( e.Key == Key.Right && e.Modifiers == KeyModifiers.Alt ) { _context.Run( () => Move( 1 ) ); return true; }
+				return false;
+			},
 		};
 	}
 
@@ -238,7 +240,6 @@ internal sealed class EditorContent : PanelContent
 					{
 						Key = "save-as-path",
 						Value = typed,
-						Controlled = true,
 						AutoFocus = true,
 						Placeholder = @"C:\path\to\file.txt",
 						AccessibilityName = $"Path on {host}",
@@ -258,7 +259,11 @@ internal sealed class EditorContent : PanelContent
 							_version.Value++;
 						} ),
 						OnSubmit = _ => _context.Run( ConfirmSaveAs ),
-						KeyBindings = [new( Key.Escape, KeyModifiers.None, () => _context.Run( CloseSaveAs ) )],
+						OnKeyDown = e =>
+						{
+							if ( e.Key == Key.Escape && e.Modifiers == KeyModifiers.None ) { _context.Run( CloseSaveAs ); return true; }
+							return false;
+						},
 					},
 					save,
 					cancel,
@@ -401,7 +406,6 @@ internal sealed class EditorContent : PanelContent
 			Color = isEnabled ? theme.Text : theme.Muted,
 			Opacity = isEnabled ? 1 : 0.4,
 			OnClick = isEnabled ? Run : null,
-			KeyBindings = isEnabled ? [new( Key.Enter, KeyModifiers.None, Run ), new( Key.Space, KeyModifiers.None, Run )] : [],
 			HoverStyle = isEnabled ? new Style { BackgroundColor = theme.Hover } : null,
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			Children = [new Text { Content = glyph, FontFamily = Icons.Family, FontSize = 12 }],
@@ -436,11 +440,11 @@ internal sealed class EditorContent : PanelContent
 		button.Children =
 		[
 			.. button.Children,
-			Cell.Mount<ContextMenuInput, ContextMenu>( "editor-menu", new( _menuHandle, "Editor actions", entries, () => _context.Run( CloseMenu ) )
+			Cell.Mount<ContextMenuInput, ContextMenu>( new( _menuHandle, "Editor actions", entries, () => _context.Run( CloseMenu ) )
 			{
 				Placement = PortalPlacement.BottomEnd,
 				Width = 240,
-			} ),
+			}, "editor-menu" ),
 		];
 		return button;
 	}
@@ -468,7 +472,7 @@ internal sealed class EditorContent : PanelContent
 		if ( _context.App.Window?.Clipboard is not { } clipboard )
 			return;
 
-		clipboard.WriteText( text );
+		_ = clipboard.WriteTextAsync( text );
 	}
 
 	/// <summary>Reveals the file in the local file manager.</summary>
@@ -526,13 +530,9 @@ internal sealed class EditorContent : PanelContent
 			if ( _context.App.Window is not { } window )
 				return;
 
-			var result = await window.ShowFileDialogAsync( FileDialogKind.SaveFile, new FileDialogOptions { Title = "Save as", InitialPath = path } );
-			if ( result.Status != FileDialogStatus.Success || result.Paths is not [var picked, ..] )
-			{
-				if ( result.Status != FileDialogStatus.Cancelled )
-					_context.Post( () => Fail( $"Could not open the file chooser: {result.Error}" ) );
+			var files = await window.ShowFileDialogAsync( FileDialogKind.SaveFile, new FileDialogOptions { Title = "Save as", InitialPath = path } );
+			if ( files is not [{ LocalPath: { Length: > 0 } picked }, ..] )
 				return;
-			}
 			path = Path.GetFullPath( picked );
 		}
 
@@ -695,7 +695,7 @@ internal sealed class EditorContent : PanelContent
 	{
 		try
 		{
-			return ImageSource.Decode( bytes );
+			return ImageSource.TryDecode( bytes );
 		}
 		catch ( Exception error ) when ( error is FormatException or InvalidOperationException or ArgumentException or NotSupportedException or IOException )
 		{
@@ -865,7 +865,7 @@ internal sealed class EditorContent : PanelContent
 			for ( int line = 1, offset = 0; line < lines.Length; line++ )
 				starts[line] = offset += lines[line - 1].Length + 1;
 
-			var spans = new List<TextStyleSpan>();
+			var spans = new List<TextStyleRange>();
 			var theme = Theme.Current;
 
 			if ( grammar is not null && lines.Length <= MaxColoredLines )

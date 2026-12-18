@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -143,7 +144,7 @@ internal sealed partial class GitContent
 					[
 						BuildTab( "Commit", !_isChangesTab, () => _isChangesTab = false ),
 						BuildTab( "Changes", _isChangesTab, () => _isChangesTab = true ),
-						new Spacer(),
+						new Container { FlexGrow = 1 },
 						BuildCloseDetails(),
 					],
 				},
@@ -338,7 +339,7 @@ internal sealed partial class GitContent
 				TextWrap = TextWrap.NoWrap,
 				TextTrimming = TextTrimming.Ellipsis,
 			},
-			new Spacer(),
+			new Container { FlexGrow = 1 },
 		};
 		if ( file.Added > 0 )
 			children.Add( new Text { Content = $"+{file.Added:N0}", Color = theme.Success, FontSize = ViewStyle.SmallSize, FlexShrink = 0, } );
@@ -355,9 +356,9 @@ internal sealed partial class GitContent
 		button.Height = Length.Auto;
 		button.MinHeight = theme.ControlHeight;
 		button.FlexDirection = FlexDirection.Row;
-		button.JustifyContent = JustifyContent.FlexStart;
+		button.JustifyContent = JustifyContent.Start;
 		button.Gap = theme.Spacing / 2;
-		button.BackgroundColor = row.IsSelected ? theme.Accent.WithAlpha( SelectionOpacity ) : Color.Transparent;
+		button.BackgroundColor = row.IsSelected ? theme.Accent.WithOpacity( SelectionOpacity ) : Color.Transparent;
 		button.Children = children;
 		return button;
 	}
@@ -467,7 +468,7 @@ internal sealed partial class GitContent
 		if ( commit.Body.Trim() is { Length: > 0 } body )
 		{
 			children.Add( BuildDivider() );
-			children.Add( new Text { Content = body, Selectable = true, Color = theme.Text.WithAlpha( 0.85 ), LineHeight = 1.4 } );
+			children.Add( new Text { Content = body, Selectable = true, Color = theme.Text.WithOpacity( 0.85 ), LineHeight = 1.4 } );
 		}
 		return BuildInfoCard( children );
 	}
@@ -516,7 +517,7 @@ internal sealed partial class GitContent
 					{
 						Content = isOtherCommitter ? $"{FormatDay( commit.CommitDate )} by {commit.CommitterName}" : FormatDay( commit.CommitDate ),
 						FontSize = ViewStyle.SmallSize,
-						Color = theme.Text.WithAlpha( 0.8 ),
+						Color = theme.Text.WithOpacity( 0.8 ),
 						FlexShrink = 1,
 						MinWidth = 0,
 						TextWrap = TextWrap.NoWrap,
@@ -526,11 +527,11 @@ internal sealed partial class GitContent
 			} );
 
 		Blob avatar = _pictures is { } pictures
-			? Cell.Mount<GitAvatarInput, GitAvatar>( "author-avatar", new( pictures, commit.AuthorName, commit.AuthorEmail, AuthorAvatarSize, ComputeLaneColor( ComputeAuthorColor( commit.AuthorEmail ) ) ) )
+			? Cell.Mount<GitAvatarInput, GitAvatar>( new( pictures, commit.AuthorName, commit.AuthorEmail, AuthorAvatarSize, ComputeLaneColor( ComputeAuthorColor( commit.AuthorEmail ) ) ), "author-avatar" )
 			: new Container { Width = AuthorAvatarSize, Height = AuthorAvatarSize, FlexShrink = 0 };
 		return new Row
 		{
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			Gap = theme.Spacing * 1.5,
 			MinWidth = 0,
 			Padding = new Edges( theme.Spacing / 2, 0, 0, 0 ),
@@ -558,11 +559,11 @@ internal sealed partial class GitContent
 		var isCurrent = label.Ref.IsCurrent;
 		var children = new List<Blob>
 		{
-			GitIcons.Build( label.Icon, 13, isCurrent ? theme.Accent : theme.Text.WithAlpha( 0.7 ) ),
+			GitIcons.Build( label.Icon, 13, isCurrent ? theme.Accent : theme.Text.WithOpacity( 0.7 ) ),
 			new Text { Content = label.Label, FontSize = ViewStyle.SmallSize, Color = theme.Text, FlexShrink = 1, MinWidth = 0, LineHeight = 1, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
 		};
 		if ( label.IsOnRemote )
-			children.Add( GitIcons.Build( GitIcons.Globe, 13, theme.Text.WithAlpha( 0.6 ) ) );
+			children.Add( GitIcons.Build( GitIcons.Globe, 13, theme.Text.WithOpacity( 0.6 ) ) );
 		return new Row
 		{
 			MinHeight = 20,
@@ -572,8 +573,8 @@ internal sealed partial class GitContent
 			Padding = new Edges( 0, theme.Spacing * 0.75 ),
 			BorderRadius = theme.Radius,
 			BorderWidth = theme.BorderWidth,
-			BorderColor = isCurrent ? theme.Accent.WithAlpha( 0.7 ) : theme.Border,
-			BackgroundColor = isCurrent ? theme.Accent.WithAlpha( 0.18 ) : theme.Raised,
+			BorderColor = isCurrent ? theme.Accent.WithOpacity( 0.7 ) : theme.Border,
+			BackgroundColor = isCurrent ? theme.Accent.WithOpacity( 0.18 ) : theme.Raised,
 			Children = children,
 		};
 	}
@@ -610,7 +611,7 @@ internal sealed partial class GitContent
 		Selectable = true,
 		FontFamily = ViewStyle.CodeFontFamily,
 		FontSize = ViewStyle.SmallSize,
-		Color = Theme.Current.Text.WithAlpha( 0.85 ),
+		Color = Theme.Current.Text.WithOpacity( 0.85 ),
 		FlexShrink = 1,
 		MinWidth = 0,
 		TextWrap = TextWrap.NoWrap,
@@ -634,9 +635,9 @@ internal sealed partial class GitContent
 			Gap = 4,
 			Padding = new Edges( 0, theme.Spacing * 0.75 ),
 			BorderRadius = theme.Radius,
-			BackgroundColor = theme.Accent.WithAlpha( 0.12 ),
-			HoverStyle = new Style { BackgroundColor = theme.Accent.WithAlpha( 0.24 ) },
-			TransitionMs = RowFadeMs,
+			BackgroundColor = theme.Accent.WithOpacity( 0.12 ),
+			HoverStyle = new Style { BackgroundColor = theme.Accent.WithOpacity( 0.24 ) },
+			TransitionDuration = TimeSpan.FromMilliseconds( RowFadeMs ),
 			TransitionProperties = [TransitionProperty.BackgroundColor],
 			Cursor = Cursor.Pointer,
 			Focusable = true,

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Markdown;
 
 namespace Lokn.Modules.Chat;

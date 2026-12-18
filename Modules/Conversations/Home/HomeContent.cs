@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Workspaces;
 
 namespace Lokn.Modules.Conversations;
@@ -33,13 +34,13 @@ internal sealed class HomeContent( PanelContext context, ConversationsModule mod
 	public override Blob Build()
 	{
 		var host = module.Hosts.Current;
-		var content = new List<Blob> { new Spacer(), _front.Build( PaintingHeight ) };
+		var content = new List<Blob> { new Container { FlexGrow = 1 }, _front.Build( PaintingHeight ) };
 		// Project-trusted modules load on This PC alone.
 		if ( host.IsLocal && module.Projects.BuildModulePrompt( context ) is { } modules )
 			content.Add( modules );
 		if ( host.IsLocal && module.IsWhatsNewShown )
 			content.Add( BuildWhatsNew() );
-		content.Add( new Spacer() );
+		content.Add( new Container { FlexGrow = 1 } );
 
 		return new Container
 		{
@@ -100,7 +101,6 @@ internal sealed class HomeContent( PanelContext context, ConversationsModule mod
 			Key = "home-prompt",
 			AutoFocus = true,
 			Value = _prompt.Value,
-			Controlled = true,
 			Placeholder = "Ask anything…",
 			PlaceholderColor = theme.Inactive,
 			AccessibilityName = "Start a chat",
@@ -112,7 +112,7 @@ internal sealed class HomeContent( PanelContext context, ConversationsModule mod
 			FontSize = theme.FontSize + 1,
 			Color = theme.Text,
 			BackgroundColor = theme.Canvas,
-			BorderColor = theme.Text.WithAlpha( 0.22 ),
+			BorderColor = theme.Text.WithOpacity( 0.22 ),
 			BorderWidth = 1,
 			BorderRadius = 12,
 			FocusStyle = new Style { BorderColor = theme.Muted },
@@ -151,14 +151,14 @@ internal sealed class HomeContent( PanelContext context, ConversationsModule mod
 			Padding = new Edges( 14, 16 ),
 			Gap = theme.Spacing,
 			BorderRadius = 12,
-			BackgroundColor = theme.Text.WithAlpha( 0.045 ),
+			BackgroundColor = theme.Text.WithOpacity( 0.045 ),
 			Children =
 			[
 				new Text { Key = "title", Content = $"What's new in Loom {ConversationsModule.WhatsNewVersion}", FontFamily = SidebarRows.SerifFontFamily, FontStyle = FontStyle.Italic, FontSize = 18 },
 				Line( "background", "Chats can keep running in the background. Turn it on and your agents keep working after you close Loom." ),
 				Line( "devices", "You can also use this PC's chats from your laptop or phone. Paired devices are a preview; find them in Remote access." ),
 				Line( "unchanged", "Nothing changed unless you turn it on. Your chats, projects and settings are as you left them, and Loom kept a backup in Settings." ),
-				new Row { Key = "buttons", Gap = theme.Spacing, JustifyContent = JustifyContent.FlexEnd, Children = buttons },
+				new Row { Key = "buttons", Gap = theme.Spacing, JustifyContent = JustifyContent.End, Children = buttons },
 			],
 		};
 	}

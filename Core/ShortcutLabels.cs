@@ -35,9 +35,9 @@ public static class ShortcutLabels
 	{
 		var name = key == Key.BackSlash ? "\\" : key.ToString();
 		if ( OperatingSystem.IsMacOS() )
-			return FormatMac( modifiers.Ctrl, modifiers.Alt, modifiers.Shift, modifiers.Super, name );
+			return FormatMac( modifiers.HasCtrl, modifiers.HasAlt, modifiers.HasShift, modifiers.HasSuper, name );
 
-		return (modifiers.Ctrl ? "Ctrl+" : "") + (modifiers.Shift ? "Shift+" : "") + (modifiers.Alt ? "Alt+" : "") + name;
+		return (modifiers.HasCtrl ? "Ctrl+" : "") + (modifiers.HasShift ? "Shift+" : "") + (modifiers.HasAlt ? "Alt+" : "") + name;
 	}
 
 	/// <summary>Writes a macOS shortcut: the modifier symbols in the order macOS menus use, then the key.</summary>

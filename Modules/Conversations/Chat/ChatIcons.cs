@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -136,21 +137,17 @@ internal static class ChatIcons
 	internal static Blob BuildSpinner( string key ) => BuildSpinner( key, Theme.Current.Accent, MarkSize, StrokeWidth );
 
 	/// <summary>Builds a spinning arc of a color, square size and stroke width; it animates on its own and stops when unmounted.</summary>
-	internal static Blob BuildSpinner( string key, Color color, int size, double width ) => Cell.Mount<SpinnerInput, Spinner>( key, new( color, size, width ) );
+	internal static Blob BuildSpinner( string key, Color color, int size, double width ) => Cell.Mount<SpinnerInput, Spinner>( new( color, size, width ), key );
 
 	/// <summary>Builds an upward arrow, a stem under a chevron head, for round buttons; rotate it to point elsewhere.</summary>
 	internal static Shape BuildArrow( Color color ) => new()
 	{
 		Path = Arrow,
-		Fit = ShapeFit.Contain,
+		Fit = ContentFit.Contain,
 		Width = ArrowSize,
 		Height = ArrowSize,
 		FlexShrink = 0,
-		Stroke = new VectorStroke( ArrowStroke, color )
-		{
-			Cap = StrokeCap.Round,
-			Join = StrokeJoin.Round,
-		},
+		Stroke = new Stroke( new Paint( color ), ArrowStroke, cap: StrokeCap.Round, join: StrokeJoin.Round ),
 	};
 
 	/// <summary>Builds a Segoe Fluent Icons glyph at the tool icon size, centered in a mark-sized box so icons line up with marks.</summary>
@@ -224,15 +221,11 @@ internal static class ChatIcons
 	private static Shape BuildStroke( VectorPath path, Color color, double width, int size ) => new()
 	{
 		Path = path,
-		Fit = ShapeFit.Contain,
+		Fit = ContentFit.Contain,
 		Width = size,
 		Height = size,
 		FlexShrink = 0,
-		Stroke = new VectorStroke( width, color )
-		{
-			Cap = StrokeCap.Round,
-			Join = StrokeJoin.Round,
-		},
+		Stroke = new Stroke( new Paint( color ), width, cap: StrokeCap.Round, join: StrokeJoin.Round ),
 	};
 
 	/// <summary>Stacks marks centered in one mark-sized box; the first is the base, the rest are drawn over it.</summary>
@@ -300,7 +293,7 @@ internal static class ChatIcons
 				return;
 
 			_turns.Value++;
-			_clock = Every( TurnMs, () => _turns.Value++ );
+			_clock = Every( TimeSpan.FromMilliseconds( TurnMs ), () => _turns.Value++ );
 		}
 
 		/// <summary>Builds the arc at its next whole turn.</summary>
@@ -309,8 +302,8 @@ internal static class ChatIcons
 			_motion.Update( Host, LiveMotion.IsAttended( Host ) );
 			var arc = BuildStroke( Ring, input.Color, input.Width, input.Size );
 			arc.StrokeEnd = ArcLength;
-			arc.Transform = new PanelTransform { Rotate = _turns.Value * 360.0 };
-			arc.TransitionMs = TurnMs;
+			arc.Transform = new Transform { Rotate = _turns.Value * 360.0 };
+			arc.TransitionDuration = TimeSpan.FromMilliseconds( TurnMs );
 			arc.TransitionEasing = Easing.Linear;
 			arc.TransitionProperties = [TransitionProperty.Transform];
 			return arc;

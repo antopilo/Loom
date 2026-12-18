@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Hotload;
 using Velopack;
 
@@ -126,20 +127,18 @@ internal static class Program
 		var window = new Window
 		{
 			Title = bare is null ? "Loom" : "Loom (bare)",
-			IconPng = ReadIcon(),
+			Icon = ImageSource.FromBytes( ReadIcon() ),
 			// Windows and Linux get Loom's own frame and window controls; macOS keeps its native frame, with its rounded corners and traffic lights over
 			// Loom's content.
 			Decorated = WindowControls.AreNative,
 			ContentUnderTitlebar = WindowControls.AreNative,
-			// Transparency is fixed at native-window creation; the shell setting can then switch its material live.
-			Transparent = ShellBackdrop.IsSupported,
+			// Per-pixel transparency is configured at native-window creation; the shell setting can then switch between Off, Mica, and Acrylic live.
+			Backdrop = ShellBackdrop.IsSupported ? WindowBackdrop.Mica : WindowBackdrop.Opaque,
 			Background = Theme.Current.Canvas,
 			Foreground = Theme.Current.Text,
 			Size = new LayoutSize( InitialWidth, InitialHeight ),
 			// On macOS a minimum size set before the window shows shrinks the window to it, so it is set once the window shows, below.
 			MinSize = OperatingSystem.IsMacOS() ? default : MinimumSize,
-			// Chat composers accept files dragged in from Explorer.
-			NativeFileDropEnabled = true,
 			Root = new ShellView( app ),
 		};
 
@@ -148,22 +147,23 @@ internal static class Program
 		// The notifier subscribes to activations first so none is missed; a failed election runs standalone.
 		using var attention = new AttentionNotifier( app, window );
 		MemoryManager.Attach( window );
-		var instance = Application.AcquireSingleInstance( args );
-		if ( instance.Status == SingleInstanceStatus.Forwarded )
+		using var lease = Application.AcquireSingleInstance( args );
+		if ( lease is null )
 			return false;
 
-		using var lease = instance.Lease;
 		PerfTrace.Mark( "single-instance" );
-		// macOS hands a clicked notification to a delegate that must exist before the window opens, so the shell opens the service the Notifications
-		// module shows its notifications through; a build outside Loom.app, such as a bare instance's, gets MissingIdentity and shows none.
-		app.DesktopNotifications = OperatingSystem.IsMacOS() ? Notifications.Open( new NotificationOptions() ) : null;
-		using var desktopNotifications = app.DesktopNotifications?.Service;
+		// macOS hands a clicked notification to a delegate that must exist before the window opens.
+		if ( OperatingSystem.IsMacOS() )
+		{
+			Application.ConfigureNotifications( new NotificationOptions() );
+			app.HasDesktopNotifications = Application.CanShowNotifications;
+		}
 
 		// Bind before startup so feature work can queue safely while the window opens.
-		app.BindDispatcher( window.Post );
-		app.Commands.BindDispatcher( operation => window.InvokeAsync( operation ) );
+		app.BindDispatcher( action => Application.Post( action ) );
+		app.Commands.BindDispatcher( operation => Application.InvokeAsync( operation ) );
 		// The daemon shares settings.json; values it saves, such as its network mode, show here without a restart.
-		using var settingsWatch = app.Settings.Watch( window.Post );
+		using var settingsWatch = app.Settings.Watch( action => Application.Post( action ) );
 		// Feature modules are separate DLLs, loaded here and reloaded whenever one is rebuilt or updated; an installed Loom also loads downloaded module updates.
 		// A bare instance sees every installed module but starts with all of them off; Settings › Modules turns them on, and its choice is kept in its folder.
 		var modules = new ModuleHost( app, ModuleHost.DefaultDirectory, bare is null ? Installation.ModuleUpdatesDirectory : null, ModuleHost.DefaultLogPath, ModuleStates.Create( bare is not null ) );
@@ -177,7 +177,7 @@ internal static class Program
 			using ( PerfTrace.Step( "window.open" ) )
 				window.Open();
 		}
-		catch ( GraphicsUnavailableException error ) when ( window.Transparent )
+		catch ( GraphicsUnavailableException error ) when ( window.Backdrop != WindowBackdrop.Opaque )
 		{
 			// No GPU presents a transparent window here: keep the marker and start again opaque, in a fresh process with a fresh window.
 			File.WriteAllText( opaqueMarker, error.Message );
@@ -188,14 +188,13 @@ internal static class Program
 		// at the old size. So the minimum is set once the window shows, then the window grows back by the same amount on each side.
 		if ( OperatingSystem.IsMacOS() )
 		{
-			window.Post( () =>
+			Application.Post( () =>
 			{
 				window.MinSize = MinimumSize;
 				window.Size = new LayoutSize( InitialWidth, InitialHeight );
 				window.X = Math.Max( 0, window.X - (InitialWidth - (int)MinimumSize.Width) / 2 );
 				window.Y = Math.Max( 0, window.Y - (InitialHeight - (int)MinimumSize.Height) / 2 );
 			} );
-			MacFullRedraw.Attach( window );
 		}
 		PerfTrace.Mark( "open" );
 		// The theme is part of the shell; it loads first so every module's views draw with it.

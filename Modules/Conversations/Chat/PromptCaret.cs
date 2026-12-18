@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -92,9 +93,9 @@ internal sealed class PromptCaret : GuardedCell<PromptCaretInput>
 			Height = rect.Height,
 			BorderRadius = Width / 2,
 			BackgroundColor = Theme.Current.Accent,
-			Transform = new PanelTransform { TranslateX = rect.X - Width / 2, TranslateY = rect.Y },
+			Transform = new Transform { TranslateX = rect.X - Width / 2, TranslateY = rect.Y },
 			Opacity = _isHidden ? 0 : 1,
-			TransitionMs = glides ? GlideMs : input.Mode == Blink ? FadeMs : 0,
+			TransitionDuration = TimeSpan.FromMilliseconds( glides ? GlideMs : input.Mode == Blink ? FadeMs : 0 ),
 			TransitionProperties = properties,
 		};
 	}
@@ -111,7 +112,7 @@ internal sealed class PromptCaret : GuardedCell<PromptCaretInput>
 		_movedAt = DateTime.UtcNow;
 		if ( isLive )
 		{
-			_poll = Host.Every( PollMs, UpdateCaret );
+			_poll = Host.Every( TimeSpan.FromMilliseconds( PollMs ), UpdateCaret );
 			UpdateCaret();
 		}
 		else if ( _isHidden )
@@ -132,7 +133,7 @@ internal sealed class PromptCaret : GuardedCell<PromptCaretInput>
 			return;
 
 		UpdateRows( input );
-		ElementRect? rect = input.Editor.TryGetTextCaretRect( input.Controller.Selection.Active, TextCoordinateSpace.Element, out var found ) ? found : null;
+		var rect = input.Editor.GetTextCaretRect( input.Controller.Selection.Active, TextCoordinateSpace.Element );
 		var changed = rect != _rect;
 		if ( changed )
 		{
@@ -155,8 +156,8 @@ internal sealed class PromptCaret : GuardedCell<PromptCaretInput>
 	private void UpdateRows( PromptCaretInput input )
 	{
 		if ( input.LineHeight <= 0
-			|| !input.Editor.TryGetTextCaretRect( new TextPosition( 0, TextAffinity.Downstream ), TextCoordinateSpace.Element, out var first )
-			|| !input.Editor.TryGetTextCaretRect( new TextPosition( input.Controller.Document.Length, TextAffinity.Upstream ), TextCoordinateSpace.Element, out var last ) )
+			|| input.Editor.GetTextCaretRect( new TextPosition( 0, TextAffinity.Downstream ), TextCoordinateSpace.Element ) is not { } first
+			|| input.Editor.GetTextCaretRect( new TextPosition( input.Controller.Document.Length, TextAffinity.Upstream ), TextCoordinateSpace.Element ) is not { } last )
 			return;
 
 		var rows = Math.Max( 1, (int)Math.Round( (last.Y - first.Y) / input.LineHeight ) + 1 );

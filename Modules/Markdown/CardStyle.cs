@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Markdown;
 
@@ -11,13 +12,13 @@ internal static class CardStyle
 	internal const int HeaderHeight = 34;
 
 	/// <summary>Styles a card's outer box.</summary>
-	internal static T Frame<T>( T card ) where T : Blob
+	internal static T Frame<T>( T card ) where T : Element
 	{
 		var theme = Theme.Current;
 		card.MinWidth = 0;
 		card.Overflow = Overflow.Hidden;
-		card.BackgroundColor = theme.Text.WithAlpha( 0.035 );
-		card.BorderColor = theme.Border.WithAlpha( 0.45 );
+		card.BackgroundColor = theme.Text.WithOpacity( 0.035 );
+		card.BorderColor = theme.Border.WithOpacity( 0.45 );
 		card.BorderWidth = theme.BorderWidth;
 		card.BorderRadius = theme.Radius * 2;
 		return card;
@@ -34,7 +35,7 @@ internal static class CardStyle
 			AlignItems = AlignItems.Center,
 			Gap = theme.Spacing,
 			Padding = new Edges( 0, theme.Spacing / 2, 0, theme.Spacing * 1.5 ),
-			BorderColor = theme.Border.WithAlpha( 0.45 ),
+			BorderColor = theme.Border.WithOpacity( 0.45 ),
 			BorderWidth = new Edges( 0, 0, theme.BorderWidth, 0 ),
 			Children = children,
 		};

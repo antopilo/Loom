@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -98,19 +99,19 @@ public sealed partial class ChatContent
 						BorderWidth = Theme.Current.BorderWidth,
 						BorderRadius = ChatStyle.BubbleRadius,
 						BackgroundColor = Theme.Current.Raised,
-						BoxShadow = new BoxShadow { OffsetY = 4, Blur = 16, Color = Color.Black.WithAlpha( 0.25 ) },
+						BoxShadow = new BoxShadow { OffsetY = 4, Blur = 16, Color = Color.Black.WithOpacity( 0.25 ) },
 						Children =
 						[
 							new Row
 							{
 								Key = "conversation-prompt-row",
-								AlignItems = AlignItems.FlexEnd,
+								AlignItems = AlignItems.End,
 								Gap = Theme.Current.Spacing,
 								Children = [BuildPrompt(), BuildSubmit()],
 							},
 						],
 					},
-					Cell.Mount<PromptGlowInput, PromptGlow>( "conversation-prompt-glow", new( true, ChatStyle.BubbleRadius ) ),
+					Cell.Mount<PromptGlowInput, PromptGlow>( new( true, ChatStyle.BubbleRadius ), "conversation-prompt-glow" ),
 				],
 			} );
 		}
@@ -123,12 +124,12 @@ public sealed partial class ChatContent
 			Padding = new Edges( 0, Theme.Current.Spacing ),
 			Children =
 			[
-				Cell.Mount<RollingTextInput, RollingText>( "conversation-status", new( status == "Ready" ? "" : status, ViewStyle.SmallSize, Theme.Current.Muted )
+				Cell.Mount<RollingTextInput, RollingText>( new( status == "Ready" ? "" : status, ViewStyle.SmallSize, Theme.Current.Muted )
 				{
 					FontFamily = ViewStyle.FontFamily,
 					MaxLines = 3,
 					Grow = true,
-				} ),
+				}, "conversation-status" ),
 			],
 		} );
 		return new Container

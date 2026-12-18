@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -86,7 +87,6 @@ internal sealed partial class GitContent
 		{
 			Key = "filter",
 			Value = _filter,
-			Controlled = true,
 			Placeholder = "Filter branches",
 			AccessibilityName = "Filter branches, tags and stashes",
 			MinHeight = theme.ControlHeight,
@@ -217,7 +217,7 @@ internal sealed partial class GitContent
 				TextWrap = TextWrap.NoWrap,
 				TextTrimming = TextTrimming.Ellipsis,
 			},
-			new Spacer(),
+			new Container { FlexGrow = 1 },
 		};
 		if ( count is not null )
 			children.Add( new Text { Content = count, FontSize = ViewStyle.SmallSize, Color = theme.Muted, FlexShrink = 0, } );
@@ -248,7 +248,7 @@ internal sealed partial class GitContent
 				Color = theme.Accent,
 			},
 			BuildItemName( branch.ShortName, branch.IsCurrent ),
-			new Spacer(),
+			new Container { FlexGrow = 1 },
 		};
 		if ( branch.IsUpstreamGone )
 			children.Add( new Text { Content = "gone", FontSize = ViewStyle.SmallSize, Color = theme.Error, FlexShrink = 0, } );
@@ -289,7 +289,7 @@ internal sealed partial class GitContent
 		var item = BuildItemButton( stash.Message, () => SelectStash( stash ), 0 );
 		item.Handle = EnsureHandle( key );
 		item.AccessibilityName = $"{stash.Name}: {stash.Message}";
-		item.BackgroundColor = isSelected ? theme.Accent.WithAlpha( SelectionOpacity ) : Color.Transparent;
+		item.BackgroundColor = isSelected ? theme.Accent.WithOpacity( SelectionOpacity ) : Color.Transparent;
 		item.OnPointerDown = pointer => _context.Run( () =>
 		{
 			if ( pointer.Button == PointerButton.Secondary )
@@ -299,7 +299,7 @@ internal sealed partial class GitContent
 		[
 			new Container { Width = ItemIndent, FlexShrink = 0, },
 			BuildItemName( stash.Message.Length > 0 ? stash.Message : stash.Name, false ),
-			new Spacer(),
+			new Container { FlexGrow = 1 },
 			new Text { Content = $"{{{stash.Index}}}", FontSize = ViewStyle.SmallSize, Color = theme.Muted, FlexShrink = 0, },
 		];
 		return item;
@@ -311,7 +311,7 @@ internal sealed partial class GitContent
 		var theme = Theme.Current;
 		var item = BuildItemButton( reference.ShortName, () => SelectCommit( reference.Target, reveal: true ), depth );
 		item.Handle = EnsureHandle( key );
-		item.BackgroundColor = isSelected ? theme.Accent.WithAlpha( SelectionOpacity / 2 ) : Color.Transparent;
+		item.BackgroundColor = isSelected ? theme.Accent.WithOpacity( SelectionOpacity / 2 ) : Color.Transparent;
 		item.OnPointerDown = pointer => _context.Run( () =>
 		{
 			if ( pointer.Button == PointerButton.Secondary )
@@ -338,7 +338,7 @@ internal sealed partial class GitContent
 		item.MinHeight = ItemHeight;
 		item.FlexShrink = 0;
 		item.FlexDirection = FlexDirection.Row;
-		item.JustifyContent = JustifyContent.FlexStart;
+		item.JustifyContent = JustifyContent.Start;
 		item.Gap = theme.Spacing / 2;
 		item.Padding = new Edges( 0, theme.Spacing / 2, 0, theme.Spacing / 2 + depth * ItemIndent );
 		return item;

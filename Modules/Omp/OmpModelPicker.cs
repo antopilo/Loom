@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Omp;
 
@@ -134,6 +135,12 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 	/// <summary>Targets the model list, which keyboard moves scroll to the highlighted row.</summary>
 	private readonly ElementHandle _list = new();
 
+	/// <summary>Measures the available overlay area to decide whether the frontier chart fits beside the list.</summary>
+	private readonly ElementHandle _surface = new();
+
+	/// <summary>Stores the last measured overlay content size.</summary>
+	private readonly State<LayoutSize> _surfaceSize = new( default );
+
 	/// <summary>Builds one list row; the same delegate on every build lets unchanged rows be reused.</summary>
 	private readonly Func<PickerListRow, Blob> _buildListRow;
 
@@ -150,10 +157,22 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 	/// <summary>Focuses the search, lists the profile's models again, so a new sign-in or account shows up, and reads the live session's stats.</summary>
 	protected override void Mounted()
 	{
+		_surface.MetricsChanged += UpdateSurfaceSize;
 		_search.Focus();
 		_ = UpdateModelsAsync();
 		if ( Input.ReadCatalog is { } read )
 			_ = UpdateCatalogAsync( read );
+	}
+
+	/// <summary>Stops listening for overlay size changes.</summary>
+	protected override void Unmounting() => _surface.MetricsChanged -= UpdateSurfaceSize;
+
+	/// <summary>Records the overlay's inner size when it changes.</summary>
+	private void UpdateSurfaceSize( ElementMetrics metrics )
+	{
+		var next = new LayoutSize( metrics.ContentBox.Width, metrics.ContentBox.Height );
+		if ( _surfaceSize.Value != next )
+			_surfaceSize.Value = next;
 	}
 
 	/// <summary>Builds the dimmed backdrop and the cards: the list beside the frontier when there is room for both, else the list alone.</summary>
@@ -163,9 +182,18 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 		var highlight = rows.Count == 0 ? -1 : Math.Clamp( _highlight.Value, 0, rows.Count - 1 );
 		var chosen = highlight < 0 ? null : rows[highlight].Model;
 		var theme = Theme.Current;
+		var measured = _surfaceSize.Value;
+		var size = measured.Width > 0 && measured.Height > 0
+			? measured
+			: new LayoutSize( Math.Max( 0, Host.Size.Width - PickerMargin * 2 ), Math.Max( 0, Host.Size.Height - PickerMargin * 2 ) );
+		var isWide = size.Width >= ListMinWidth + CardGap + ChartMinWidth;
+		var cards = new List<Blob> { BuildListCard( rows, highlight, chosen, input, isWide ) };
+		if ( isWide )
+			cards.Add( BuildFrontier( rows, chosen, input ) );
 		return new Container
 		{
 			Key = "model-picker",
+			Handle = _surface,
 			Position = PositionType.Absolute,
 			Left = 0,
 			Top = 0,
@@ -184,36 +212,32 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 					Top = 0,
 					Right = 0,
 					Bottom = 0,
-					BackgroundColor = theme.Canvas.WithAlpha( BackdropOpacity ),
+					BackgroundColor = theme.Canvas.WithOpacity( BackdropOpacity ),
 					OnPointerDown = _ => UpdateClose(),
 				},
-				WithFill( Blob.Sized( size =>
+				new Container
 				{
-					var isWide = size.Width >= ListMinWidth + CardGap + ChartMinWidth;
-					var cards = new List<Blob> { BuildListCard( rows, highlight, chosen, input, isWide ) };
-					if ( isWide )
-						cards.Add( BuildFrontier( rows, chosen, input ) );
-					return new Container
-					{
-						Width = Length.Percent( 100 ),
-						Height = Length.Percent( 100 ),
-						AlignItems = AlignItems.Center,
-						JustifyContent = JustifyContent.Center,
-						Children =
-						[
-							new Row
-							{
-								Key = "model-picker-cards",
-								Gap = CardGap,
-								Width = Length.Percent( 100 ),
-								MaxWidth = ListWidth + CardGap + ChartWidth,
-								Height = Math.Min( PickerMaxHeight, size.Height * PickerHeightPercent / 100 ),
-								JustifyContent = JustifyContent.Center,
-								Children = cards,
-							},
-						],
-					};
-				} ) ),
+					FlexGrow = 1,
+					MinHeight = 0,
+					MinWidth = 0,
+					Width = Length.Percent( 100 ),
+					Height = Length.Percent( 100 ),
+					AlignItems = AlignItems.Center,
+					JustifyContent = JustifyContent.Center,
+					Children =
+					[
+						new Row
+						{
+							Key = "model-picker-cards",
+							Gap = CardGap,
+							Width = Length.Percent( 100 ),
+							MaxWidth = ListWidth + CardGap + ChartWidth,
+							Height = Math.Min( PickerMaxHeight, size.Height * PickerHeightPercent / 100 ),
+							JustifyContent = JustifyContent.Center,
+							Children = cards,
+						},
+					],
+				},
 			],
 		};
 	}
@@ -308,11 +332,11 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 			JustifyContent = JustifyContent.Center,
 			BorderRadius = theme.Radius,
 			BackgroundColor = isOn ? theme.Hover : Color.Transparent,
-			TransitionMs = FastMs,
+			TransitionDuration = TimeSpan.FromMilliseconds( FastMs ),
 			TransitionEasing = Easing.EaseOut,
 			TransitionProperties = [TransitionProperty.BackgroundColor, TransitionProperty.Transform],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
-			ActiveStyle = new Style { Transform = new PanelTransform { Scale = 0.9 } },
+			ActiveStyle = new Style { Transform = new Transform { Scale = 0.9 } },
 			OnClick = action,
 			Children = [icon],
 		};
@@ -339,7 +363,6 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 			{
 				Handle = _search,
 				Value = _query.Value,
-				Controlled = true,
 				Placeholder = _catalog.Value.Stats.Count > 0 ? "Search, @ for roles…" : "Search models…",
 				AccessibilityName = "Search models",
 				FlexGrow = 1,
@@ -357,14 +380,23 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 					if ( highlight >= 0 )
 						UpdateUse( rows[highlight].Model, input );
 				},
-				KeyBindings =
-				[
-					new( Key.Down, KeyModifiers.None, () => Move( 1 ) ),
-					new( Key.Up, KeyModifiers.None, () => Move( -1 ) ),
-					new( Key.PageDown, KeyModifiers.None, () => Move( 10 ) ),
-					new( Key.PageUp, KeyModifiers.None, () => Move( -10 ) ),
-					new( Key.Escape, KeyModifiers.None, UpdateClose ),
-				],
+				OnKeyDown = e =>
+				{
+					if ( e.Modifiers != KeyModifiers.None )
+						return false;
+					switch ( e.Key )
+					{
+						case Key.Down: Move( 1 ); break;
+						case Key.Up: Move( -1 ); break;
+						case Key.PageDown: Move( 10 ); break;
+						case Key.PageUp: Move( -10 ); break;
+						case Key.Escape: UpdateClose(); break;
+						default: return false;
+					}
+					e.StopPropagation();
+					e.PreventDefault();
+					return true;
+				},
 			},
 		};
 		if ( _catalog.Value.Stats.Count > 0 )
@@ -486,7 +518,7 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 			Padding = new Edges( 0, theme.Spacing ),
 			BorderRadius = theme.Radius,
 			BackgroundColor = row.IsHighlighted ? theme.Hover : Color.Transparent,
-			TransitionMs = FastMs,
+			TransitionDuration = TimeSpan.FromMilliseconds( FastMs ),
 			TransitionEasing = Easing.EaseOut,
 			TransitionProperties = [TransitionProperty.BackgroundColor],
 			OnPointerEnter = _ => _highlight.Value = row.Index,
@@ -499,17 +531,17 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 				{
 					Width = CheckWidth,
 					FlexShrink = 0,
-					AlignItems = AlignItems.FlexEnd,
+					AlignItems = AlignItems.End,
 					Children = row.IsCurrent
 						?
 						[
 							new Shape
 							{
 								Path = Check,
-								Fit = ShapeFit.Contain,
+								Fit = ContentFit.Contain,
 								Width = 12,
 								Height = 12,
-								Stroke = new VectorStroke( 1.5, theme.Success ) { Cap = StrokeCap.Round, Join = StrokeJoin.Round },
+								Stroke = new Stroke( new Paint( theme.Success ), 1.5, cap: StrokeCap.Round, join: StrokeJoin.Round ),
 							},
 						]
 						: [],
@@ -567,12 +599,12 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 			AlignItems = AlignItems.Center,
 			JustifyContent = JustifyContent.Center,
 			BorderRadius = 12,
-			BackgroundGradient = new LinearGradient( 90, theme.AnsiMagenta, theme.AnsiBrightMagenta, theme.AnsiMagenta.WithAlpha( 0.6 ) ),
-			TransitionMs = FastMs,
+			BackgroundGradient = new LinearGradient( 90, theme.AnsiMagenta, theme.AnsiBrightMagenta, theme.AnsiMagenta.WithOpacity( 0.6 ) ),
+			TransitionDuration = TimeSpan.FromMilliseconds( FastMs ),
 			TransitionEasing = Easing.EaseOut,
 			TransitionProperties = [TransitionProperty.Opacity, TransitionProperty.Transform],
-			HoverStyle = new Style { Opacity = 0.92, Transform = new PanelTransform { Scale = 1.02 } },
-			ActiveStyle = new Style { Transform = new PanelTransform { Scale = 0.97 } },
+			HoverStyle = new Style { Opacity = 0.92, Transform = new Transform { Scale = 1.02 } },
+			ActiveStyle = new Style { Transform = new Transform { Scale = 0.97 } },
 			OnClick = () =>
 			{
 				if ( input.ChangeEffort is { } change )
@@ -730,7 +762,7 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 			FlexShrink = 0,
 			Padding = new Edges( 1, 6 ),
 			BorderRadius = 4,
-			BackgroundColor = isWarning ? color.WithAlpha( 0.15 ) : theme.Hover,
+			BackgroundColor = isWarning ? color.WithOpacity( 0.15 ) : theme.Hover,
 			Children = children,
 		};
 	}
@@ -785,25 +817,14 @@ public sealed partial class OmpModelPicker : GuardedCell<OmpModelPickerInput>
 			AlignItems = AlignItems.Center,
 			JustifyContent = JustifyContent.Center,
 			BorderRadius = 12,
-			TransitionMs = FastMs,
+			TransitionDuration = TimeSpan.FromMilliseconds( FastMs ),
 			TransitionEasing = Easing.EaseOut,
 			TransitionProperties = [TransitionProperty.BackgroundColor, TransitionProperty.Transform],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
-			ActiveStyle = new Style { Transform = new PanelTransform { Scale = 0.95 } },
+			ActiveStyle = new Style { Transform = new Transform { Scale = 0.95 } },
 			OnClick = action,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, action ), new( Key.Space, KeyModifiers.None, action )],
 			Children = [new Text { Content = label, FontSize = ViewStyle.SmallSize, Color = theme.Muted, TextWrap = TextWrap.NoWrap }],
 		};
-	}
-
-	/// <summary>Makes a sized blob fill the space it is given.</summary>
-	private static Blob WithFill( Blob sized )
-	{
-		sized.FlexGrow = 1;
-		sized.MinHeight = 0;
-		sized.MinWidth = 0;
-		sized.Width = Length.Percent( 100 );
-		return sized;
 	}
 
 	/// <summary>Formats a token count as "1M", "272k", or nothing when unknown.</summary>

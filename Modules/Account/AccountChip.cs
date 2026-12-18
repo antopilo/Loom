@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Account;
 
@@ -75,7 +76,7 @@ internal sealed class AccountChip( PanelContext context, AccountService service 
 		BackgroundColor = theme.CaptionHover,
 		Overflow = Overflow.Hidden,
 		Children = service.Avatar is { } picture
-			? [new Image { Source = picture, Fit = ImageFit.Cover, Width = Length.Percent( 100 ), Height = Length.Percent( 100 ) }]
+			? [new Image { Source = picture, Fit = ContentFit.Cover, Width = Length.Percent( 100 ), Height = Length.Percent( 100 ) }]
 			: [new Text { Content = account.Login[..1].ToUpperInvariant(), FontSize = 10, FontWeight = 600, Color = theme.Muted }],
 	};
 }

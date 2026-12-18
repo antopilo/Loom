@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -176,7 +177,7 @@ public sealed partial class ChatContent
 			BackgroundColor = Theme.Current.Raised,
 			Children = children,
 		};
-		return Cell.Mount<RevealInput, Reveal>( "conversation-commands-reveal", new( card, true ) );
+		return Cell.Mount<RevealInput, Reveal>( new( card, true ), "conversation-commands-reveal" );
 	}
 
 	/// <summary>Builds one command row: its name and argument hint, then its description, highlighted when selected.</summary>
@@ -192,7 +193,7 @@ public sealed partial class ChatContent
 		Padding = new Edges( 0, Theme.Current.Spacing ),
 		BorderRadius = Theme.Current.Radius,
 		BackgroundColor = isSelected ? Theme.Current.Hover : Theme.Current.Raised,
-		TransitionMs = ChatMotion.FastMs,
+		TransitionDuration = TimeSpan.FromMilliseconds( ChatMotion.FastMs ),
 		TransitionEasing = ChatMotion.Ease,
 		TransitionProperties = [TransitionProperty.BackgroundColor],
 		Color = Theme.Current.Text,
@@ -278,7 +279,7 @@ public sealed partial class ChatContent
 		run &= !command.NeedsArgument;
 		_composer.Selection = new( new( 0, TextAffinity.Downstream ), new( _composer.Document.Length, TextAffinity.Downstream ) );
 		_composer.Execute( new TextCommand( TextCommandKind.Insert, run ? text : text + " ", false ) );
-		_composer.Focus();
+		_promptHandle.Focus();
 		if ( run )
 		{
 			// The list stays closed while the command is sent, instead of reopening on the unchanged prompt.

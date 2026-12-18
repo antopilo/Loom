@@ -10,6 +10,15 @@
 		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" ExcludeAssets="all" GeneratePathProperty="true" PrivateAssets="all" />
 		<Reference Include="$(PkgMicrosoft_Web_WebView2)\lib_manual\netcoreapp3.0\Microsoft.Web.WebView2.Core.dll" Private="false" />
 	</ItemGroup>
+	<ItemGroup Condition="'$(LoknWindowsFeatures)' == 'true'">
+		<!-- Offscreen WebView2 GPU capture uses Windows.UI.Composition and Windows.Graphics.Capture from the app's Windows SDK projection. -->
+		<PackageReference Include="Microsoft.Windows.SDK.NET.Ref" Version="10.0.19041.87" ExcludeAssets="all" GeneratePathProperty="true" PrivateAssets="all" />
+		<Reference Include="$(PkgMicrosoft_Windows_SDK_NET_Ref)\lib\net9.0\Microsoft.Windows.SDK.NET.dll" Private="false" />
+		<Reference Include="$(PkgMicrosoft_Windows_SDK_NET_Ref)\lib\net9.0\WinRT.Runtime.dll" Private="false" />
+	</ItemGroup>
+	<ItemGroup Condition="'$(LoknWindowsFeatures)' != 'true'">
+		<Compile Remove="WebView2GpuBridge.cs" />
+	</ItemGroup>
 	<ItemGroup>
 		<!-- The report kit html reports get (BrowserModule.ReportKit): its stylesheet, script and fonts, written beside the reports. -->
 		<EmbeddedResource Include="Reports\loom-report.css;Reports\loom-report.js" LogicalName="Kit/%(Filename)%(Extension)" />

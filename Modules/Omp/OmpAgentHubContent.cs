@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Omp;
 
@@ -212,7 +213,7 @@ internal sealed class OmpAgentHubContent : PanelContent
 					Padding = theme.Spacing,
 					Gap = theme.Spacing / 2,
 					BorderRadius = theme.Radius,
-					BackgroundColor = row.IsSelected ? theme.Accent.WithAlpha( 0.18 ) : Color.Transparent,
+					BackgroundColor = row.IsSelected ? theme.Accent.WithOpacity( 0.18 ) : Color.Transparent,
 					OnClick = () => _context.Run( () => SelectAgent( item.Id ) ),
 					Children =
 					[
@@ -249,7 +250,7 @@ internal sealed class OmpAgentHubContent : PanelContent
 					Gap = theme.Spacing / 2,
 					Padding = theme.Spacing,
 					BorderRadius = theme.Radius,
-					BackgroundColor = row.Role == "user" ? theme.Accent.WithAlpha( 0.08 ) : theme.Raised,
+					BackgroundColor = row.Role == "user" ? theme.Accent.WithOpacity( 0.08 ) : theme.Raised,
 					Children =
 					[
 						new Text { Content = row.Role, FontWeight = 600, Color = theme.Muted, FontSize = ViewStyle.SmallSize },
@@ -297,7 +298,6 @@ internal sealed class OmpAgentHubContent : PanelContent
 			? new TextEntry
 			{
 				Value = _steer,
-				Controlled = true,
 				Placeholder = "Steer this subagent",
 				AccessibilityName = "Subagent message",
 				FlexGrow = 1,

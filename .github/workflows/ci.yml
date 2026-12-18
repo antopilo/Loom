@@ -24,6 +24,19 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Install Slang compiler
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-windows-x86_64.zip'
+          $expected = '7fa1e69d68706ed18cc679270bc3a2e4a3f7400d9f7bf393564fad3b3bc03e25'
+          $zip = Join-Path $env:RUNNER_TEMP 'slang-2026.16-windows-x86_64.zip'
+          $dest = Join-Path $env:RUNNER_TEMP 'slang-2026.16'
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Unexpected Slang SHA256: $actual" }
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          "SLANG_SDK=$dest" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - name: Build and run headless checks
         shell: pwsh
         run: ./scripts/check.ps1 -Suite default,features
@@ -51,6 +64,22 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+
+      - name: Install Slang compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-macos-aarch64.zip"
+          expected="a3de85e453e5d9794b8438f6e512661109d65b75d60c749870ec46da324536e7"
+          zip="$RUNNER_TEMP/slang-2026.16-macos-aarch64.zip"
+          dest="$RUNNER_TEMP/slang-2026.16"
+          curl -fsSL -o "$zip" "$url"
+          actual="$(shasum -a 256 "$zip" | awk '{print $1}')"
+          test "$actual" = "$expected"
+          mkdir -p "$dest"
+          unzip -q -o "$zip" -d "$dest"
+          chmod +x "$dest/bin/slangc"
+          echo "SLANG_SDK=$dest" >> "$GITHUB_ENV"
 
       - name: Build
         shell: pwsh

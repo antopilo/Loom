@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Remote;
 
@@ -59,7 +60,7 @@ public sealed partial class StreamContent
 			return null;
 
 		var handle = window.NativeHandle;
-		return handle.Kind == NativeWindowKind.Win32 && handle.Handle != 0 ? ScreenCatalog.ReadScreenSize( handle.Handle ) : null;
+		return handle.Kind == Goo.Embedding.NativeWindowKind.Win32 && handle.Handle != 0 ? ScreenCatalog.ReadScreenSize( handle.Handle ) : null;
 	}
 
 	/// <summary>Remembers the surface's size in physical pixels as layout gives it, and sends it to the host once it settles.</summary>

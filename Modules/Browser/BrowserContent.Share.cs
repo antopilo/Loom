@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Browser;
 
@@ -53,10 +54,10 @@ internal sealed partial class BrowserContent
 		button.Children =
 		[
 			.. button.Children,
-			Cell.Mount<ContextMenuInput, ContextMenu>( "share", new( _shareButton, "Share", entries, () => _context.Run( () => UpdateShareMenu( false ) ) )
+			Cell.Mount<ContextMenuInput, ContextMenu>( new( _shareButton, "Share", entries, () => _context.Run( () => UpdateShareMenu( false ) ) )
 			{
 				Width = entries.Any( entry => entry is MenuNote ) ? LinkMenuWidth : ShareMenuWidth,
-			} ),
+			}, "share" ),
 		];
 		return button;
 	}
@@ -142,7 +143,7 @@ internal sealed partial class BrowserContent
 		if ( _context.App.Window?.Clipboard is not { } clipboard )
 			return "Could not copy: no clipboard";
 
-		_context.Run( () => clipboard.WriteText( text ) );
+		_context.Run( () => _ = clipboard.WriteTextAsync( text ) );
 		return status;
 	}
 
@@ -243,7 +244,7 @@ internal sealed partial class BrowserContent
 		await File.WriteAllBytesAsync( path, bytes );
 		var written = await clipboard.WriteAsync( new TransferData( [new TransferRepresentation( "image/png", bytes )], [new Uri( path )] ), ClipboardIntent.Copy,
 			_context.Lifetime );
-		return written.Status == DataTransferStatus.Success ? "Copied as image" : $"Could not copy: {written.Error}";
+		return written ? "Copied as image" : "Could not copy image";
 	}
 
 	/// <summary>Computes a file path in a folder named after the page, adding a number when that name is taken.</summary>

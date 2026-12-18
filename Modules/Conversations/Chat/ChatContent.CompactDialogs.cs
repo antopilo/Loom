@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Markdown;
 
 namespace Lokn.Modules.Chat;
@@ -497,7 +498,7 @@ public sealed partial class ChatContent
 			Key = "field:" + key,
 			MinWidth = 0,
 			Gap = 10,
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			Children =
 			[
 				new Container { Width = CompactLabelWidth, FlexShrink = 0, Padding = new Edges( 6, 0, 0, 0 ), Children = [caption] },
@@ -555,7 +556,6 @@ public sealed partial class ChatContent
 				Focusable = true,
 				Cursor = Cursor.Pointer,
 				OnClick = Toggle,
-				KeyBindings = [new( Key.Enter, KeyModifiers.None, Toggle ), new( Key.Space, KeyModifiers.None, Toggle )],
 				FocusStyle = new Style { BorderColor = theme.Accent },
 				Children =
 				[
@@ -633,13 +633,12 @@ public sealed partial class ChatContent
 				Padding = new Edges( 0, 6 ),
 				BorderWidth = at < options.Count - 1 ? new Edges( 0, theme.BorderWidth, 0, 0 ) : 0,
 				BorderColor = theme.Border,
-				BackgroundColor = isPicked ? theme.Accent.WithAlpha( 0.16 ) : Color.Transparent,
+				BackgroundColor = isPicked ? theme.Accent.WithOpacity( 0.16 ) : Color.Transparent,
 				Focusable = true,
 				Cursor = Cursor.Pointer,
 				OnClick = action,
-				KeyBindings = [new( Key.Enter, KeyModifiers.None, action ), new( Key.Space, KeyModifiers.None, action )],
-				HoverStyle = new Style { BackgroundColor = isPicked ? theme.Accent.WithAlpha( 0.24 ) : theme.Hover },
-				FocusStyle = new Style { BackgroundColor = isPicked ? theme.Accent.WithAlpha( 0.24 ) : theme.Hover },
+				HoverStyle = new Style { BackgroundColor = isPicked ? theme.Accent.WithOpacity( 0.24 ) : theme.Hover },
+				FocusStyle = new Style { BackgroundColor = isPicked ? theme.Accent.WithOpacity( 0.24 ) : theme.Hover },
 				Children =
 				[
 					new Text
@@ -699,7 +698,6 @@ public sealed partial class ChatContent
 				Focusable = true,
 				Cursor = Cursor.Pointer,
 				OnClick = action,
-				KeyBindings = [new( Key.Enter, KeyModifiers.None, action ), new( Key.Space, KeyModifiers.None, action )],
 				FocusStyle = new Style { BackgroundColor = theme.Hover },
 				Children =
 				[
@@ -767,7 +765,7 @@ public sealed partial class ChatContent
 				state.Touched.Add( field.Name );
 				UpdateCompactShape( dialog, state );
 			} ),
-			KeyBindings = [new( Key.Enter, KeyModifiers.Primary, submit )],
+			OnKeyDown = e => { if ( e.Is( Key.Enter, KeyModifiers.Primary ) ) { submit(); return true; } return false; },
 		};
 	}
 
@@ -790,7 +788,6 @@ public sealed partial class ChatContent
 		{
 			Key = key,
 			Value = editor.Document.GetText(),
-			Controlled = true,
 			Password = isSecret,
 			Placeholder = placeholder,
 			PlaceholderColor = theme.Muted,
@@ -848,7 +845,7 @@ public sealed partial class ChatContent
 			FlexShrink = 1,
 			BackgroundColor = Color.Transparent,
 			OnChange = _ => context.Run( () => UpdateCompactShape( dialog, state ) ),
-			KeyBindings = submit is null ? [] : [new( Key.Enter, KeyModifiers.Primary, submit )],
+			OnKeyDown = submit is null ? null : e => { if ( e.Is( Key.Enter, KeyModifiers.Primary ) ) { submit(); return true; } return false; },
 		};
 		return BuildCompactAnswerBox( "answer-box:" + key, box, showsSend ? submit : null );
 	}
@@ -873,7 +870,6 @@ public sealed partial class ChatContent
 				Focusable = true,
 				Cursor = Cursor.Pointer,
 				OnClick = send,
-				KeyBindings = [new( Key.Enter, KeyModifiers.None, send ), new( Key.Space, KeyModifiers.None, send )],
 				HoverStyle = new Style { BackgroundColor = theme.Hover },
 				FocusStyle = new Style { BackgroundColor = theme.Hover },
 				Children = [BuildCompactGlyph( CompactSendGlyph, theme.Accent, 11 )],
@@ -882,7 +878,7 @@ public sealed partial class ChatContent
 		return new Row
 		{
 			Key = key,
-			AlignItems = AlignItems.FlexEnd,
+			AlignItems = AlignItems.End,
 			Gap = 6,
 			MinWidth = 0,
 			MinHeight = 30,
@@ -953,7 +949,6 @@ public sealed partial class ChatContent
 				{
 					Key = "filter-entry",
 					Value = state.Filter,
-					Controlled = true,
 					Placeholder = $"Filter {count.ToString( CultureInfo.InvariantCulture )} options…",
 					PlaceholderColor = theme.Muted,
 					AccessibilityName = "Filter options",
@@ -1040,14 +1035,13 @@ public sealed partial class ChatContent
 			Key = choice.Key,
 			AccessibilityName = choice.IsSelected ? name + ", picked" : choice.IsPrimary && showsTag ? name + ", recommended" : name,
 			FlexDirection = FlexDirection.Row,
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			Gap = 10,
 			MinWidth = 0,
 			Padding = new Edges( 7, inset, 7, gutter ),
 			Focusable = true,
 			Cursor = Cursor.Pointer,
 			OnClick = choice.Answer,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, choice.Answer ), new( Key.Space, KeyModifiers.None, choice.Answer )],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			Children = children,
@@ -1099,7 +1093,6 @@ public sealed partial class ChatContent
 			Focusable = true,
 			Cursor = Cursor.Pointer,
 			OnClick = open,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, open ), new( Key.Space, KeyModifiers.None, open )],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			Children =
@@ -1251,17 +1244,16 @@ public sealed partial class ChatContent
 		{
 			Key = key,
 			AccessibilityName = label,
-			AlignSelf = AlignSelf.FlexStart,
+			AlignSelf = AlignSelf.Start,
 			Margin = new Edges( 0, CompactInset, 8, CompactIndent ),
 			Padding = new Edges( 1, 2 ),
 			BorderRadius = 3,
 			Focusable = true,
 			Cursor = Cursor.Pointer,
 			OnClick = action,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, action ), new( Key.Space, KeyModifiers.None, action )],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
-			Children = [new Text { Content = label, Color = theme.Accent.WithAlpha( 0.9 ), FontFamily = ViewStyle.FontFamily, FontSize = ViewStyle.SmallSize, TextWrap = TextWrap.NoWrap }],
+			Children = [new Text { Content = label, Color = theme.Accent.WithOpacity( 0.9 ), FontFamily = ViewStyle.FontFamily, FontSize = ViewStyle.SmallSize, TextWrap = TextWrap.NoWrap }],
 		};
 	}
 
@@ -1311,9 +1303,9 @@ public sealed partial class ChatContent
 		button.Padding = new Edges( 0, 12 );
 		button.FlexShrink = 0;
 		button.Color = color;
-		button.BackgroundColor = isPrimary ? theme.Accent : theme.Text.WithAlpha( 0.07 );
-		button.HoverStyle = new Style { BackgroundColor = isPrimary ? theme.Accent.WithAlpha( 0.86 ) : theme.Hover };
-		button.FocusStyle = new Style { BackgroundColor = isPrimary ? theme.Accent.WithAlpha( 0.86 ) : theme.Hover };
+		button.BackgroundColor = isPrimary ? theme.Accent : theme.Text.WithOpacity( 0.07 );
+		button.HoverStyle = new Style { BackgroundColor = isPrimary ? theme.Accent.WithOpacity( 0.86 ) : theme.Hover };
+		button.FocusStyle = new Style { BackgroundColor = isPrimary ? theme.Accent.WithOpacity( 0.86 ) : theme.Hover };
 		if ( !isReady )
 			button.Opacity = CompactUnreadyOpacity;
 		button.Children = [new Text { Content = label, Color = color, FontFamily = ViewStyle.FontFamily, FontSize = theme.FontSize, TextWrap = TextWrap.NoWrap }];
@@ -1342,7 +1334,6 @@ public sealed partial class ChatContent
 			Focusable = true,
 			Cursor = Cursor.Pointer,
 			OnClick = back,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, back ), new( Key.Space, KeyModifiers.None, back )],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			Children =
@@ -1377,25 +1368,29 @@ public sealed partial class ChatContent
 		AccessibilityName = "Tool question",
 		MinWidth = 0,
 		Focusable = true,
-		KeyBindings = primary is null ? [] : [new( Key.Enter, KeyModifiers.Primary, primary )],
-		OnKeyDown = key => PickNumbered( key, numbered ),
+		OnKeyDown = key =>
+		{
+			if ( primary is not null && key.Is( Key.Enter, KeyModifiers.Primary ) ) { primary(); return true; }
+			return PickNumbered( key, numbered );
+		},
 		Children = body,
 	};
 
 	/// <summary>Runs the numbered action a number key picks, unless the key types into a text box or comes with a modifier.</summary>
-	private void PickNumbered( KeyEvent key, IReadOnlyList<Action> numbered )
+	private bool PickNumbered( KeyEvent key, IReadOnlyList<Action> numbered )
 	{
-		if ( key.TargetEditsText || key.IsComposing || key.Modifiers.Ctrl || key.Modifiers.Alt || key.Modifiers.Shift || key.Modifiers.Super )
-			return;
+		if ( key.TargetEditsText || key.IsComposing || key.Modifiers != KeyModifiers.None )
+			return false;
 
 		var number = (key.Key is >= Key.Number1 and <= Key.Number9) ? key.Key - Key.Number1
 			: (key.Key is >= Key.Keypad1 and <= Key.Keypad9) ? key.Key - Key.Keypad1
 			: -1;
 		if ( number < 0 || number >= numbered.Count )
-			return;
+			return false;
 
 		key.StopPropagation();
 		context.Run( numbered[number] );
+		return true;
 	}
 
 	/// <summary>Changes what a compact card shows, then rebuilds the views outside the chat.</summary>

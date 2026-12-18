@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -57,19 +58,14 @@ internal static partial class DiffView
 			FlexDirection = FlexDirection.Column,
 			AlignItems = AlignItems.Stretch,
 			MinWidth = 0,
-			BackgroundColor = Theme.Current.Text.WithAlpha( 0.035 ),
-			BorderColor = Theme.Current.Border.WithAlpha( 0.45 ),
+			BackgroundColor = Theme.Current.Text.WithOpacity( 0.035 ),
+			BorderColor = Theme.Current.Border.WithOpacity( 0.45 ),
 			BorderWidth = Theme.Current.BorderWidth,
 			// Without its own header the card is part of the tool line above it, rounded like the chat's other code.
 			BorderRadius = header ? Theme.Current.Radius : Theme.Current.Radius * 2,
 			Cursor = Cursor.Pointer,
 			Focusable = true,
 			OnClick = open,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, open ),
-				new( Key.Space, KeyModifiers.None, open ),
-			],
 			HoverStyle = new Style
 			{
 				BorderColor = Theme.Current.Muted,
@@ -85,7 +81,7 @@ internal static partial class DiffView
 		{
 			var fold = Theme.Current.BuildButton( expanded ? "Show less" : $"{file.Lines.Count - CardLines:N0} more lines · Show all", toggle );
 			fold.Key = "fold";
-			fold.AlignSelf = AlignSelf.FlexStart;
+			fold.AlignSelf = AlignSelf.Start;
 			fold.Color = Theme.Current.Muted;
 			fold.FontSize = CodeSize;
 			fold.Padding = new Edges( 0, Theme.Current.Spacing / 2 );
@@ -122,11 +118,6 @@ internal static partial class DiffView
 			Cursor = Cursor.Pointer,
 			Focusable = true,
 			OnClick = toggle,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, toggle ),
-				new( Key.Space, KeyModifiers.None, toggle ),
-			],
 			Children = [BuildHeader( file, expanded, null )],
 		};
 	}
@@ -157,8 +148,8 @@ internal static partial class DiffView
 			MinWidth = 0,
 			Overflow = Overflow.Hidden,
 			Padding = new Edges( start == 0 ? Theme.Current.Spacing / 2 : 0, 0, isLast ? Theme.Current.Spacing / 2 : 0, 0 ),
-			BackgroundColor = Theme.Current.Text.WithAlpha( 0.035 ),
-			BorderColor = Theme.Current.Border.WithAlpha( 0.45 ),
+			BackgroundColor = Theme.Current.Text.WithOpacity( 0.035 ),
+			BorderColor = Theme.Current.Border.WithOpacity( 0.45 ),
 			BorderWidth = new Edges( 0, Theme.Current.BorderWidth, isLast ? Theme.Current.BorderWidth : 0, Theme.Current.BorderWidth ),
 			BorderBottomLeftRadius = corner,
 			BorderBottomRightRadius = corner,
@@ -196,7 +187,7 @@ internal static partial class DiffView
 			TextWrap = TextWrap.NoWrap,
 			TextTrimming = TextTrimming.Ellipsis,
 		} );
-		children.Add( new Spacer() );
+		children.Add( new Container { FlexGrow = 1 } );
 		if ( file.Added > 0 )
 			children.Add( new Text { Content = $"+{file.Added:N0}", Color = Theme.Current.Success, FontSize = CodeSize, FlexShrink = 0, } );
 		if ( file.Removed > 0 )
@@ -299,7 +290,7 @@ internal static partial class DiffView
 				Width = 34,
 				FlexShrink = 0,
 				Padding = 0,
-				BackgroundColor = label is null ? Color.Transparent : Theme.Current.Accent.WithAlpha( 0.18 ),
+				BackgroundColor = label is null ? Color.Transparent : Theme.Current.Accent.WithOpacity( 0.18 ),
 				OnClick = () => annotate( line ),
 				Children =
 				[
@@ -340,7 +331,7 @@ internal static partial class DiffView
 		return new Row
 		{
 			MinWidth = 0,
-			BackgroundColor = line.Kind == DiffLineKind.Context ? Color.Transparent : color.WithAlpha( TintOpacity ),
+			BackgroundColor = line.Kind == DiffLineKind.Context ? Color.Transparent : color.WithOpacity( TintOpacity ),
 			Children = children,
 		};
 	}

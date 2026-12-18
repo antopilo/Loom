@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Omp;
 
@@ -247,7 +248,7 @@ internal sealed class OmpSetupContent : PanelContent
 			} );
 			row.AccessibilityName = $"Use {account.Name} for {profile}";
 			row.FlexDirection = FlexDirection.Row;
-			row.JustifyContent = JustifyContent.FlexStart;
+			row.JustifyContent = JustifyContent.Start;
 			row.AlignItems = AlignItems.Center;
 			row.Gap = theme.Spacing;
 			row.BackgroundColor = isCurrent ? theme.Hover : Color.Transparent;
@@ -264,7 +265,6 @@ internal sealed class OmpSetupContent : PanelContent
 		{
 			Key = "new-profile",
 			Value = _newProfile.Value,
-			Controlled = true,
 			Placeholder = "New profile name, then Enter to sign in",
 			AccessibilityName = "New Omp profile",
 			MinHeight = theme.ControlHeight,
@@ -299,7 +299,7 @@ internal sealed class OmpSetupContent : PanelContent
 		var chosen = _context.App.Settings.Get( OmpModule.Model, scope ).Trim();
 		var fallback = _detection.Value.Profiles.FirstOrDefault( item => item.Name.Equals( _service.GetProfileName( profile ), StringComparison.OrdinalIgnoreCase ) )?.DefaultModel ?? "";
 		var current = chosen.Length > 0 ? chosen : fallback;
-		return Cell.Mount<OmpModelPickerInput, OmpModelPicker>( "model-picker", new(
+		return Cell.Mount<OmpModelPickerInput, OmpModelPicker>( new(
 			_service,
 			profile,
 			current,
@@ -317,7 +317,7 @@ internal sealed class OmpSetupContent : PanelContent
 				_choosingModel.Value = "";
 				OmpModule.OpenRouting( _context.App, profile );
 			} ),
-			() => _context.Run( () => _choosingModel.Value = "" ) ) );
+			() => _context.Run( () => _choosingModel.Value = "" ) ), "model-picker" );
 	}
 
 	/// <summary>Builds one labelled line: a status dot, a value with its detail, and actions on the right.</summary>

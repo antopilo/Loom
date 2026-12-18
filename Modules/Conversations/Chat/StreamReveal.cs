@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Markdown;
 
 namespace Lokn.Modules.Chat;
@@ -69,7 +70,7 @@ internal sealed class StreamReveal : GuardedCell<StreamRevealInput>
 		if ( progress.Revealed < input.Text.Length && _timer is not { IsActive: true } )
 		{
 			_lastTick = Stopwatch.GetTimestamp();
-			_timer = Every( FrameMs, Advance );
+			_timer = Every( TimeSpan.FromMilliseconds( FrameMs ), Advance );
 		}
 	}
 

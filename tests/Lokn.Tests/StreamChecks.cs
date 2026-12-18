@@ -94,30 +94,24 @@ internal static class StreamChecks
 		var center = (height / 2 * width + width / 2) * 4;
 		CoreChecks.Check( Enumerable.Range( 0, 3 ).All( channel => Math.Abs( decoded.Pixels[center + channel] - pixels[center + channel] ) <= 16 ), "The decoded colors are close to the frame's." );
 
-		using var image = ImageSource.Decode( jpeg );
+		using var image = ImageSource.FromBytes( jpeg );
 		CoreChecks.Check( image.Width == width && image.Height == height, "Goo decodes the JPEG the panel shows at the frame's size." );
 	}
 
-	/// <summary>Verifies one stable provider publishes new frame generations while a mounted lease keeps the preceding frame renderable.</summary>
+	/// <summary>Verifies <see cref="DynamicImageSource"/> publishes frames, takes ownership when requested, and clears cleanly.</summary>
 	private static void CheckFramePublishing()
 	{
-		using var provider = new FrameImageSource();
-		var changes = 0;
-		provider.ContentChanged += () => changes++;
+		using var source = new DynamicImageSource();
 		var first = new ImageSource( 1, 1, [255, 0, 0, 255] );
-		provider.Publish( first );
-		using var displayed = provider.Acquire();
-		var firstVersion = provider.ContentVersion;
+		source.Publish( first, takeOwnership: true );
+		CoreChecks.Check( source.HasImage && source.Width == 1 && source.Height == 1, "Publishing a frame exposes its dimensions on DynamicImageSource." );
 
-		var second = new ImageSource( 1, 1, [0, 255, 0, 255] );
-		provider.Publish( second );
-		CoreChecks.Check( firstVersion > 0 && provider.ContentVersion > firstVersion && changes == 2, "Stream frames publish as increasing generations of one image provider." );
-		CoreChecks.Check( first.IsDisposed && displayed.IsComplete && !displayed.IsDisposed, "Replacing a frame releases its owner while the displayed frame lease stays valid for Goo." );
+		var second = new ImageSource( 2, 1, [0, 255, 0, 255, 0, 255, 0, 255] );
+		source.Publish( second, takeOwnership: true );
+		CoreChecks.Check( first.IsDisposed && source.Width == 2 && source.Height == 1, "Replacing an owned frame disposes the previous image." );
 
-		using var latest = provider.Acquire();
-		provider.Clear();
-		using var empty = provider.Acquire();
-		CoreChecks.Check( second.IsDisposed && latest.IsComplete && empty.IsFailed && changes == 3, "Clearing the stream releases its frame while mounted leases stay valid." );
+		source.Clear();
+		CoreChecks.Check( second.IsDisposed && !source.HasImage && source.Width == 0 && source.Height == 0, "Clearing DynamicImageSource disposes its frame." );
 	}
 
 	/// <summary>Verifies up to <see cref="CaptureSession.MaxInFlight"/> frames go out before an acknowledgement, a stray acknowledgement does not widen the

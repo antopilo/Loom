@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Projects;
 
 namespace Lokn.Modules.Conversations;
@@ -41,12 +42,12 @@ internal sealed partial class HistoryContent
 		}
 
 		var canTidy = !isTidying && (plan.Stale.Count > 0 || plan.Renamed.Count > 0);
-		return Cell.Mount<ConfirmDialogInput, ConfirmDialog>( "tidy", new( context.App, $"Tidy chats in {project.Name}", string.Join( "\n", lines ), canTidy ? "Tidy" : null,
+		return BuildTrackedDialog( new( context.App, $"Tidy chats in {project.Name}", string.Join( "\n", lines ), canTidy ? "Tidy" : null,
 			() => context.Run( () => ConfirmTidy( plan ) ), () => context.Run( () => _tidyPlan.Value = TidyPlan.None ) )
 		{
 			Items = items,
 			IsDestructive = plan.Stale.Count > 0,
-		} );
+		}, "tidy" );
 	}
 
 	/// <summary>Tidies the project as confirmed and closes the question.</summary>

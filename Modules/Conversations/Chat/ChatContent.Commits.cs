@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Git;
 
 namespace Lokn.Modules.Chat;
@@ -73,15 +74,14 @@ public sealed partial class ChatContent
 			Gap = theme.Spacing * 1.5,
 			MinWidth = 0,
 			Padding = new Edges( theme.Spacing, theme.Spacing * 1.5 ),
-			BackgroundColor = theme.Text.WithAlpha( 0.035 ),
+			BackgroundColor = theme.Text.WithOpacity( 0.035 ),
 			BorderWidth = theme.BorderWidth,
-			BorderColor = theme.Border.WithAlpha( 0.45 ),
+			BorderColor = theme.Border.WithOpacity( 0.45 ),
 			BorderRadius = theme.Radius * 2,
 			Cursor = Cursor.Pointer,
 			Focusable = true,
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			OnClick = Open,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, Open ), new( Key.Space, KeyModifiers.None, Open )],
 			Children =
 			[
 				BuildCommitMark(),
@@ -130,7 +130,7 @@ public sealed partial class ChatContent
 			AlignItems = AlignItems.Center,
 			JustifyContent = JustifyContent.Center,
 			BorderRadius = theme.Radius,
-			BackgroundColor = theme.Accent.WithAlpha( 0.12 ),
+			BackgroundColor = theme.Accent.WithOpacity( 0.12 ),
 			Children =
 			[
 				new Container { Position = PositionType.Absolute, Left = 4, Right = 4, Top = size / 2 - 1, Height = 2, BackgroundColor = theme.Accent },

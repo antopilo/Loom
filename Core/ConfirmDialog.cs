@@ -78,7 +78,7 @@ public sealed class ConfirmDialog : GuardedCell<ConfirmDialogInput>
 		{
 			var accept = theme.BuildButton( label, () => InvokeInputCallback( input.Confirm ), !input.IsBusy );
 			accept.Key = "accept";
-			accept.BackgroundColor = (input.IsDestructive ? theme.Error : theme.Accent).WithAlpha( 0.22 );
+			accept.BackgroundColor = (input.IsDestructive ? theme.Error : theme.Accent).WithOpacity( 0.22 );
 			accept.Color = input.IsBusy ? theme.Muted : input.IsDestructive ? theme.Error : theme.Text;
 			buttons.Add( accept );
 		}
@@ -87,7 +87,7 @@ public sealed class ConfirmDialog : GuardedCell<ConfirmDialogInput>
 			Key = "buttons",
 			Margin = new Edges( theme.Spacing, 0, 0, 0 ),
 			Gap = theme.Spacing,
-			JustifyContent = JustifyContent.FlexEnd,
+			JustifyContent = JustifyContent.End,
 			Children = buttons,
 		} );
 
@@ -99,12 +99,12 @@ public sealed class ConfirmDialog : GuardedCell<ConfirmDialogInput>
 			Gap = theme.Spacing,
 			Children = card,
 		};
-		return Mount<ModalWindowInput, ModalWindow>( "confirm-dialog", new( input.App, input.Title, [body], () => InvokeInputCallback( input.Cancel ) )
+		return Mount<ModalWindowInput, ModalWindow>( new( input.App, input.Title, [body], () => InvokeInputCallback( input.Cancel ) )
 		{
 			Width = CardWidth,
 			MaxWidthPercent = 90,
 			InitialFocus = _cancel,
 			CanDismiss = !input.IsBusy,
-		} );
+		}, "confirm-dialog" );
 	}
 }

@@ -190,7 +190,7 @@ internal sealed partial class WebKitPage : BrowserPage
 	{
 		using var pool = ObjC.StartPool();
 		var background = ((delegate* unmanaged<nint, nint, double, double, double, double, nint>)ObjC.MsgSend)(
-			ObjC.Class( "NSColor" ), ObjC.Sel( "colorWithSRGBRed:green:blue:alpha:" ), color.R, color.G, color.B, 1 );
+			ObjC.Class( "NSColor" ), ObjC.Sel( "colorWithSRGBRed:green:blue:alpha:" ), color.R / 255.0, color.G / 255.0, color.B / 255.0, 1 );
 		ObjC.Send( _webView, "setUnderPageBackgroundColor:", background );
 		ObjC.SendFlag( _webView, "setWantsLayer:", true );
 		ObjC.Send( ObjC.Send( _webView, "layer" ), "setBackgroundColor:", ObjC.Send( background, "CGColor" ) );

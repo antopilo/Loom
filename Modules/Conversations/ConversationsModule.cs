@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Git;
 using Lokn.Modules.Omp;
@@ -107,7 +108,7 @@ public sealed partial class ConversationsModule(
 			.Contribute( NotificationPromptSource.Point, new NotificationPromptSource( ComputePrompts ) )
 			.Command( "new", "New chat", context => NewConversation( context.App ) )
 			.Command( "new-task", "New task", context => NewTask( context.App, projectId: ComputeCurrentProject( context.App ) ) )
-			.Command( "home", "Home", context => OpenHome( context.App ), new( Key.H, KeyModifiers.PrimaryShift ) )
+			.Command( "home", "Home", context => OpenHome( context.App ), new( Key.H, (KeyModifiers.Primary | KeyModifiers.Shift) ) )
 			.Command( "clear", "Clear conversation", context => FindActiveChat( context.App )?.UpdateClear(),
 				canExecute: context => FindActiveChat( context.App ) is { CanClear: true } )
 			// lokn://conversations/open/<chat> opens a chat in its own workspace, such as from the notification of a chat no panel showed.

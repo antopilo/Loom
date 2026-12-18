@@ -62,41 +62,41 @@ internal sealed partial class TerminalContent
 
 	/// <summary>Claims every key while the grid is focused, so shells receive keys such as Ctrl+W and Ctrl+K; the primary modifier with Shift (Ctrl+Shift,
 	/// on macOS Cmd+Shift) and Super (Windows, Cmd on macOS) stay with the application.</summary>
-	public override bool ClaimsKey( Key key, KeyModifiers modifiers ) => _isFocused && !(modifiers.HasPrimary && modifiers.Shift) && !modifiers.Super;
+	public override bool ClaimsKey( Key key, KeyModifiers modifiers ) => _isFocused && !(modifiers.HasPrimary && modifiers.HasShift) && !modifiers.HasSuper;
 
 	/// <summary>Handles clipboard and scrollback keys, then sends the key's terminal sequence when it has one.</summary>
 	/// <remarks>Copy and paste use the primary modifier: Ctrl, or on macOS Cmd, where Ctrl+C and Ctrl+V always reach the program as in Terminal.</remarks>
-	private void UpdateKey( KeyEvent e )
+	private bool UpdateKey( KeyEvent e )
 	{
 		if ( e.IsComposing )
-			return;
+			return false;
 
 		var modifiers = e.Modifiers;
-		var isPrimary = modifiers.HasPrimary && !modifiers.Alt && !(OperatingSystem.IsMacOS() ? modifiers.Ctrl : modifiers.Super);
-		var isShift = modifiers.Shift && !modifiers.Ctrl && !modifiers.Alt && !modifiers.Super;
-		if ( isPrimary && e.Key == Key.C && (modifiers.Shift || _hasSelection) )
+		var isPrimary = modifiers.HasPrimary && !modifiers.HasAlt && !(OperatingSystem.IsMacOS() ? modifiers.HasCtrl : modifiers.HasSuper);
+		var isShift = modifiers.HasShift && !modifiers.HasCtrl && !modifiers.HasAlt && !modifiers.HasSuper;
+		if ( isPrimary && e.Key == Key.C && (modifiers.HasShift || _hasSelection) )
 		{
 			UpdateCopy();
 			Consume( e );
-			return;
+			return true;
 		}
 
 		if ( (isPrimary && e.Key == Key.V) || (isShift && e.Key == Key.Insert) )
 		{
 			UpdatePaste();
 			Consume( e );
-			return;
+			return true;
 		}
 
 		// Cmd combinations are the application's and the system's on macOS; none of them types into the program.
-		if ( OperatingSystem.IsMacOS() && modifiers.Super )
-			return;
+		if ( OperatingSystem.IsMacOS() && modifiers.HasSuper )
+			return false;
 
 		if ( isShift && e.Key is Key.PageUp or Key.PageDown && !_terminal.IsAlternateScreen )
 		{
 			UpdateScroll( e.Key == Key.PageUp ? _terminal.Rows - 1 : 1 - _terminal.Rows );
 			Consume( e );
-			return;
+			return true;
 		}
 
 		if ( _hasExited )
@@ -105,15 +105,16 @@ internal sealed partial class TerminalContent
 				UpdateRestart();
 
 			Consume( e );
-			return;
+			return true;
 		}
 
 		var sequence = TerminalInput.EncodeKey( e.Key, modifiers, _terminal.IsApplicationCursorKeys, _terminal.IsNewLineMode, TerminalInput.TranslateKey );
 		if ( sequence is null )
-			return;
+			return false;
 
 		Consume( e );
 		Send( sequence );
+		return true;
 	}
 
 	/// <summary>Sends committed text, including input method results.</summary>
@@ -176,7 +177,7 @@ internal sealed partial class TerminalContent
 
 		e.Capture();
 		_isSelecting = true;
-		if ( e.Modifiers.Shift && _hasSelection )
+		if ( e.Modifiers.HasShift && _hasSelection )
 		{
 			_caret = ComputePosition( e.Position, _unit );
 			UpdateVersion();
@@ -300,7 +301,7 @@ internal sealed partial class TerminalContent
 
 		var text = _terminal.BuildText( selection.Start.Line, selection.Start.Column, selection.End.Line, selection.End.Column );
 		if ( text.Length > 0 )
-			_context.App.Window?.Clipboard.WriteText( text );
+			_ = _context.App.Window?.Clipboard.WriteTextAsync( text );
 
 		_hasSelection = false;
 		UpdateVersion();
@@ -309,10 +310,14 @@ internal sealed partial class TerminalContent
 	/// <summary>Pastes clipboard text as typed input, bracketed when the program asked.</summary>
 	private void UpdatePaste()
 	{
-		if ( _hasExited || _context.App.Window?.Clipboard.ReadText() is not { Status: ClipboardReadStatus.Success, Text.Length: > 0 } result )
+		if ( _hasExited || _context.App.Window?.Clipboard is not { } clipboard )
 			return;
 
-		Send( TerminalInput.EncodePaste( result.Text, _terminal.IsBracketedPaste ) );
+		_ = clipboard.ReadTextAsync().ContinueWith( t =>
+		{
+			if ( t.IsCompletedSuccessfully && t.Result is { Length: > 0 } text )
+				_context.Post( () => { if ( !_hasExited ) Send( TerminalInput.EncodePaste( text, _terminal.IsBracketedPaste ) ); } );
+		}, TaskScheduler.Default );
 	}
 
 	/// <summary>Sends typed input, which makes the shell busy until its next prompt, returning the view to the bottom and clearing the selection as
@@ -402,7 +407,7 @@ internal sealed partial class TerminalContent
 		Math.Clamp( (int)Math.Floor( point.Y / _cellHeight ), 0, _terminal.Rows - 1 ));
 
 	/// <summary>Reports whether pointer input goes to the program; Shift keeps it for selection.</summary>
-	private bool IsReportingPointer( KeyModifiers modifiers ) => _terminal.MouseTracking != MouseTracking.None && !modifiers.Shift && !_hasExited;
+	private bool IsReportingPointer( KeyModifiers modifiers ) => _terminal.MouseTracking != MouseTracking.None && !modifiers.HasShift && !_hasExited;
 
 	/// <summary>Reports whether a cell belongs to a word.</summary>
 	private static bool IsWordCell( TerminalCell[] cells, int column ) => ReadCell( cells, column ) is var cell && (cell.IsWideTail || !WordDelimiters.Contains( cell.Text[0] ));

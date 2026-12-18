@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -97,11 +98,6 @@ internal static class ThemePicker
 			OnClick = pick,
 			OnPointerEnter = _ => preview( theme ),
 			OnPointerLeave = _ => preview( null ),
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, pick ),
-				new( Key.Space, KeyModifiers.None, pick ),
-			],
 			Children =
 			[
 				new Container

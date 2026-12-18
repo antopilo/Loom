@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Markdown;
 
 namespace Lokn.Modules.Chat;
@@ -108,7 +109,7 @@ public sealed partial class ChatContent
 			new Row
 			{
 				Key = "head",
-				AlignItems = AlignItems.FlexStart,
+				AlignItems = AlignItems.Start,
 				Gap = theme.Spacing,
 				Children = [new Container { FlexGrow = 1, FlexShrink = 1, MinWidth = 0, Children = [MarkdownView.Build( lead, OpenLink )] }, close],
 			},
@@ -163,7 +164,13 @@ public sealed partial class ChatContent
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius + 3,
 			// Ctrl+Enter anywhere in the card gives the recommended answer; a text box that submits its own text binds it first.
-			KeyBindings = primary is null ? [] : [new( Key.Enter, KeyModifiers.Primary, primary.Answer )],
+			OnKeyDown = primary is null ? null : e =>
+			{
+				if ( !e.Is( Key.Enter, KeyModifiers.Primary ) )
+					return false;
+				primary.Answer();
+				return true;
+			},
 			Children = children,
 		};
 	}
@@ -290,7 +297,7 @@ public sealed partial class ChatContent
 		var color = choice.IsPrimary ? theme.Canvas : theme.Text;
 		var text = new List<Blob> { new Text { Content = choice.Label, Color = color, MinWidth = 0 } };
 		if ( choice.Description.Length > 0 )
-			text.Add( new Text { Content = choice.Description, Color = choice.IsPrimary ? theme.Canvas.WithAlpha( 0.7 ) : theme.Muted, FontSize = ViewStyle.SmallSize, MinWidth = 0 } );
+			text.Add( new Text { Content = choice.Description, Color = choice.IsPrimary ? theme.Canvas.WithOpacity( 0.7 ) : theme.Muted, FontSize = ViewStyle.SmallSize, MinWidth = 0 } );
 		var row = new List<Blob>();
 		if ( choice.Marker.Length > 0 )
 			row.Add( MarkdownView.BuildMarker( choice.Marker ) );
@@ -309,20 +316,15 @@ public sealed partial class ChatContent
 			BorderRadius = theme.Radius + 1,
 			BorderWidth = theme.BorderWidth,
 			BorderColor = choice.IsSelected ? theme.Accent : Color.Transparent,
-			BackgroundColor = choice.IsPrimary ? theme.Text : choice.IsSelected ? theme.Accent.WithAlpha( 0.16 ) : theme.Text.WithAlpha( 0.07 ),
+			BackgroundColor = choice.IsPrimary ? theme.Text : choice.IsSelected ? theme.Accent.WithOpacity( 0.16 ) : theme.Text.WithOpacity( 0.07 ),
 			Color = color,
 			FontSize = theme.FontSize,
 			Focusable = true,
 			Cursor = Cursor.Pointer,
 			OnClick = choice.Answer,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, choice.Answer ),
-				new( Key.Space, KeyModifiers.None, choice.Answer ),
-			],
 			HoverStyle = new Style
 			{
-				BackgroundColor = choice.IsPrimary ? theme.Text.WithAlpha( 0.86 ) : choice.IsSelected ? theme.Accent.WithAlpha( 0.24 ) : theme.Text.WithAlpha( 0.13 ),
+				BackgroundColor = choice.IsPrimary ? theme.Text.WithOpacity( 0.86 ) : choice.IsSelected ? theme.Accent.WithOpacity( 0.24 ) : theme.Text.WithOpacity( 0.13 ),
 			},
 			FocusStyle = new Style { BorderColor = theme.Accent },
 			Children = row,
@@ -352,7 +354,7 @@ public sealed partial class ChatContent
 		JustifyContent = JustifyContent.Center,
 		BorderRadius = 3,
 		BorderWidth = Theme.Current.BorderWidth,
-		BorderColor = color.WithAlpha( 0.4 ),
+		BorderColor = color.WithOpacity( 0.4 ),
 		Children = [face],
 	};
 
@@ -398,9 +400,15 @@ public sealed partial class ChatContent
 			{
 				// Options answer on a click, so the written answer has its own button, and Ctrl+Enter in its box sends it rather than the recommended option.
 				void Submit() => UpdateQuestionsAnswer( dialog );
-				box.KeyBindings = [new( Key.Enter, KeyModifiers.Primary, Submit )];
+				box.OnKeyDown = e =>
+				{
+					if ( !e.Is( Key.Enter, KeyModifiers.Primary ) )
+						return false;
+					Submit();
+					return true;
+				};
 				var submit = BuildChoice( new( "submit", "Submit answer", "", "", false, false, Submit ) );
-				submit.AlignSelf = AlignSelf.FlexStart;
+				submit.AlignSelf = AlignSelf.Start;
 				children.Add( submit );
 			}
 		}
@@ -443,7 +451,6 @@ public sealed partial class ChatContent
 	{
 		Key = key,
 		Value = editor.Document.GetText(),
-		Controlled = true,
 		Password = isSecret,
 		Placeholder = placeholder,
 		AccessibilityName = name,
@@ -455,7 +462,7 @@ public sealed partial class ChatContent
 	};
 
 	/// <summary>Builds a multiline native text input used by tool questionnaires.</summary>
-	private static Blob BuildDialogEditor( TextEditorController editor, string name, string key ) => new TextEditor
+	private static TextEditor BuildDialogEditor( TextEditorController editor, string name, string key ) => new TextEditor
 	{
 		Key = key,
 		Controller = editor,

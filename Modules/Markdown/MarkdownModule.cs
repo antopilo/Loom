@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Markdown;
 
@@ -26,7 +27,7 @@ public sealed class MarkdownModule : ILoknModule, IMarkdownRenderer
 	public void Start( ModuleContext context )
 	{
 		var app = context.App;
-		MarkdownView.CopyText = text => app.Window?.Clipboard.WriteText( text );
+		MarkdownView.CopyText = text => { if ( app.Window is { } w ) _ = w.Clipboard.WriteTextAsync( text ); };
 		MarkdownView.CanRunCode = language => app.Services.Get<ITerminalLauncher>()?.CanRunSnippet( language ) == true;
 		MarkdownView.RunCode = ( code, language ) => app.Services.Get<ITerminalLauncher>()?.RunSnippet( code, language );
 	}

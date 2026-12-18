@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Workspaces;
 
@@ -122,14 +123,14 @@ public sealed partial class SidebarRows
 		};
 		// Not modal: a modal menu blocks the + under it, whose leave then closes the grid and whose enter reopens it, which flickers,
 		// and whose press it takes, so a click there made no chat. The grid closes when the pointer leaves it, and its tiles close it on Escape.
-		return Cell.Mount<NativePopupInput, NativePopup>( "starters", new( anchor, grid, () => context.Run( CloseStarters ) )
+		return Cell.Mount<NativePopupInput, NativePopup>( new( anchor, grid, () => context.Run( CloseStarters ) )
 		{
 			Placement = PortalPlacement.BottomEnd,
 			Kind = PopupKind.Menu,
 			IsModal = false,
 			Role = AccessibilityRole.Group,
 			Name = $"Start a task in {name}",
-		} );
+		}, "starters" );
 	}
 
 	/// <summary>Builds one grid icon, whose title shows under the grid while the pointer is on it; choosing it closes the grid, then runs <paramref name="start"/>.</summary>
@@ -156,12 +157,7 @@ public sealed partial class SidebarRows
 			Focusable = true,
 			AccessibilityName = accessibilityName,
 			OnClick = Choose,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Choose ),
-				new( Key.Space, KeyModifiers.None, Choose ),
-				new( Key.Escape, KeyModifiers.None, () => context.Run( CloseStarters ) ),
-			],
+			OnKeyDown = e => { if ( e.Is( Key.Escape, KeyModifiers.None ) ) { context.Run( CloseStarters ); return true; } return false; },
 			// The grid's own leave fires as the pointer moves onto a tile, so a tile counts as being over the grid, and the gap between tiles stays inside it.
 			OnPointerEnter = _ => context.Run( () =>
 			{

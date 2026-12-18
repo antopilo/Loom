@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -136,7 +137,7 @@ internal sealed partial class GitFileView
 		{
 			new Text { Content = range, FontFamily = ViewStyle.CodeFontFamily, FontSize = CodeSize, Color = theme.Accent, FlexShrink = 0, TextWrap = TextWrap.NoWrap },
 			new Text { Content = section, FontFamily = ViewStyle.CodeFontFamily, FontSize = CodeSize, Color = theme.Muted, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
-			new Spacer(),
+			new Container { FlexGrow = 1 },
 		};
 		if ( CanEditHunks && _root() is { } root && _patch is { } patch )
 		{
@@ -165,9 +166,9 @@ internal sealed partial class GitFileView
 					AlignItems = AlignItems.Center,
 					Gap = theme.Spacing,
 					Padding = new Edges( 0, theme.Spacing, 0, theme.Spacing - BarWidth ),
-					BackgroundColor = theme.Accent.WithAlpha( isCurrent ? 0.12 : 0.06 ),
+					BackgroundColor = theme.Accent.WithOpacity( isCurrent ? 0.12 : 0.06 ),
 					BorderWidth = new Edges( 0, 0, 0, BarWidth ),
-					BorderColor = isCurrent ? theme.Accent : theme.Accent.WithAlpha( 0.4 ),
+					BorderColor = isCurrent ? theme.Accent : theme.Accent.WithOpacity( 0.4 ),
 					AccessibilityRole = AccessibilityRole.Group,
 					AccessibilityName = $"Change {index + 1}: {range}",
 					OnPointerDown = _ => _context.Run( () => SelectHunk( index ) ),
@@ -253,7 +254,7 @@ internal sealed partial class GitFileView
 	{
 		var theme = Theme.Current;
 		if ( index < 0 )
-			return new Row { FlexGrow = 1, FlexBasis = 0, MinWidth = 0, BackgroundColor = theme.Canvas.WithAlpha( 0.6 ) };
+			return new Row { FlexGrow = 1, FlexBasis = 0, MinWidth = 0, BackgroundColor = theme.Canvas.WithOpacity( 0.6 ) };
 
 		var line = layout.Hunk.Lines[index];
 		var partner = layout.Partners[index];
@@ -291,8 +292,8 @@ internal sealed partial class GitFileView
 	/// <summary>Gets a row's tint by its kind.</summary>
 	private static Color ComputeTint( DiffLineKind kind ) => kind switch
 	{
-		DiffLineKind.Added => Theme.Current.Success.WithAlpha( TintOpacity ),
-		DiffLineKind.Removed => Theme.Current.Error.WithAlpha( TintOpacity ),
+		DiffLineKind.Added => Theme.Current.Success.WithOpacity( TintOpacity ),
+		DiffLineKind.Removed => Theme.Current.Error.WithOpacity( TintOpacity ),
 		_ => Color.Transparent,
 	};
 
@@ -360,7 +361,7 @@ internal sealed partial class GitFileView
 			Width = NoteWidth,
 			FlexShrink = 0,
 			Padding = 0,
-			BackgroundColor = label is null ? Color.Transparent : theme.Accent.WithAlpha( 0.18 ),
+			BackgroundColor = label is null ? Color.Transparent : theme.Accent.WithOpacity( 0.18 ),
 			Color = label is null ? Color.Transparent : theme.Accent,
 			HoverStyle = new Style { BackgroundColor = theme.Hover, Color = label is null ? theme.Muted : theme.Accent },
 			OnClick = () => _context.Run( () =>
@@ -385,7 +386,7 @@ internal sealed partial class GitFileView
 		new( line.Kind, line.Kind == DiffLineKind.Removed ? line.OldNumber : line.NewNumber, line.Text );
 
 	/// <summary>Builds a line's code, colored by its language, with the part that differs from its partner line marked: on a tint while lines
-	/// run past the edge, in bold change color while they wrap, since Goo draws backgrounds only behind whole elements.</summary>
+	/// run past the edge, and in bold change color while they wrap.</summary>
 	private Blob BuildCode( GitPatchLine line, string? partner, CodeHighlighter.Grammar? grammar )
 	{
 		var text = Expand( line.Text );
@@ -421,7 +422,7 @@ internal sealed partial class GitFileView
 				{
 					FlexShrink = 0,
 					BorderRadius = 2,
-					BackgroundColor = ink.WithAlpha( ChangeOpacity ),
+					BackgroundColor = ink.WithOpacity( ChangeOpacity ),
 					Children = [BuildPiece( text, tokens, start, start + length, default, ink )],
 				},
 				after,

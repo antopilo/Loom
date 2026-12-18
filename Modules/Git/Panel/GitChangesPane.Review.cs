@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -33,7 +34,7 @@ internal sealed partial class GitChangesPane
 			FlexShrink = 0,
 			Padding = theme.Spacing,
 			Gap = theme.Spacing / 2,
-			BackgroundColor = theme.Accent.WithAlpha( 0.08 ),
+			BackgroundColor = theme.Accent.WithOpacity( 0.08 ),
 			BorderWidth = new Edges( 0, 0, theme.BorderWidth, 0 ),
 			BorderColor = theme.Border,
 			Children =
@@ -48,7 +49,6 @@ internal sealed partial class GitChangesPane
 						new TextEntry
 						{
 							Value = _annotationText,
-							Controlled = true,
 							Placeholder = "What should Omp's reviewers check here?",
 							AccessibilityName = "Review annotation",
 							FlexGrow = 1,

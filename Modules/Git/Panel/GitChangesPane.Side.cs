@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -105,7 +106,7 @@ internal sealed partial class GitChangesPane
 			[
 				BuildInlineIcon( ChangesGlyph, theme.Muted ),
 				new Text { Content = "Working tree", FontWeight = HeadingWeight, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				list,
 				tree,
 				.. tools,
@@ -275,7 +276,7 @@ internal sealed partial class GitChangesPane
 			[
 				new Text { Content = row.Label, FontWeight = HeadingWeight, FlexShrink = 0 },
 				new Text { Content = row.Count.ToString( "N0" ), Color = theme.Muted, FontSize = ViewStyle.SmallSize, FlexShrink = 0 },
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				all,
 			],
 		};
@@ -294,7 +295,7 @@ internal sealed partial class GitChangesPane
 			Children =
 			[
 				new Text { Content = row.Label, Color = theme.Muted, FontSize = ViewStyle.SmallSize, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				.. BuildCounts( row.Added, row.Removed ),
 			],
 		};
@@ -335,13 +336,19 @@ internal sealed partial class GitChangesPane
 			FocusStyle = new Style { BorderColor = theme.Accent, BorderWidth = theme.BorderWidth },
 			AccessibilityRole = AccessibilityRole.ListItem,
 			AccessibilityName = $"Folder {row.Label}, {row.Count:N0} changed{(row.IsSelected ? ", selected" : "")}",
-			KeyBindings = [.. BuildSelectionKeys( key, staged ), new( Key.Right, KeyModifiers.None, () => Run( () => { if ( !row.IsOpen ) UpdateSideFolded( folded ); } ) ),
-				new( Key.Left, KeyModifiers.None, () => Run( () => { if ( row.IsOpen ) UpdateSideFolded( folded ); } ) )],
+			OnKeyDown = e =>
+			{
+				if ( HandleSelectionKey( e, key, staged ) )
+					return true;
+				if ( e.Is( Key.Right, KeyModifiers.None ) ) { Run( () => { if ( !row.IsOpen ) UpdateSideFolded( folded ); } ); return true; }
+				if ( e.Is( Key.Left, KeyModifiers.None ) ) { Run( () => { if ( row.IsOpen ) UpdateSideFolded( folded ); } ); return true; }
+				return false;
+			},
 			Children =
 			[
 				new Text { Content = FolderGlyph, FontFamily = ViewStyle.IconFontFamily, FontSize = 13, Color = theme.Muted, FlexShrink = 0 },
 				new Text { Content = row.Label, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				new Text { Content = row.Count.ToString( "N0" ), Color = theme.Muted, FontSize = ViewStyle.SmallSize, FlexShrink = 0 },
 			],
 		};
@@ -362,7 +369,7 @@ internal sealed partial class GitChangesPane
 		};
 		if ( _asList && SplitPath( file.Path ).Folder is { Length: > 0 } folder )
 			children.Add( new Text { Content = folder, Color = theme.Muted, FontSize = ViewStyle.SmallSize, FlexShrink = 4, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis } );
-		children.Add( new Spacer() );
+		children.Add( new Container { FlexGrow = 1 } );
 		if ( file.IsBinary )
 			children.Add( new Text { Content = "binary", Color = theme.Muted, FontSize = ViewStyle.SmallSize, FlexShrink = 0 } );
 		else
@@ -382,27 +389,25 @@ internal sealed partial class GitChangesPane
 			FocusStyle = new Style { BorderColor = theme.Accent, BorderWidth = theme.BorderWidth },
 			AccessibilityRole = AccessibilityRole.ListItem,
 			AccessibilityName = $"{file.Path}, {DescribeStatus( file.Status )}, {(staged ? "staged" : "unstaged")}{(row.IsSelected ? ", selected" : "")}",
-			KeyBindings = [.. BuildSelectionKeys( key, staged )],
+			OnKeyDown = e => HandleSelectionKey( e, key, staged ),
 			Children = children,
 		};
 		return BuildSelectableRow( row, file, [item] );
 	}
 
-	/// <summary>Builds the keys a file or folder row handles: Enter stages, Space selects, Delete discards, Ctrl+A selects all, Ctrl+C copies paths, and the menu keys.</summary>
-	private List<KeyBinding> BuildSelectionKeys( string key, bool staged )
+	/// <summary>Handles the keys a file or folder row supports: Enter stages, Space selects, Delete discards, Ctrl+A selects all, Ctrl+C copies paths, and the menu keys.</summary>
+	private bool HandleSelectionKey( KeyEvent e, string key, bool staged )
 	{
 		void Run( Action action ) => _context.Run( action );
-		return
-		[
-			new( Key.Enter, KeyModifiers.None, () => Run( () => UpdateStage( ComputeKeyTargets( key, staged ), staged ) ) ),
-			new( Key.Space, KeyModifiers.None, () => Run( () => SelectRow( key, null, staged, KeyModifiers.None ) ) ),
-			new( Key.Delete, KeyModifiers.None, () => Run( () => BeginDiscard( ComputeKeyTargets( key, staged ) ) ) ),
-			new( Key.A, KeyModifiers.Primary, () => Run( () => SelectAll( staged ) ) ),
-			new( Key.C, KeyModifiers.Primary, () => Run( () => CopyPaths( ComputeKeyTargets( key, staged ), full: false ) ) ),
-			new( Key.C, KeyModifiers.PrimaryShift, () => Run( () => CopyPaths( ComputeKeyTargets( key, staged ), full: true ) ) ),
-			new( Key.F10, new KeyModifiers { Shift = true }, () => Run( () => OpenRowMenu( key, staged, null ) ) ),
-			new( Key.Menu, KeyModifiers.None, () => Run( () => OpenRowMenu( key, staged, null ) ) ),
-		];
+		if ( e.Key == Key.Enter && e.Modifiers == KeyModifiers.None ) { Run( () => UpdateStage( ComputeKeyTargets( key, staged ), staged ) ); return true; }
+		if ( e.Key == Key.Space && e.Modifiers == KeyModifiers.None ) { Run( () => SelectRow( key, null, staged, KeyModifiers.None ) ); return true; }
+		if ( e.Key == Key.Delete && e.Modifiers == KeyModifiers.None ) { Run( () => BeginDiscard( ComputeKeyTargets( key, staged ) ) ); return true; }
+		if ( e.Key == Key.A && e.Modifiers == KeyModifiers.Primary ) { Run( () => SelectAll( staged ) ); return true; }
+		if ( e.Key == Key.C && e.Modifiers == KeyModifiers.Primary ) { Run( () => CopyPaths( ComputeKeyTargets( key, staged ), full: false ) ); return true; }
+		if ( e.Key == Key.C && e.Modifiers == (KeyModifiers.Primary | KeyModifiers.Shift) ) { Run( () => CopyPaths( ComputeKeyTargets( key, staged ), full: true ) ); return true; }
+		if ( e.Key == Key.F10 && e.Modifiers == KeyModifiers.Shift ) { Run( () => OpenRowMenu( key, staged, null ) ); return true; }
+		if ( e.Key == Key.Menu && e.Modifiers == KeyModifiers.None ) { Run( () => OpenRowMenu( key, staged, null ) ); return true; }
+		return false;
 	}
 
 	/// <summary>Wraps a file or folder row's content in its selectable row: tinted while selected, selecting on click and opening the menu on right-click.</summary>
@@ -411,7 +416,7 @@ internal sealed partial class GitChangesPane
 		var theme = Theme.Current;
 		var key = row.Key;
 		var staged = row.IsStaged;
-		var tint = row.IsSelected ? theme.Accent.WithAlpha( SelectionOpacity ) : Color.Transparent;
+		var tint = row.IsSelected ? theme.Accent.WithOpacity( SelectionOpacity ) : Color.Transparent;
 		return new Row
 		{
 			Handle = UpdateRowHandle( key ),
@@ -440,7 +445,7 @@ internal sealed partial class GitChangesPane
 		if ( _selection.Any( selected => !selected.StartsWith( prefix, StringComparison.Ordinal ) ) )
 			_selection.Clear();
 
-		if ( modifiers.Shift && _selectionAnchor is { } anchor && anchor.StartsWith( prefix, StringComparison.Ordinal ) && _changes is { } changes )
+		if ( modifiers.HasFlag( KeyModifiers.Shift ) && _selectionAnchor is { } anchor && anchor.StartsWith( prefix, StringComparison.Ordinal ) && _changes is { } changes )
 		{
 			List<string> keys = [.. ComputeSideRows( changes ).Where( row => row.IsStaged == staged && row.Kind is SideRowKind.File or SideRowKind.Folder ).Select( row => row.Key )];
 			var from = keys.IndexOf( anchor );
@@ -544,7 +549,6 @@ internal sealed partial class GitChangesPane
 			Cursor = Cursor.Pointer,
 			AccessibilityName = isOn ? $"{name}, on" : name,
 			OnClick = Run,
-			KeyBindings = [new( Key.Enter, KeyModifiers.None, Run ), new( Key.Space, KeyModifiers.None, Run )],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
 			Children = [new Text { Content = glyph, FontFamily = ViewStyle.IconFontFamily, FontSize = 13, Color = isOn ? theme.Text : theme.Muted }],
@@ -564,7 +568,11 @@ internal sealed partial class GitChangesPane
 			: _amend ? "Amend last commit"
 			: stagedCount == 1 ? "Commit 1 file" : $"Commit {stagedCount:N0} files";
 		var canRun = _writing is null && (writes ? HasChanges : CanCommit());
-		var commitKey = new KeyBinding( Key.Enter, KeyModifiers.Primary, () => _context.Run( RunCommitBox ) );
+		Func<KeyEvent, bool> commitKey = e =>
+		{
+			if ( e.Is( Key.Enter, KeyModifiers.Primary ) ) { _context.Run( RunCommitBox ); return true; }
+			return false;
+		};
 
 		var main = Theme.Current.BuildButton( label, () => _context.Run( RunCommitBox ), canRun );
 		main.AccessibilityName = $"{label} ({ShortcutLabels.Format( "Ctrl+Enter" )})";
@@ -616,7 +624,6 @@ internal sealed partial class GitChangesPane
 			{
 				Key = "summary",
 				Value = _subject,
-				Controlled = true,
 				Placeholder = "Summary",
 				PlaceholderColor = theme.Muted,
 				AccessibilityName = "Commit summary",
@@ -630,7 +637,7 @@ internal sealed partial class GitChangesPane
 				BorderWidth = theme.BorderWidth,
 				BorderRadius = theme.Radius,
 				OnChange = value => _context.Run( () => UpdateSubject( value ) ),
-				KeyBindings = [commitKey],
+				OnKeyDown = commitKey,
 			},
 			new TextEditor
 			{
@@ -651,7 +658,7 @@ internal sealed partial class GitChangesPane
 				BorderColor = theme.Border,
 				BorderWidth = theme.BorderWidth,
 				BorderRadius = theme.Radius,
-				KeyBindings = [commitKey],
+				OnKeyDown = commitKey,
 			},
 		};
 		if ( (_amendError ?? _writeError) is { } error )
@@ -691,10 +698,10 @@ internal sealed partial class GitChangesPane
 			entries.Add( new MenuAction( "Generate message", () => _context.Run( () => WriteMessage( writer ) ) ) { IsEnabled = _writing is null && HasChanges } );
 		}
 
-		return Cell.Mount<ContextMenuInput, ContextMenu>( "git-commit-menu", new( _commitOptions, "Commit options", entries, () => _context.Run( () => UpdateCommitMenu( false ) ) )
+		return Cell.Mount<ContextMenuInput, ContextMenu>( new( _commitOptions, "Commit options", entries, () => _context.Run( () => UpdateCommitMenu( false ) ) )
 		{
 			Width = 220,
-		} );
+		}, "git-commit-menu" );
 	}
 
 	/// <summary>Opens or closes the commit options menu.</summary>

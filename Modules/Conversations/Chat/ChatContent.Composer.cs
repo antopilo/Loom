@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Omp;
 
@@ -49,12 +50,12 @@ public sealed partial class ChatContent
 	private static int FloatingFade => Theme.Current.Spacing * 5;
 
 	/// <summary>Holds the transcript's top fade, shared by every chat; its length follows the window's pixel scale.</summary>
-	private static ShaderEffect? _topFade;
+	private static Shader? _topFade;
 
 	/// <summary>Builds the effect that fades the transcript's rows out over <see cref="FloatingFade"/> at its top edge.</summary>
-	private ShaderEffect BuildTopFade()
+	private Shader BuildTopFade()
 	{
-		_topFade ??= new ShaderEffect( ChatEffects.TopFade, false, 0, 0 );
+		_topFade ??= ChatEffects.CreateTopFade();
 		// The shader measures in pixels, so the length scales with the display.
 		_topFade.SetParameter( 0, new System.Numerics.Vector4( (float)(FloatingFade * (context.App.Window?.PixelScale ?? 1)), 0, 0, 0 ) );
 		return _topFade;
@@ -82,7 +83,7 @@ public sealed partial class ChatContent
 			_floating.MetricsChanged += metrics => context.Run( () => UpdateFloatingHeight( metrics ) );
 		}
 
-		var veil = Theme.Current.Panel.WithAlpha( FloatingVeil );
+		var veil = Theme.Current.Panel.WithOpacity( FloatingVeil );
 		return new Container
 		{
 			Key = "conversation-floating",
@@ -102,14 +103,14 @@ public sealed partial class ChatContent
 					Height = FloatingFade,
 					FlexShrink = 0,
 					HitTestSelf = false,
-					BackgroundGradient = new LinearGradient( Theme.Current.Panel.WithAlpha( 0 ), veil ),
+					BackgroundGradient = new LinearGradient( Theme.Current.Panel.WithOpacity( 0 ), veil ),
 				},
 				new Container
 				{
 					Key = "conversation-floating-body",
 					HitTestSelf = false,
 					MinHeight = 0,
-					JustifyContent = JustifyContent.FlexEnd,
+					JustifyContent = JustifyContent.End,
 					BackgroundColor = veil,
 					Children = stack,
 				},
@@ -146,12 +147,12 @@ public sealed partial class ChatContent
 		// The chat's folder and git state lead the rail; the status takes the free middle and the model stays at the right.
 		var rail = BuildFolderRail( conversation );
 		// The working indicator above the prompt tells the phase while it shows; a new status cross-fades over the last.
-		rail.Add( Cell.Mount<RollingTextInput, RollingText>( "conversation-status", new( isReady || working is not null ? "" : status, ViewStyle.SmallSize, isBusy ? Theme.Current.Accent : Theme.Current.Muted )
+		rail.Add( Cell.Mount<RollingTextInput, RollingText>( new( isReady || working is not null ? "" : status, ViewStyle.SmallSize, isBusy ? Theme.Current.Accent : Theme.Current.Muted )
 		{
 			FontFamily = ViewStyle.FontFamily,
 			MaxLines = 3,
 			Grow = true,
-		} ) );
+		}, "conversation-status" ) );
 		rail.Add( BuildUsage( conversation ) );
 		// The Agent Hub opens over the chat's own Omp process, which a chat running in a host keeps there.
 		if ( !session.IsRemote )
@@ -180,7 +181,7 @@ public sealed partial class ChatContent
 		frame.Add( new Row
 		{
 			Key = "conversation-prompt-row",
-			AlignItems = AlignItems.FlexEnd,
+			AlignItems = AlignItems.End,
 			Gap = Theme.Current.Spacing,
 			Children = isBusy && session.IsConnected
 				? [BuildAttachButton(), BuildPrompt(), BuildSendMode(), BuildSubmit()]
@@ -215,13 +216,13 @@ public sealed partial class ChatContent
 				BorderRadius = ChatStyle.BubbleRadius,
 				BackgroundColor = Theme.Current.Raised,
 				// A soft shadow lifts the prompt off the transcript it floats over.
-				BoxShadow = new BoxShadow { OffsetY = 4, Blur = 16, Color = Color.Black.WithAlpha( 0.25 ) },
+				BoxShadow = new BoxShadow { OffsetY = 4, Blur = 16, Color = Color.Black.WithOpacity( 0.25 ) },
 				DropTarget = new DropTarget( QueryFileDrop, item => context.Run( () => UpdateFileDrop( item ) ) ),
 				Children = frame,
 			},
 		};
 		// While the agent works, a light runs around the frame's edge.
-		frameBox.Add( Cell.Mount<PromptGlowInput, PromptGlow>( "conversation-prompt-glow", new( session.IsBusy, ChatStyle.BubbleRadius ) ) );
+		frameBox.Add( Cell.Mount<PromptGlowInput, PromptGlow>( new( session.IsBusy, ChatStyle.BubbleRadius ), "conversation-prompt-glow" ) );
 		// The context meter is the frame's top border: it lies over that edge, placed against this unpadded box, and draws last.
 		if ( BuildContextMeter() is { } meter )
 			frameBox.Add( meter );
@@ -299,7 +300,7 @@ public sealed partial class ChatContent
 		button.Handle = _usageHandle;
 		button.FlexShrink = 0;
 		button.AccessibilityName = _isUsageOpen ? "Close usage and resets" : "Open usage and resets";
-		button.KeyBindings = [new( Key.Escape, KeyModifiers.None, () => context.Run( () => UpdateUsageOpen( conversation.Profile, close: true ) ) )];
+		button.OnKeyDown = e => { if ( e.Is( Key.Escape, KeyModifiers.None ) ) { context.Run( () => UpdateUsageOpen( conversation.Profile, close: true ) ); return true; } return false; };
 		var children = new List<Blob> { button };
 		if ( _isUsageOpen )
 			children.Add( BuildUsagePanel( conversation.Profile ) );
@@ -390,14 +391,14 @@ public sealed partial class ChatContent
 			FontSize = theme.FontSize,
 			Children = children,
 		};
-		return Cell.Mount<NativePopupInput, NativePopup>( "usage-panel", new( _usageHandle, panel, () => context.Run( () => UpdateUsageOpen( profile, close: true ) ) )
+		return Cell.Mount<NativePopupInput, NativePopup>( new( _usageHandle, panel, () => context.Run( () => UpdateUsageOpen( profile, close: true ) ) )
 		{
 			Placement = PortalPlacement.TopEnd,
 			Kind = PopupKind.Menu,
 			Maximum = new LayoutSize( 560, 420 ),
 			Role = AccessibilityRole.Dialog,
 			Name = "Usage and resets",
-		} );
+		}, "usage-panel" );
 	}
 
 	/// <summary>Opens or closes usage; opening shows the profile cache immediately and refreshes it in the background.</summary>
@@ -522,7 +523,7 @@ public sealed partial class ChatContent
 			OnChange = _ => UpdatePromptChange(),
 			OnFocus = _ => context.Run( () => UpdatePromptFocus( true ) ),
 			OnBlur = _ => context.Run( () => UpdatePromptFocus( false ) ),
-			KeyBindings = BuildPromptKeys(),
+			OnKeyDown = HandlePromptKey,
 		};
 		var mode = context.App.Settings.Get( CaretAnimation );
 		return new Container
@@ -530,7 +531,7 @@ public sealed partial class ChatContent
 			Key = "conversation-prompt-frame",
 			MinWidth = 0,
 			FlexGrow = 1,
-			Children = [editor, Cell.Mount<PromptCaretInput, PromptCaret>( "prompt-caret", new( _promptHandle, _composer, _isPromptFocused, mode, lineHeight, UpdatePromptRows ) )],
+			Children = [editor, Cell.Mount<PromptCaretInput, PromptCaret>( new( _promptHandle, _composer, _isPromptFocused, mode, lineHeight, UpdatePromptRows ), "prompt-caret" )],
 		};
 	}
 
@@ -546,34 +547,27 @@ public sealed partial class ChatContent
 
 	/// <summary>Sends on Enter, or queues or steers it while the agent works; Ctrl+Enter does the other, or gives a pending question its recommended answer
 	/// while the prompt is empty; Shift+Enter breaks lines. While the command list is open, the arrows, Tab and Escape drive it instead of the editor.</summary>
-	private KeyBinding[] BuildPromptKeys()
+	private bool HandlePromptKey( KeyEvent e )
 	{
-		KeyBinding[] keys =
-		[
-			new( Key.Enter, KeyModifiers.None, () => context.Run( UpdateEnter ) ),
-			new( Key.Enter, KeyModifiers.Primary, () => context.Run( UpdateModifiedEnter ) ),
-			new( Key.Enter, new KeyModifiers { Shift = true }, () => _composer.Execute( new TextCommand( TextCommandKind.Insert, "\n", false ) ) ),
-			new( Key.V, KeyModifiers.Primary, () => context.Run( UpdatePaste ) ),
-		];
+		if ( e.Is( Key.Enter, KeyModifiers.None ) ) { context.Run( UpdateEnter ); return true; }
+		if ( e.Is( Key.Enter, KeyModifiers.Primary ) ) { context.Run( UpdateModifiedEnter ); return true; }
+		if ( e.Is( Key.Enter, KeyModifiers.Shift ) ) { _composer.Execute( new TextCommand( TextCommandKind.Insert, "\n", false ) ); return true; }
+		if ( e.Is( Key.V, KeyModifiers.Primary ) ) { context.Run( UpdatePaste ); return true; }
 		if ( _mentionQuery is not null && _commandQuery is null )
 		{
-			return
-			[
-				.. keys,
-				new( Key.Up, KeyModifiers.None, () => context.Run( () => UpdateMentionSelection( -1 ) ) ),
-				new( Key.Down, KeyModifiers.None, () => context.Run( () => UpdateMentionSelection( 1 ) ) ),
-				new( Key.Tab, KeyModifiers.None, () => context.Run( () => UpdateMentionSelected() ) ),
-				new( Key.Escape, KeyModifiers.None, () => context.Run( UpdateMentionDismiss ) ),
-			];
+			if ( e.Is( Key.Up, KeyModifiers.None ) ) { context.Run( () => UpdateMentionSelection( -1 ) ); return true; }
+			if ( e.Is( Key.Down, KeyModifiers.None ) ) { context.Run( () => UpdateMentionSelection( 1 ) ); return true; }
+			if ( e.Is( Key.Tab, KeyModifiers.None ) ) { context.Run( () => UpdateMentionSelected() ); return true; }
+			if ( e.Is( Key.Escape, KeyModifiers.None ) ) { context.Run( UpdateMentionDismiss ); return true; }
 		}
-		return _commandQuery is null ? keys :
-		[
-			.. keys,
-			new( Key.Up, KeyModifiers.None, () => context.Run( () => UpdateCommandSelection( -1 ) ) ),
-			new( Key.Down, KeyModifiers.None, () => context.Run( () => UpdateCommandSelection( 1 ) ) ),
-			new( Key.Tab, KeyModifiers.None, () => context.Run( () => UpdateCommandSelected( run: false ) ) ),
-			new( Key.Escape, KeyModifiers.None, () => context.Run( UpdateCommandDismiss ) ),
-		];
+		else if ( _commandQuery is not null )
+		{
+			if ( e.Is( Key.Up, KeyModifiers.None ) ) { context.Run( () => UpdateCommandSelection( -1 ) ); return true; }
+			if ( e.Is( Key.Down, KeyModifiers.None ) ) { context.Run( () => UpdateCommandSelection( 1 ) ); return true; }
+			if ( e.Is( Key.Tab, KeyModifiers.None ) ) { context.Run( () => UpdateCommandSelected( run: false ) ); return true; }
+			if ( e.Is( Key.Escape, KeyModifiers.None ) ) { context.Run( UpdateCommandDismiss ); return true; }
+		}
+		return false;
 	}
 
 	/// <summary>Builds the button that opens the file chooser.</summary>
@@ -598,7 +592,7 @@ public sealed partial class ChatContent
 		var isBusy = session.IsBusy;
 		var input = new SubmitInput( (isBusy && !hasDraft) || _taskCheck is not null, hasDraft, !isBusy || session.IsConnected,
 			() => context.Run( UpdateSend ), () => context.Run( UpdateStop ) );
-		return Cell.Mount<SubmitInput, SubmitButton>( "conversation-submit", input );
+		return Cell.Mount<SubmitInput, SubmitButton>( input, "conversation-submit" );
 	}
 
 	/// <summary>Runs the selected slash command or sends on Enter, except while an input method is composing, when Enter commits the composition.</summary>
@@ -606,7 +600,8 @@ public sealed partial class ChatContent
 	{
 		if ( _composer.Composition is not null )
 		{
-			_composer.CommitComposition();
+			if ( context.App.Window is { } w )
+				Goo.Embedding.PlatformInput.For( w ).FinishComposition();
 			return;
 		}
 		if ( _mentionQuery is not null && _commandQuery is null && UpdateMentionSelected() )

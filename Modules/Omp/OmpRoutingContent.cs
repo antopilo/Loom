@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Omp;
 
@@ -138,7 +139,7 @@ internal sealed class OmpRoutingContent : PanelContent
 	{
 		var button = Theme.Current.BuildButton( profile.ToString(), () => _context.Run( () => UpdateProfile( profile ) ), !_isBusy );
 		if ( profile == _profile )
-			button.BackgroundColor = Theme.Current.Accent.WithAlpha( 0.2 );
+			button.BackgroundColor = Theme.Current.Accent.WithOpacity( 0.2 );
 		return button;
 	}
 
@@ -177,7 +178,6 @@ internal sealed class OmpRoutingContent : PanelContent
 				new TextEntry
 				{
 					Value = _presetName,
-					Controlled = true,
 					Placeholder = "Preset name",
 					AccessibilityName = "Preset name",
 					FlexBasis = 220,
@@ -285,7 +285,6 @@ internal sealed class OmpRoutingContent : PanelContent
 	private TextEntry BuildRouteEntry( string role, bool isFallback ) => new()
 	{
 		Value = isFallback ? _fallbacks[role] : _roles[role],
-		Controlled = true,
 		Placeholder = isFallback ? "provider/model, @default" : "provider/model:effort",
 		AccessibilityName = $"{role} {(isFallback ? "fallbacks" : "primary model")}",
 		FlexGrow = 1,

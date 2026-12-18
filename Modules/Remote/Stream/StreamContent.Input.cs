@@ -27,7 +27,7 @@ public sealed partial class StreamContent
 	private bool _isFocused;
 
 	/// <summary>Claims every key while the surface is focused and may control the host, so keys such as Ctrl+W reach the streamed window; Ctrl+Shift combinations stay with the application.</summary>
-	public override bool ClaimsKey( Key key, KeyModifiers modifiers ) => _isFocused && _streaming is not null && _source.CanControl && !(modifiers.Ctrl && modifiers.Shift) && !modifiers.Super;
+	public override bool ClaimsKey( Key key, KeyModifiers modifiers ) => _isFocused && _streaming is not null && _source.CanControl && !(modifiers.HasCtrl && modifiers.HasShift) && !modifiers.HasSuper;
 
 	/// <summary>Tracks focus and releases held keys when it leaves, so none stays down on the host.</summary>
 	private void UpdateFocus( bool isFocused )
@@ -38,19 +38,19 @@ public sealed partial class StreamContent
 	}
 
 	/// <summary>Sends a key press or release as its virtual key.</summary>
-	private void UpdateKey( KeyEvent e, bool isDown )
+	private bool UpdateKey( KeyEvent e, bool isDown )
 	{
 		if ( e.IsComposing || !CanSend() || ComputeVirtualKey( e.Key ) is not (> 0 and var virtualKey) )
-			return;
+			return false;
 
 		e.PreventDefault();
-		e.StopPropagation();
 		if ( isDown )
 			_heldKeys.Add( virtualKey );
 		else if ( !_heldKeys.Remove( virtualKey ) )
-			return;
+			return true;
 
 		_source.Input( new( StreamInput.Key, Vk: virtualKey, IsDown: isDown ) );
+		return true;
 	}
 
 	/// <summary>Focuses the surface, then moves the host pointer to the press and presses the button.</summary>

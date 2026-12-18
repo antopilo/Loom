@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Omp;
 
@@ -97,6 +98,23 @@ internal sealed class OmpFrontierPlot : GuardedCell<OmpFrontierPlotInput>
 	/// <summary>Holds the ring's center as last drawn, or null when no ring showed.</summary>
 	private Point? _ringShown;
 
+	/// <summary>Tracks the plot container's measured size.</summary>
+	private readonly ElementHandle _plotHandle = new();
+	private LayoutSize _plotSize = new( 400, 260 );
+
+	protected override void Mounted() => _plotHandle.MetricsChanged += UpdatePlotMetrics;
+	protected override void Unmounting() => _plotHandle.MetricsChanged -= UpdatePlotMetrics;
+
+	private void UpdatePlotMetrics( ElementMetrics metrics )
+	{
+		var next = new LayoutSize( metrics.BorderBox.Width, metrics.BorderBox.Height );
+		if ( next.Width > 0 && next.Height > 0 && next != _plotSize )
+		{
+			_plotSize = next;
+			Rebuild();
+		}
+	}
+
 	/// <summary>Starts a move when the points change, and a glide when the highlighted model changes.</summary>
 	protected override void InputChanged( OmpFrontierPlotInput input )
 	{
@@ -116,7 +134,7 @@ internal sealed class OmpFrontierPlot : GuardedCell<OmpFrontierPlotInput>
 			if ( _ringFrom is null )
 				_ring.Set( 1 );
 			else
-				_ring.Play( 0, 1, Motion.Tween( RingMs, Easing.EaseOut ) );
+				_ring.Play( 0, 1, Motion.Tween( TimeSpan.FromMilliseconds( RingMs ), Easing.EaseOut ) );
 		}
 	}
 
@@ -173,7 +191,7 @@ internal sealed class OmpFrontierPlot : GuardedCell<OmpFrontierPlotInput>
 
 		// Named dots draw over the others.
 		_dots.Sort( ( a, b ) => (a.To.LabelAlpha > 0).CompareTo( b.To.LabelAlpha > 0 ) );
-		_move.Play( 0, 1, Motion.Tween( MoveMs, Easing.EaseOut ) );
+		_move.Play( 0, 1, Motion.Tween( TimeSpan.FromMilliseconds( MoveMs ), Easing.EaseOut ) );
 	}
 
 	/// <summary>Builds the plot at the size its holder gives it, from the motions' current values.</summary>
@@ -183,7 +201,8 @@ internal sealed class OmpFrontierPlot : GuardedCell<OmpFrontierPlotInput>
 		var glide = _ring?.Value ?? 1;
 		var axes = Lerp( _fromAxes, _toAxes, progress );
 		var shown = _dots.Select( dot => (Dot: dot, State: dot.Show( progress )) ).ToArray();
-		var plot = Blob.Sized( size => BuildPlot( input, axes, shown, glide, size ) );
+		var plot = BuildPlot( input, axes, shown, glide, _plotSize );
+		plot.Handle = _plotHandle;
 		plot.FlexGrow = 1;
 		plot.MinHeight = 0;
 		plot.Width = Length.Percent( 100 );
@@ -229,16 +248,15 @@ internal sealed class OmpFrontierPlot : GuardedCell<OmpFrontierPlotInput>
 		var frontier = shown.Where( item => !item.Dot.IsLeaving && item.Dot.Point.IsFrontier ).OrderBy( item => item.Dot.Point.Price ).ToArray();
 		if ( frontier.Length > 1 )
 		{
-			var line = new PathBuilder( 0, 0, width, height );
-			foreach ( var (index, item) in frontier.Index() )
+			var pts = frontier.Select( item => new Point( X( item.State.LogPrice ), Y( item.State.Score ) ) ).ToArray();
+			var stroke = Stroke.Solid( new Paint( theme.Muted ), 1.25, StrokeCap.Round, StrokeJoin.Round );
+			children.Add( BuildLayer( "frontier-line", width, height, p =>
 			{
-				var (x, y) = (X( item.State.LogPrice ), Y( item.State.Score ));
-				if ( index == 0 )
-					line.MoveTo( x, y );
-				else
-					line.LineTo( x, y );
-			}
-			children.Add( BuildLayer( "frontier-line", line, width, height, new Shape { Stroke = new VectorStroke( 1.25, theme.Muted ) { Join = StrokeJoin.Round, Cap = StrokeCap.Round } } ) );
+				p.Stroke = stroke;
+				p.MoveTo( pts[0] );
+				for ( var i = 1; i < pts.Length; i++ )
+					p.LineTo( pts[i] );
+			} ) );
 		}
 
 		// Labels under the dots, so a label never takes the pointer from a dot.
@@ -258,7 +276,7 @@ internal sealed class OmpFrontierPlot : GuardedCell<OmpFrontierPlotInput>
 			var labelLeft = isRight ? x + state.Radius + 6 : x - state.Radius - 6 - textWidth;
 			var align = isRight ? TextAlign.Left : TextAlign.Right;
 			children.Add( BuildLabel( "label:" + dot.Point.Model.Selector, text, labelLeft, y - fontSize * 0.7, textWidth, isHighlighted ? theme.Text : theme.Muted, fontSize, align,
-				alpha, isHighlighted ? TitleWeight : null, isHighlighted ? theme.Raised.WithAlpha( 0.85 ) : null ) );
+				alpha, isHighlighted ? TitleWeight : null, isHighlighted ? theme.Raised.WithOpacity( 0.85 ) : null ) );
 			if ( dot.Point.Tag.Length > 0 )
 			{
 				var tag = dot.Point.Tag;
@@ -329,7 +347,7 @@ internal sealed class OmpFrontierPlot : GuardedCell<OmpFrontierPlotInput>
 			Width = state.Radius * 2,
 			Height = state.Radius * 2,
 			BorderRadius = state.Radius,
-			BackgroundColor = OmpModelPicker.ComputeFamilyColor( OmpModelPicker.ComputeFamily( model ) ).WithAlpha( state.Alpha ),
+			BackgroundColor = OmpModelPicker.ComputeFamilyColor( OmpModelPicker.ComputeFamily( model ) ).WithOpacity( state.Alpha ),
 		};
 		if ( dot.IsLeaving )
 		{
@@ -363,11 +381,11 @@ internal sealed class OmpFrontierPlot : GuardedCell<OmpFrontierPlotInput>
 			AlignItems = AlignItems.Center,
 			JustifyContent = JustifyContent.Center,
 			BackgroundColor = Color.Transparent,
-			TransitionMs = 140,
+			TransitionDuration = TimeSpan.FromMilliseconds( 140 ),
 			TransitionEasing = Easing.EaseOut,
 			TransitionProperties = [TransitionProperty.Transform],
-			HoverStyle = new Style { Transform = new PanelTransform { Scale = 1.35 } },
-			ActiveStyle = new Style { Transform = new PanelTransform { Scale = 0.9 } },
+			HoverStyle = new Style { Transform = new Transform { Scale = 1.35 } },
+			ActiveStyle = new Style { Transform = new Transform { Scale = 0.9 } },
 			OnPointerEnter = _ => InvokeInputCallback( Input.Hover, model ),
 			OnClick = () => InvokeInputCallback( Input.Choose, model ),
 			Children = [mark],
@@ -395,26 +413,28 @@ internal sealed class OmpFrontierPlot : GuardedCell<OmpFrontierPlotInput>
 	/// <summary>Draws one dashed grid line over the whole plot.</summary>
 	private static Shape BuildLine( string key, double x1, double y1, double x2, double y2, double width, double height, double alpha )
 	{
-		var path = new PathBuilder( 0, 0, width, height ).MoveTo( x1, y1 ).LineTo( x2, y2 );
-		var shape = BuildLayer( key, path, width, height, new Shape { Stroke = new VectorStroke( 1, Theme.Current.Border ) { Dashes = new DashPattern( [3, 4], 0 ) } } );
+		var stroke = Stroke.Dashed( new Paint( Theme.Current.Border ), 1, [3, 4] );
+		var shape = BuildLayer( key, width, height, p =>
+		{
+			p.Stroke = stroke;
+			p.MoveTo( x1, y1 );
+			p.LineTo( x2, y2 );
+		} );
 		shape.Opacity = alpha;
 		return shape;
 	}
 
-	/// <summary>Places a path over the whole plot.</summary>
-	private static Shape BuildLayer( string key, PathBuilder path, double width, double height, Shape shape )
+	/// <summary>Places a painted layer over the whole plot.</summary>
+	private static Shape BuildLayer( string key, double width, double height, Action<Painter> draw ) => new( ( p, _ ) => draw( p ) )
 	{
-		shape.Key = key;
-		shape.Path = path.Build();
-		shape.Fit = ShapeFit.Fill;
-		shape.Position = PositionType.Absolute;
-		shape.Left = 0;
-		shape.Top = 0;
-		shape.Width = width;
-		shape.Height = height;
-		shape.Accessibility = new Accessibility { Hidden = true };
-		return shape;
-	}
+		Key = key,
+		Position = PositionType.Absolute,
+		Left = 0,
+		Top = 0,
+		Width = width,
+		Height = height,
+		Accessibility = new Accessibility { Hidden = true },
+	};
 
 	/// <summary>Places a one-line label in a box at a top-left corner.</summary>
 	private static Text BuildLabel( string key, string text, double left, double top, double width, Color color, double fontSize, TextAlign align, double alpha,

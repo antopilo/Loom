@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -108,7 +109,6 @@ internal sealed partial class GitContent
 				{
 					Key = "git-search-entry",
 					Value = _search,
-					Controlled = true,
 					Placeholder = "Search subject, author or SHA",
 					AccessibilityName = "Search commits",
 					FlexGrow = 1,
@@ -216,8 +216,8 @@ internal sealed partial class GitContent
 			AlignItems = AlignItems.Center,
 			Gap = theme.Spacing,
 			Padding = new Edges( 0, theme.Spacing, 0, theme.Spacing / 2 ),
-			BackgroundColor = row.IsSelected ? theme.Accent.WithAlpha( SelectionOpacity ) : Color.Transparent,
-			HoverStyle = new Style { BackgroundColor = row.IsSelected ? theme.Accent.WithAlpha( SelectionOpacity ) : theme.Hover },
+			BackgroundColor = row.IsSelected ? theme.Accent.WithOpacity( SelectionOpacity ) : Color.Transparent,
+			HoverStyle = new Style { BackgroundColor = row.IsSelected ? theme.Accent.WithOpacity( SelectionOpacity ) : theme.Hover },
 			Cursor = Cursor.Pointer,
 			Focusable = true,
 			AccessibilityRole = AccessibilityRole.ListItem,
@@ -231,13 +231,12 @@ internal sealed partial class GitContent
 				SelectCommit( id, reveal: false );
 				OpenMenu( key, $"Commit {commit.ShortId} options", BuildCommitMenu( commit ), pointer.Position );
 			} ),
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Select ),
-				new( Key.Space, KeyModifiers.None, Select ),
-				new( Key.Up, KeyModifiers.None, () => _context.Run( () => SelectNeighbor( id, -1 ) ) ),
-				new( Key.Down, KeyModifiers.None, () => _context.Run( () => SelectNeighbor( id, 1 ) ) ),
-			],
+			OnKeyDown = e =>
+			{
+				if ( e.Is( Key.Up, KeyModifiers.None ) ) { _context.Run( () => SelectNeighbor( id, -1 ) ); return true; }
+				if ( e.Is( Key.Down, KeyModifiers.None ) ) { _context.Run( () => SelectNeighbor( id, 1 ) ); return true; }
+				return false;
+			},
 			Children = children,
 		};
 	}
@@ -260,9 +259,9 @@ internal sealed partial class GitContent
 		var theme = Theme.Current;
 		var (fill, border, text) = reference.Kind switch
 		{
-			GitRefKind.LocalBranch => (theme.Accent.WithAlpha( 0.22 ), theme.Accent, theme.Text),
+			GitRefKind.LocalBranch => (theme.Accent.WithOpacity( 0.22 ), theme.Accent, theme.Text),
 			GitRefKind.RemoteBranch => (Color.Transparent, theme.Border, theme.Muted),
-			_ => (theme.AnsiYellow.WithAlpha( 0.18 ), theme.AnsiYellow, theme.Text),
+			_ => (theme.AnsiYellow.WithOpacity( 0.18 ), theme.AnsiYellow, theme.Text),
 		};
 		return BuildBadge( reference.IsCurrent ? "✓ " + reference.ShortName : reference.ShortName, fill, border, text, reference.IsCurrent );
 	}

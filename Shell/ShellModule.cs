@@ -49,16 +49,16 @@ internal sealed class ShellModule : ILoknModule
 			.Command( "split-right", "Shell: split right", context => context.App.Panels.SplitActive( SplitAxis.Horizontal ),
 				new( Key.BackSlash, KeyModifiers.Primary ) )
 			.Command( "split-down", "Shell: split down", context => context.App.Panels.SplitActive( SplitAxis.Vertical ),
-				new( Key.BackSlash, KeyModifiers.PrimaryShift ) )
+				new( Key.BackSlash, (KeyModifiers.Primary | KeyModifiers.Shift) ) )
 			.Command( "toggle-sidebar", "Shell: show or hide sidebar", context =>
 					context.App.Settings.Set( ShellSettings.ShowSidebar, SettingsScope.Global, !context.App.Settings.Get( ShellSettings.ShowSidebar ) ),
 				new( Key.B, KeyModifiers.Primary ),
 				context => context.App.Settings.Get( ShellSettings.Navigation ) != ShellSettings.TabsNavigation )
 			.Command( "profile-work", "Profile: switch to Work", context => context.App.Settings.SetActiveProfile( SettingsProfile.Work ),
-				new( Key.Number1, new KeyModifiers { Alt = true } ),
+				new( Key.Number1, KeyModifiers.Alt ),
 				context => context.App.Settings.ActiveProfile != SettingsProfile.Work )
 			.Command( "profile-personal", "Profile: switch to Personal", context => context.App.Settings.SetActiveProfile( SettingsProfile.Personal ),
-				new( Key.Number2, new KeyModifiers { Alt = true } ),
+				new( Key.Number2, KeyModifiers.Alt ),
 				context => context.App.Settings.ActiveProfile != SettingsProfile.Personal )
 			.Command( "close", "Shell: close active panel", context => context.App.Panels.CloseActive(),
 				new( Key.W, KeyModifiers.Primary ),

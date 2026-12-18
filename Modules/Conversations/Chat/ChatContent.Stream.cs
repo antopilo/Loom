@@ -54,12 +54,12 @@ public sealed partial class ChatContent
 		else
 			return MarkdownView.Build( text, OpenLink );
 
-		return Cell.Mount<StreamRevealInput, StreamReveal>( "stream:" + key, new( text, isLive, progress, OpenLink ) );
+		return Cell.Mount<StreamRevealInput, StreamReveal>( new( text, isLive, progress, OpenLink ), "stream:" + key );
 	}
 
 	/// <summary>Wraps an output block so it fades and rises in when it joins a row already on screen; a new row's own entrance covers blocks that arrive with it.</summary>
 	/// <param name="key">The block's stable key.</param>
 	/// <param name="content">The block to show.</param>
 	private Blob BuildEntering( string key, Blob content ) =>
-		Cell.Mount<RevealInput, Reveal>( "enter:" + key, new( content, _enteredBlocks.Add( key ) && _isRowLive ) );
+		MountReveal( content, _enteredBlocks.Add( key ) && _isRowLive, "enter:" + key );
 }

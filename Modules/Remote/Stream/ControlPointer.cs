@@ -80,7 +80,7 @@ internal sealed unsafe partial class ControlPointer : IDisposable
 				if ( rippleAlpha > 0 )
 					alpha = Math.Max( alpha, Math.Max( 0, 1 - Math.Abs( distance - rippleRadius ) / (line * 1.3) ) * rippleAlpha );
 				var a = (uint)(Math.Min( 1, alpha ) * 255);
-				_pixels[y * side + x] = (a << 24) | ((uint)(_color.R * a) << 16) | ((uint)(_color.G * a) << 8) | (uint)(_color.B * a);
+				_pixels[y * side + x] = (a << 24) | ((uint)(_color.R * a / 255) << 16) | ((uint)(_color.G * a / 255) << 8) | (uint)(_color.B * a / 255);
 			}
 		}
 

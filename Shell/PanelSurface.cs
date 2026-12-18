@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -10,7 +11,7 @@ internal sealed class PanelSurface( PanelSession session ) : Cell
 	private const int ErrorPadding = 24;
 
 	/// <summary>Builds the feature content or a local failure surface.</summary>
-	public override Blob Build()
+	protected override Blob Build()
 	{
 		try
 		{

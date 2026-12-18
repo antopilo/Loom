@@ -64,7 +64,7 @@ public static partial class SystemFonts
 	public static FontSource Register( string family, int weight, bool italic, string windowsFile )
 	{
 		var font = OperatingSystem.IsWindows()
-			? FontSource.FromPath( family, weight, italic, Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.Fonts ), windowsFile ) )
+			? FontSource.FromPath( family, Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.Fonts ), windowsFile ), weight, italic )
 			: OperatingSystem.IsMacOS()
 				? MatchMac( family, weight, italic, windowsFile )
 				: Match( family, weight, italic, Families[windowsFile] );
@@ -83,14 +83,14 @@ public static partial class SystemFonts
 			.OrderBy( face => face.IsVariable ? 0 : Math.Abs( face.Weight - weight ) )
 			.FirstOrDefault();
 		if ( installed.Path is not null )
-			return FontSource.FromPath( family, weight, italic, installed.Path, installed.Index, installed.IsVariable ? [new( "wght", weight )] : [] );
+			return FontSource.FromPath( family, installed.Path, weight, italic, (int)installed.Index, installed.IsVariable ? [new( "wght", weight )] : [] );
 		if ( !MacFiles.TryGetValue( windowsFile, out var file ) )
-			return new FontSource( family, weight, italic, FallbackIconBytes.Value, 0, [] );
+			return FontSource.FromMemory( family, FallbackIconBytes.Value, weight, italic, 0, [] );
 
 		var path = Path.Combine( MacSystemFonts, file );
 		// San Francisco is one variable face per slant, drawn here at the weight asked for.
 		var isVariable = ReadFaces( path ) is [{ IsVariable: true }, ..];
-		return FontSource.FromPath( family, weight, italic, path, 0, isVariable ? [new( "wght", weight )] : [] );
+		return FontSource.FromPath( family, path, weight, italic, 0, isVariable ? [new( "wght", weight )] : [] );
 	}
 
 	/// <summary>Registers the first face of a font file in the macOS system font folder under a family name, in regular weight.</summary>
@@ -99,7 +99,7 @@ public static partial class SystemFonts
 	/// <returns>The registered font source.</returns>
 	internal static FontSource RegisterMacSystemFont( string family, string file )
 	{
-		var font = FontSource.FromPath( family, 400, false, Path.Combine( MacSystemFonts, file ) );
+		var font = FontSource.FromPath( family, Path.Combine( MacSystemFonts, file ), 400, false );
 		font.Register();
 		return font;
 	}
@@ -117,14 +117,14 @@ public static partial class SystemFonts
 			if ( families == SegoeIconsFamily && (match == 0
 				|| FcPatternGetString( match, "family", 0, out var matchedFamily ) != 0
 				|| !string.Equals( Marshal.PtrToStringUTF8( matchedFamily ), SegoeIconsFamily, StringComparison.OrdinalIgnoreCase )) )
-				return new FontSource( family, weight, italic, FallbackIconBytes.Value, 0, [] );
+				return FontSource.FromMemory( family, FallbackIconBytes.Value, weight, italic, 0, [] );
 			if ( match == 0 )
 				throw new FileNotFoundException( $"fontconfig matched no font for {families}." );
 
 			FcPatternGetString( match, "file", 0, out var file );
 			FcPatternGetInteger( match, "index", 0, out var index );
 			// The upper 16 bits of a fontconfig index select a named instance of a variable font, drawn here at its weight; the face index is the lower 16.
-			return FontSource.FromPath( family, weight, italic, Marshal.PtrToStringUTF8( file )!, (uint)index & 0xFFFF, index >> 16 == 0 ? [] : [new( "wght", weight )] );
+			return FontSource.FromPath( family, Marshal.PtrToStringUTF8( file )!, weight, italic, (int)((uint)index & 0xFFFF), index >> 16 == 0 ? [] : [new( "wght", weight )] );
 		}
 		finally
 		{

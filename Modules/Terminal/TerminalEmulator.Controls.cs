@@ -679,16 +679,8 @@ internal sealed partial class TerminalEmulator
 	}
 
 	/// <summary>Formats a color as an X11 rgb: specification.</summary>
-	private static string FormatColor( Color color )
-	{
-		static string Channel( float value )
-		{
-			var byteValue = (int)Math.Round( value * 255 );
-			return $"{byteValue:x2}{byteValue:x2}";
-		}
-
-		return $"rgb:{Channel( color.R )}/{Channel( color.G )}/{Channel( color.B )}";
-	}
+	private static string FormatColor( Color color ) =>
+		$"rgb:{color.R:x2}{color.R:x2}/{color.G:x2}{color.G:x2}/{color.B:x2}{color.B:x2}";
 
 	/// <summary>Decodes base64 UTF-8 text, or returns null when it is malformed.</summary>
 	private static string? TryDecodeBase64( string data )

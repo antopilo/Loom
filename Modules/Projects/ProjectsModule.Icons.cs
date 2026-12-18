@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Projects;
 
@@ -10,7 +11,7 @@ public sealed partial class ProjectsModule
 	private const int IconPixels = 64;
 
 	/// <summary>Caches one lazy image provider per project directory, keyed by host and directory; null records a directory with no resolved icon.</summary>
-	private readonly Dictionary<string, AsyncImageSource?> _icons = new( StringComparer.OrdinalIgnoreCase );
+	private readonly Dictionary<string, ImageSource?> _icons = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>Stores the paired hosts' project folders whose icon is being looked for, keyed as in <see cref="_icons"/>.</summary>
 	private readonly HashSet<string> _searching = new( StringComparer.OrdinalIgnoreCase );
@@ -25,7 +26,7 @@ public sealed partial class ProjectsModule
 	/// A paired host's directory names a folder on that host, so its icon is looked for and read through the host's workspace: null until it is
 	/// found, and the view builds again then. The source is released when this module stops, so a view resolves it again on each build.
 	/// </remarks>
-	public AsyncImageSource? GetIcon( ProjectInfo project, string? hostId )
+	public ImageSource? GetIcon( ProjectInfo project, string? hostId )
 	{
 		if ( hostId is not null && hostId != LoknHost.LocalId )
 			return GetRemoteIcon( project, hostId );
@@ -33,13 +34,13 @@ public sealed partial class ProjectsModule
 			return known;
 
 		var path = ProjectIcons.FindPath( project.Directory );
-		var source = path is null ? null : new AsyncImageSource( cancellation => ProjectIcons.LoadAsync( path, IconPixels, cancellation ) );
+		var source = path is null ? null : ImageSource.FromAsync( cancellation => ProjectIcons.LoadAsync( path, IconPixels, cancellation ) );
 		_icons.Add( project.Directory, source );
 		return source;
 	}
 
 	/// <summary>Gets a paired host's project icon once found, and starts looking for it on the host the first time.</summary>
-	private AsyncImageSource? GetRemoteIcon( ProjectInfo project, string hostId )
+	private ImageSource? GetRemoteIcon( ProjectInfo project, string hostId )
 	{
 		_ = _iconVersion.Value;
 		var key = $"{hostId}|{project.Directory}";
@@ -78,7 +79,7 @@ public sealed partial class ProjectsModule
 			_searching.Remove( key );
 			if ( !isAnswered )
 				return;
-			_icons[key] = found is null ? null : new AsyncImageSource( cancellation => ProjectIcons.LoadRemoteAsync( host.Workspace, found, IconPixels, cancellation ) );
+			_icons[key] = found is null ? null : ImageSource.FromAsync( cancellation => ProjectIcons.LoadRemoteAsync( host.Workspace, found, IconPixels, cancellation ) );
 			if ( found is not null )
 				_iconVersion.Value++;
 		} );
@@ -88,7 +89,7 @@ public sealed partial class ProjectsModule
 	/// <param name="source">The icon from <see cref="GetIcon"/>.</param>
 	/// <param name="projectName">The project's name, which names the icon for accessibility.</param>
 	/// <param name="size">The icon's width and height in logical pixels.</param>
-	public static Image BuildIcon( ImageSourceProvider source, string projectName, double size ) => ProjectIcons.Build( source, projectName, size );
+	public static Image BuildIcon( ImageSource source, string projectName, double size ) => ProjectIcons.Build( source, projectName, size );
 
 	/// <summary>Builds a project's icon: its folder's image, else the emoji the user chose for it; null when it has neither.</summary>
 	/// <param name="project">The project.</param>
@@ -233,13 +234,13 @@ internal static class ProjectIcons
 
 	/// <summary>Loads a bounded project icon through Goo's decoder.</summary>
 	internal static Task<ImageSource> LoadAsync( string path, int maximumPixels, CancellationToken cancellation ) =>
-		Task.Run( () => ImageSource.LoadThumbnail( path, maximumPixels, maximumPixels, cancellation ), cancellation );
+		Task.Run( () => ImageSource.FromFile( path, ImageDecodeOptions.Thumbnail( maximumPixels, maximumPixels ), cancellation ), cancellation );
 
 	/// <summary>Builds a square project icon from its asynchronously loaded source.</summary>
-	internal static Image Build( ImageSourceProvider source, string projectName, double size ) => new()
+	internal static Image Build( ImageSource source, string projectName, double size ) => new()
 	{
 		Source = source,
-		Fit = ImageFit.Contain,
+		Fit = ContentFit.Contain,
 		Width = size,
 		Height = size,
 		FlexShrink = 0,

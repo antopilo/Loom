@@ -23,7 +23,7 @@ public sealed partial class ChatContent
 		if ( session.Dialogs.Count > 0 || _leavingDialogs.Count > 0 )
 			return null;
 
-		return Cell.Mount<WorkingInput, WorkingIndicator>( "conversation-working", new( ComputeWorkingLabel(), _workingSince.Value ) );
+		return Cell.Mount<WorkingInput, WorkingIndicator>( new( ComputeWorkingLabel(), _workingSince.Value ), "conversation-working" );
 	}
 
 	/// <summary>Names the current phase from the newest assistant message: a running tool's intent, thinking, writing, or working.</summary>

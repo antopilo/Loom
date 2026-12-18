@@ -24,6 +24,17 @@ internal static class ModuleCache
 	/// <summary>Gets the assembly name a module's build carries.</summary>
 	internal static string BuildAssemblyName( string name ) => $"Lokn.Hotload.{name}";
 
+	/// <summary>Loads a cached build for a module's sources without invoking Roslyn, or returns null on cache miss.</summary>
+	internal static ILoknModule? TryLoadCachedOnly( string name, string directory, IReadOnlyList<SourceFile> sources, string? cacheDirectory )
+	{
+		if ( cacheDirectory is null )
+			return null;
+
+		var scope = ComputeHash( Encoding.UTF8.GetBytes( Path.GetFullPath( directory ).ToUpperInvariant() ) )[..16];
+		var stem = Path.Combine( cacheDirectory, $"{scope}-{ComputeKey( name, sources )}" );
+		return TryLoadCached( name, stem ) is { } cached ? Create( cached ) : null;
+	}
+
 	/// <summary>Creates a module from its sources, from the cached build when there is one, else compiling and caching it.</summary>
 	/// <param name="name">The module's name, its directory's name.</param>
 	/// <param name="directory">The module directory, whose older builds a new one replaces.</param>

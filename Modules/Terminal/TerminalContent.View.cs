@@ -1,6 +1,7 @@
 using System.Text;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Terminal;
 
@@ -69,13 +70,31 @@ internal sealed partial class TerminalContent
 	/// <summary>Stores how many lines the view is scrolled back from the bottom.</summary>
 	private int _scrollOffset;
 
+	/// <summary>Tracks the grid's last measured size.</summary>
+	private LayoutSize _gridSize;
+
+	private void OnGridMetrics( ElementMetrics metrics )
+	{
+		var next = new LayoutSize( metrics.BorderBox.Width, metrics.BorderBox.Height );
+		if ( next.Width > 0 && next.Height > 0 && next != _gridSize )
+		{
+			_gridSize = next;
+			UpdateVersion();
+		}
+	}
+
 	/// <summary>Builds the focusable grid, which sizes the terminal to the panel.</summary>
 	public override Blob Build()
 	{
 		var theme = Theme.Current;
-		var grid = Blob.Sized( BuildGrid );
-		grid.FlexGrow = 1;
-		grid.MinHeight = 0;
+		_grid.MetricsChanged -= OnGridMetrics;
+		_grid.MetricsChanged += OnGridMetrics;
+		var grid = BuildGrid( _gridSize.Width > 0 ? _gridSize : new LayoutSize( _grid.BorderBox.Width, _grid.BorderBox.Height ) );
+		if ( grid is Element el )
+		{
+			el.FlexGrow = 1;
+			el.MinHeight = 0;
+		}
 		return new Container
 		{
 			FlexGrow = 1,
@@ -96,8 +115,13 @@ internal sealed partial class TerminalContent
 					AccessibilityRole = AccessibilityRole.Group,
 					AccessibilityName = $"Terminal: {_profile.Name}",
 					FontFamily = string.Join( ", ", Fonts.Select( font => font.Family ).Distinct() ),
-					OnKeyDown = e => _context.Run( () => UpdateKey( e ) ),
-					OnTextInput = text => _context.Run( () => UpdateText( text ) ),
+					OnKeyDown = e =>
+					{
+						var handled = false;
+						_context.Run( () => handled = UpdateKey( e ) );
+						return handled;
+					},
+					Ime = new TextIme( text => _context.Run( () => UpdateText( text ) ) ),
 					OnFocus = _ => _context.Run( () => UpdateFocus( true ) ),
 					OnBlur = _ => _context.Run( () => UpdateFocus( false ) ),
 					OnPointerDown = e => _context.Run( () => UpdatePointerDown( e ) ),
@@ -186,7 +210,7 @@ internal sealed partial class TerminalContent
 			var first = number == range.Start.Line ? range.Start.Column : 0;
 			var last = number == range.End.Line ? Math.Min( range.End.Column, columns - 1 ) : columns - 1;
 			if ( last >= first )
-				children.Add( BuildRectangle( first, last - first + 1, theme.Accent.WithAlpha( SelectionOpacity ) ) );
+				children.Add( BuildRectangle( first, last - first + 1, theme.Accent.WithOpacity( SelectionOpacity ) ) );
 		}
 
 		BuildRuns( cells, columns, fontSize, theme, children );
@@ -335,7 +359,7 @@ internal sealed partial class TerminalContent
 			Width = ScrollbarWidth,
 			Height = thumb,
 			BorderRadius = ScrollbarWidth / 2,
-			BackgroundColor = theme.Muted.WithAlpha( ScrollbarOpacity ),
+			BackgroundColor = theme.Muted.WithOpacity( ScrollbarOpacity ),
 		};
 	}
 
@@ -367,9 +391,8 @@ internal sealed partial class TerminalContent
 			FontSize = fontSize,
 		};
 
-		// Without a window, as in headless checks, Consolas' advance of 0.55 em stands in.
-		var width = _context.App.Window?.MeasureText( new string( 'M', MeasureLength ), style ) / MeasureLength;
-		_cellWidth = width is > 0 ? width.Value : fontSize * 0.55;
+		var width = Text.Measure( new string( 'M', MeasureLength ), style ).Width / MeasureLength;
+		_cellWidth = width > 0 ? width : fontSize * 0.55;
 	}
 
 	/// <summary>Resolves a style's drawn colors: inverse swaps them, bold brightens the first eight, dim fades and hidden matches the background.</summary>
@@ -386,7 +409,7 @@ internal sealed partial class TerminalContent
 
 		var backdrop = background ?? theme.Panel;
 		if ( style.Flags.HasFlag( CellFlags.Dim ) )
-			foreground = Color.FromNormalized( Blend( foreground.R, backdrop.R ), Blend( foreground.G, backdrop.G ), Blend( foreground.B, backdrop.B ), foreground.A );
+			foreground = Color.Rgba( Blend( foreground.R, backdrop.R ), Blend( foreground.G, backdrop.G ), Blend( foreground.B, backdrop.B ), foreground.A );
 		if ( style.Flags.HasFlag( CellFlags.Hidden ) )
 			foreground = backdrop;
 
@@ -436,7 +459,7 @@ internal sealed partial class TerminalContent
 	}
 
 	/// <summary>Moves a channel toward the background for dim text.</summary>
-	private static float Blend( float value, float backdrop ) => value + (backdrop - value) * DimBlend;
+	private static int Blend( byte value, byte backdrop ) => (int)Math.Round( value + (backdrop - value) * DimBlend );
 
 	/// <summary>Reports whether a cell must be drawn alone: wide characters, joined graphemes and symbols the monospace face may lack, whose fallback widths would shift the text after them.</summary>
 	private static bool IsAlone( TerminalCell[] cells, int column )

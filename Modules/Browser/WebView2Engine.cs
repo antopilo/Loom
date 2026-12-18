@@ -23,11 +23,17 @@ internal sealed partial class WebView2Engine : BrowserEngine
 	}
 
 	/// <summary>Creates a page's controller as a child of Lokn's window, in a profile named after the settings profile.</summary>
-	internal override async Task<BrowserPage> CreatePageAsync( nint parent, string profile )
+	internal override Task<BrowserPage> CreatePageAsync( nint parent, string profile ) =>
+		CreatePageAsync( parent, profile, composition: false );
+
+	/// <summary>Creates a page's controller, using a DirectComposition visual controller when <paramref name="composition"/> is requested.</summary>
+	internal override async Task<BrowserPage> CreatePageAsync( nint parent, string profile, bool composition )
 	{
 		var environment = await _environment;
 		var options = environment.CreateCoreWebView2ControllerOptions();
 		options.ProfileName = profile;
+		if ( composition )
+			return new WebView2Page( await environment.CreateCoreWebView2CompositionControllerAsync( parent, options ) );
 		return new WebView2Page( await environment.CreateCoreWebView2ControllerAsync( parent, options ) );
 	}
 

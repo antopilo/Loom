@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -37,9 +38,9 @@ internal sealed class SidebarPeek : GuardedCell<SidebarPeekInput>
 		_isOpen = input.IsOpen;
 		var target = input.IsOpen ? 0.0 : 1.0;
 		if ( Motion.TimeScale <= 0 || Host.Preferences.ReducedMotion == true )
-			_hidden.Play( target, target, Motion.Tween( 1, Easing.Linear ) );
+			_hidden.Play( target, target, Motion.Tween( TimeSpan.FromMilliseconds( 1 ), Easing.Linear ) );
 		else
-			_hidden.Play( _hidden.Value, target, Motion.Tween( SlideMs, Easing.EaseOut ) );
+			_hidden.Play( _hidden.Value, target, Motion.Tween( TimeSpan.FromMilliseconds( SlideMs ), Easing.EaseOut ) );
 	}
 
 	/// <summary>Builds the floating sidebar at the slide's current place; nothing while it is fully in.</summary>
@@ -64,8 +65,8 @@ internal sealed class SidebarPeek : GuardedCell<SidebarPeekInput>
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius * 2,
 			Overflow = Overflow.Hidden,
-			BoxShadow = new BoxShadow { OffsetY = 12, Blur = 40, Color = Color.Black.WithAlpha( 0.45 ) },
-			Transform = new PanelTransform { TranslateX = -hidden * (input.Width + Inset * 2) },
+			BoxShadow = new BoxShadow { OffsetY = 12, Blur = 40, Color = Color.Black.WithOpacity( 0.45 ) },
+			Transform = new Transform { TranslateX = -hidden * (input.Width + Inset * 2) },
 			Opacity = 1 - hidden,
 			AccessibilityRole = AccessibilityRole.Group,
 			AccessibilityName = "Sidebar",

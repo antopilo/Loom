@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Omp;
 
 namespace Lokn.Modules.Chat;
@@ -21,7 +22,7 @@ public sealed partial class ChatContent
 
 		var profile = store.Get( conversationId ).Profile;
 		var scope = ComputeScope( profile );
-		var picker = Cell.Mount<OmpModelPickerInput, OmpModelPicker>( "model-picker", new(
+		var picker = Cell.Mount<OmpModelPickerInput, OmpModelPicker>( new(
 			backend,
 			profile,
 			session.ConnectedModel,
@@ -46,7 +47,7 @@ public sealed partial class ChatContent
 			() => context.Run( () => UpdatePicking( false ) ),
 			session.ReadModelsAsync,
 			session.Effort,
-			session.Efforts.Length > 1 ? () => context.Run( session.UpdateEffort ) : null ) );
+			session.Efforts.Length > 1 ? () => context.Run( session.UpdateEffort ) : null ), "model-picker" );
 		// The picker covers the chat from its parent's edges, so a layer over the same box carries it; mounted only while open, it enters once per opening.
 		var layer = new Container
 		{
@@ -58,7 +59,7 @@ public sealed partial class ChatContent
 			Bottom = 0,
 			Children = [picker],
 		};
-		return Cell.Mount<RevealInput, Reveal>( "model-picker-reveal", new( layer, true, Cover: true ) );
+		return Cell.Mount<RevealInput, Reveal>( new( layer, true, Cover: true ), "model-picker-reveal" );
 	}
 
 	/// <summary>Opens or closes the model picker.</summary>

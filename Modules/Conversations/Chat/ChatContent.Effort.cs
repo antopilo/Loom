@@ -26,6 +26,6 @@ public sealed partial class ChatContent
 		button.AccessibilityName = $"Effort: {name}. Press for {next}";
 		button.FlexShrink = 0;
 		button.Children = [ChatIcons.BuildLevel( index <= 0 ? 0 : (double)index / (efforts.Length - 1) )];
-		return Cell.Mount<EffortInput, EffortTip>( "conversation-effort-tip", new( button, name ) );
+		return Cell.Mount<EffortInput, EffortTip>( new( button, name ), "conversation-effort-tip" );
 	}
 }

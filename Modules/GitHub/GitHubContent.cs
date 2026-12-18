@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.GitHub;
 
@@ -194,7 +195,7 @@ internal sealed class GitHubContent : PanelContent
 	private Container BuildSignIn( bool isBusy ) => new()
 	{
 		Gap = Theme.Current.Spacing,
-		AlignItems = AlignItems.FlexStart,
+		AlignItems = AlignItems.Start,
 		Children =
 		[
 			Theme.Current.BuildButton( "Sign in to GitHub", () => _context.Run( _watcher.SignIn ), !isBusy ),
@@ -213,7 +214,7 @@ internal sealed class GitHubContent : PanelContent
 				FontSize = SectionSize,
 			},
 			BuildMuted( count.ToString() ),
-			new Spacer(),
+			new Container { FlexGrow = 1 },
 		};
 		if ( canClear )
 		{
@@ -317,7 +318,6 @@ internal sealed class GitHubContent : PanelContent
 		Cursor = Cursor.Pointer,
 		AccessibilityName = name,
 		OnClick = () => _context.Run( () => UpdateOpen( url ) ),
-		KeyBindings = [new( Key.Enter, KeyModifiers.None, () => _context.Run( () => UpdateOpen( url ) ) )],
 		HoverStyle = new Style
 		{
 			BackgroundColor = Theme.Current.Hover,

@@ -124,7 +124,7 @@ internal static unsafe class WebKitClasses
 	internal static string ComputeErrorPage( string address, string reason )
 	{
 		var theme = Theme.Current;
-		static string Hex( Goo.Color color ) => $"#{(int)Math.Round( color.R * 255 ):x2}{(int)Math.Round( color.G * 255 ):x2}{(int)Math.Round( color.B * 255 ):x2}";
+		static string Hex( Goo.Color color ) => $"#{color.R:x2}{color.G:x2}{color.B:x2}";
 		var host = Uri.TryCreate( address, UriKind.Absolute, out var uri ) && uri.Host.Length > 0 ? uri.Host : address;
 		return $$"""
 			<!doctype html><html><head><meta charset="utf-8"><title>{{Escape( host )}}</title>

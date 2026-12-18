@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -47,7 +48,7 @@ internal sealed class SubmitButton : GuardedCell<SubmitInput>
 			BuildLayer( "submit-arrow", size, ChatIcons.BuildArrow( glyph ),
 			// Sending lifts the arrow away; ending the turn drops it back in.
 			input.IsBusy ? 0 : 1,
-			input.IsBusy ? new PanelTransform { TranslateY = -size / 3, Scale = 0.6 } : new PanelTransform() ),
+			input.IsBusy ? new Transform { TranslateY = -size / 3, Scale = 0.6 } : new Transform() ),
 			BuildLayer( "submit-stop", size, new Container
 			{
 				Width = StopSize,
@@ -56,7 +57,7 @@ internal sealed class SubmitButton : GuardedCell<SubmitInput>
 				BackgroundColor = theme.Panel,
 			},
 			input.IsBusy ? 1 : 0,
-			input.IsBusy ? new PanelTransform() : new PanelTransform { Scale = 0.3, Rotate = -90 } ),
+			input.IsBusy ? new Transform() : new Transform { Scale = 0.3, Rotate = -90 } ),
 		};
 		if ( input.IsBusy )
 		{
@@ -89,23 +90,18 @@ internal sealed class SubmitButton : GuardedCell<SubmitInput>
 			Cursor = Cursor.Pointer,
 			AccessibilityName = input.IsBusy ? "Stop" : "Send",
 			OnClick = action,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, action ),
-				new( Key.Space, KeyModifiers.None, action ),
-			],
-			TransitionMs = ChatMotion.BaseMs,
+			TransitionDuration = TimeSpan.FromMilliseconds( ChatMotion.BaseMs ),
 			TransitionEasing = ChatMotion.Ease,
 			TransitionProperties = Animated,
-			HoverStyle = new Style { Transform = new PanelTransform { Scale = 1.08 } },
-			FocusStyle = new Style { Transform = new PanelTransform { Scale = 1.08 } },
-			ActiveStyle = new Style { Transform = new PanelTransform { Scale = 0.92 } },
+			HoverStyle = new Style { Transform = new Transform { Scale = 1.08 } },
+			FocusStyle = new Style { Transform = new Transform { Scale = 1.08 } },
+			ActiveStyle = new Style { Transform = new Transform { Scale = 0.92 } },
 			Children = children,
 		};
 	}
 
 	/// <summary>Centers one glyph over the whole button, so the glyphs can cross over each other while they morph.</summary>
-	private static Container BuildLayer( string key, int size, Blob glyph, double opacity, PanelTransform transform ) => new()
+	private static Container BuildLayer( string key, int size, Blob glyph, double opacity, Transform transform ) => new()
 	{
 		Key = key,
 		Position = PositionType.Absolute,
@@ -117,7 +113,7 @@ internal sealed class SubmitButton : GuardedCell<SubmitInput>
 		JustifyContent = JustifyContent.Center,
 		Opacity = opacity,
 		Transform = transform,
-		TransitionMs = ChatMotion.BaseMs,
+		TransitionDuration = TimeSpan.FromMilliseconds( ChatMotion.BaseMs ),
 		TransitionEasing = ChatMotion.Ease,
 		TransitionProperties = Animated,
 		Children = [glyph],

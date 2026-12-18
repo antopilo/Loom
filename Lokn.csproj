@@ -6,7 +6,7 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-		<!-- WindowIcon uses LibraryImport, whose generated marshalling needs unsafe code. -->
+		<!-- Native tray and window interop uses unsafe code. -->
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<!-- Product name is Loom; namespaces and project names keep the code name Lokn. -->
 		<AssemblyName>Loom</AssemblyName>
@@ -43,6 +43,7 @@
 		<ProjectReference Include="Core\Lokn.Core.csproj" GlobalPropertiesToRemove="Version" />
 		<!-- The relay is its own server project, never part of Loom. -->
 		<Compile Remove="Core\**\*.cs;tests\**\*.cs;Modules\**\*.cs;Relay\**\*.cs" />
+		<GooShaderExclude Include="Core\**;tests\**;Modules\**;Relay\**" />
 		<None Remove="Relay\**" />
 		<Content Remove="Relay\**" />
 		<!-- The source-module compiler is part of the host; every other module is its own reloadable DLL. -->

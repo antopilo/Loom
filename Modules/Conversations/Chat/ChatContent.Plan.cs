@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -107,7 +108,7 @@ public sealed partial class ChatContent
 	{
 		_composer.Selection = new( new( 0, TextAffinity.Downstream ), new( _composer.Document.Length, TextAffinity.Downstream ) );
 		_composer.Execute( new TextCommand( TextCommandKind.Insert, "/" + ChatModes.PlanName + " ", false ) );
-		_composer.Focus();
+		_promptHandle.Focus();
 		UpdateCommandQuery();
 		MarkChanged();
 	}

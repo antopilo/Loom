@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -302,7 +303,7 @@ internal sealed partial class GitFileView
 		};
 		if ( _patch is { } patch && (patch.Added > 0 || patch.Removed > 0) )
 			children.Add( BuildCounts( patch.Added, patch.Removed ) );
-		children.Add( new Spacer() );
+		children.Add( new Container { FlexGrow = 1 } );
 		children.Add( BuildAction( "Edit", $"Edit {path}", Edit, icon: GitIcons.Pencil, isEnabled: _canEdit ) );
 		if ( _target is { Commit: null, Staged: false } && _change is { } unstaged )
 		{
@@ -343,7 +344,7 @@ internal sealed partial class GitFileView
 			] ) );
 		}
 		children.Add( BuildSegments( "Wrap", [("Wrap", _wrap, true, () => UpdateOption( () => _wrap = !_wrap ))] ) );
-		children.Add( new Spacer() );
+		children.Add( new Container { FlexGrow = 1 } );
 		children.Add( BuildSegments( "Layout",
 		[
 			("Unified", !_split, true, () => UpdateOption( () => _split = false )),
@@ -401,7 +402,7 @@ internal sealed partial class GitFileView
 				new Text { Content = from, FontSize = ViewStyle.SmallSize, Color = theme.Muted, FlexShrink = 0 },
 				new Text { Content = "›", FontSize = ViewStyle.SmallSize, Color = theme.Muted, FlexShrink = 0 },
 				new Text { Content = to, FontSize = ViewStyle.SmallSize, FlexShrink = 0 },
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				new Text
 				{
 					Content = $"{hunks:N0} {(hunks == 1 ? "change" : "changes")} · {lines:N0} {(lines == 1 ? "row" : "rows")}",
@@ -546,9 +547,9 @@ internal sealed partial class GitFileView
 		button.MinHeight = theme.ControlHeight - theme.Spacing / 2;
 		button.Padding = new Edges( 0, theme.Spacing );
 		button.BorderWidth = theme.BorderWidth;
-		button.BorderColor = color is { } tint ? tint.WithAlpha( 0.6 ) : theme.Border;
-		button.BackgroundColor = strong ? (color ?? theme.Accent).WithAlpha( 0.16 ) : Color.Transparent;
-		button.TransitionMs = 120;
+		button.BorderColor = color is { } tint ? tint.WithOpacity( 0.6 ) : theme.Border;
+		button.BackgroundColor = strong ? (color ?? theme.Accent).WithOpacity( 0.16 ) : Color.Transparent;
+		button.TransitionDuration = TimeSpan.FromMilliseconds( 120 );
 		button.TransitionProperties = [TransitionProperty.BackgroundColor, TransitionProperty.BorderColor];
 		button.Children = children;
 		return button;
@@ -556,7 +557,7 @@ internal sealed partial class GitFileView
 
 	/// <summary>Builds a square icon button with its name as its tooltip.</summary>
 	private Blob BuildIcon( VectorPath icon, string name, Action action, bool isEnabled = true ) =>
-		Cell.Mount<GitToolInput, GitToolButton>( "file-tool:" + name, new( icon, name, isEnabled, () => _context.Run( action ) ) );
+		Cell.Mount<GitToolInput, GitToolButton>( new( icon, name, isEnabled, () => _context.Run( action ) ), "file-tool:" + name );
 
 	/// <summary>Builds joined toggle buttons, the chosen one raised; a disabled one is dimmed.</summary>
 	private Row BuildSegments( string name, IReadOnlyList<(string Label, bool IsOn, bool IsEnabled, Action Select)> items )
@@ -573,7 +574,7 @@ internal sealed partial class GitFileView
 			button.Padding = new Edges( 0, theme.Spacing );
 			button.BorderRadius = theme.Radius;
 			button.BackgroundColor = isOn ? theme.Hover : Color.Transparent;
-			button.Children = [new Text { Content = label, FontSize = ViewStyle.SmallSize, FontWeight = isOn ? NameWeight : 400, Color = !isEnabled ? theme.Muted.WithAlpha( 0.6 ) : isOn ? theme.Text : theme.Muted, TextWrap = TextWrap.NoWrap }];
+			button.Children = [new Text { Content = label, FontSize = ViewStyle.SmallSize, FontWeight = isOn ? NameWeight : 400, Color = !isEnabled ? theme.Muted.WithOpacity( 0.6 ) : isOn ? theme.Text : theme.Muted, TextWrap = TextWrap.NoWrap }];
 			children.Add( button );
 		}
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -61,7 +62,7 @@ public sealed partial class ChatContent
 			toggle,
 		};
 		if ( failed > 0 )
-			head.Add( Cell.Mount<RollingTextInput, RollingText>( "activity-failed", new( $"{failed} failed", ViewStyle.SmallSize, Theme.Current.Error ) { FontFamily = ViewStyle.FontFamily, Shrink = false } ) );
+			head.Add( Cell.Mount<RollingTextInput, RollingText>( new( $"{failed} failed", ViewStyle.SmallSize, Theme.Current.Error ) { FontFamily = ViewStyle.FontFamily, Shrink = false }, "activity-failed" ) );
 
 		var children = new List<Blob>
 		{
@@ -72,7 +73,7 @@ public sealed partial class ChatContent
 			var body = new List<Blob>();
 			AddActivityBlocks( row.Parts, body );
 			// Only a fold the reader just opened rises into place; one already open, restored or scrolled back shows at rest.
-			var reveal = Cell.Mount<RevealInput, Reveal>( "activity-reveal", new( BuildIndent( body ), _openingActivities.Remove( key ) ) );
+			var reveal = MountReveal( BuildIndent( body ), _openingActivities.Remove( key ), "activity-reveal" );
 			children.Add( Reveal.BuildExit( "activity-body", reveal, isClosing ) );
 		}
 		else
@@ -125,21 +126,21 @@ public sealed partial class ChatContent
 	{
 		var chevron = Theme.Current.BuildChevron( false );
 		// The closed chevron turned a quarter clockwise is the open one, so the turn can animate between the two.
-		chevron.Transform = new PanelTransform { Rotate = expanded ? 90 : 0 };
-		chevron.TransitionMs = ChatMotion.BaseMs;
+		chevron.Transform = new Transform { Rotate = expanded ? 90 : 0 };
+		chevron.TransitionDuration = TimeSpan.FromMilliseconds( ChatMotion.BaseMs );
 		chevron.TransitionEasing = ChatMotion.Ease;
 		chevron.TransitionProperties = [TransitionProperty.Transform];
 		chevron.Key = "activity-chevron";
 		var button = Theme.Current.BuildButton( summary, action );
 		button.Key = "activity-toggle";
-		button.AlignSelf = AlignSelf.FlexStart;
+		button.AlignSelf = AlignSelf.Start;
 		button.MaxWidth = Length.Percent( 100 );
 		button.MinWidth = 0;
 		button.FlexShrink = 1;
 		button.Padding = new Edges( 0, Theme.Current.Spacing / 2 );
 		button.Margin = new Edges( 0, -Theme.Current.Spacing / 2 );
 		button.FlexDirection = FlexDirection.Row;
-		button.JustifyContent = JustifyContent.FlexStart;
+		button.JustifyContent = JustifyContent.Start;
 		button.Children =
 		[
 			new Row
@@ -150,7 +151,7 @@ public sealed partial class ChatContent
 				FlexShrink = 1,
 				Children =
 				[
-					Cell.Mount<RollingTextInput, RollingText>( "activity-summary", new( summary, Theme.Current.FontSize, Theme.Current.Muted ) { FontFamily = ViewStyle.FontFamily } ),
+					Cell.Mount<RollingTextInput, RollingText>( new( summary, Theme.Current.FontSize, Theme.Current.Muted ) { FontFamily = ViewStyle.FontFamily }, "activity-summary" ),
 					chevron,
 				],
 			},

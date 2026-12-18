@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -72,7 +73,7 @@ internal sealed partial class ShellView
 		};
 		if ( host is not null )
 			children.Add( BuildHostChip( host, isFloating: false ) );
-		children.Add( new Spacer() );
+		children.Add( new Container { FlexGrow = 1 } );
 		// The buttons show while the pointer is on the header, the pane menu is open, or a button has the keyboard.
 		var isVisible = isMenuOpen || _headerPaneId == pane.Id;
 		void Reveal() => UpdateHeaderPane( pane.Id );
@@ -113,11 +114,13 @@ internal sealed partial class ShellView
 				if ( canMaximize && pointer.Button == PointerButton.Primary && pointer.ClickCount == 2 && !pointer.IsFromInteractiveChild )
 					Maximize();
 			},
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Open ),
-				new( Key.Space, KeyModifiers.None, Open ),
-			],
+			OnKeyDown = e =>
+			{
+				if ( !e.Is( Key.Enter, KeyModifiers.None ) && !e.Is( Key.Space, KeyModifiers.None ) )
+					return false;
+				Open();
+				return true;
+			},
 			DragSource = panel is null ? null : new DragSource(
 				_ => new DragData( new PanelDrag( _app.Panels, panel.Id ), DragEffect.Move ),
 				_ => UpdateDropPreview( null ) ),
@@ -177,7 +180,7 @@ internal sealed partial class ShellView
 			JustifyContent = JustifyContent.Center,
 			BorderRadius = theme.Radius,
 			Opacity = isVisible ? 1 : 0,
-			TransitionMs = HighlightFadeMs,
+			TransitionDuration = TimeSpan.FromMilliseconds( HighlightFadeMs ),
 			TransitionProperties = [TransitionProperty.Opacity, TransitionProperty.BackgroundColor],
 			HoverStyle = new Style { Opacity = 1, BackgroundColor = theme.Hover },
 			FocusStyle = new Style { Opacity = 1, BackgroundColor = theme.Hover },

@@ -27,7 +27,7 @@ public static class DailyPainting
 	{
 		using var stream = typeof( DailyPainting ).Assembly.GetManifestResourceStream( $"Paintings.{painting.Resource}.jpg" )
 			?? throw new InvalidOperationException( $"The Conversations module lacks its painting {painting.Resource}." );
-		return ImageSource.Decode( stream );
+		return ImageSource.FromStream( stream );
 	}
 }
 

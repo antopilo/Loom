@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Git;
 using Lokn.Modules.Markdown;
 
@@ -227,7 +228,7 @@ public sealed partial class ChatContent
 			] ) { FontSize = ViewStyle.SmallSize },
 		};
 		if ( job.Length == 0 && ComputeToolTimes( id ) is var (started, ended) && status != "Requested" )
-			footer.Add( Cell.Mount<ToolClockInput, ToolClock>( "clock", new( started, ended ) ) );
+			footer.Add( Cell.Mount<ToolClockInput, ToolClock>( new( started, ended ), "clock" ) );
 		// A new outcome, such as Running turning into Done, enters again.
 		box.Add( BuildEntering( key + ":outcome:" + word, new Row
 		{
@@ -245,9 +246,9 @@ public sealed partial class ChatContent
 			{
 				Key = "bash-box:" + id,
 				Gap = theme.Spacing,
-				BackgroundColor = theme.Text.WithAlpha( 0.035 ),
+				BackgroundColor = theme.Text.WithOpacity( 0.035 ),
 				BorderWidth = theme.BorderWidth,
-				BorderColor = theme.Border.WithAlpha( 0.45 ),
+				BorderColor = theme.Border.WithOpacity( 0.45 ),
 				BorderRadius = theme.Radius * 2,
 				// No clip: nothing inside paints into the corners, and Goo draws a rounded clip into a layer every later frame pays for.
 				Children = box,
@@ -302,7 +303,7 @@ public sealed partial class ChatContent
 						[
 							new Text { Content = ok ? "✓" : isRunning ? "●" : "✗", Color = ok ? theme.AnsiGreen : isRunning ? theme.AnsiMagenta : theme.Error, FontSize = ViewStyle.SmallSize, FlexShrink = 0 },
 							new Text { Content = ReadText( job, "intent", ReadText( job, "label", id ) ), Color = theme.Text, FontWeight = 600, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
-							new Spacer(),
+							new Container { FlexGrow = 1 },
 							new Text { Content = id + seconds, Color = theme.Muted, FontFamily = ViewStyle.CodeFontFamily, FontSize = ViewStyle.SmallSize, FlexShrink = 0 },
 						],
 					},
@@ -314,9 +315,9 @@ public sealed partial class ChatContent
 					Key = key + ":job:" + index,
 					Gap = theme.Spacing,
 					Padding = new Edges( theme.Spacing * 1.5, theme.Spacing * 2 ),
-					BackgroundColor = theme.Text.WithAlpha( 0.035 ),
+					BackgroundColor = theme.Text.WithOpacity( 0.035 ),
 					BorderWidth = theme.BorderWidth,
-					BorderColor = theme.Border.WithAlpha( 0.45 ),
+					BorderColor = theme.Border.WithOpacity( 0.45 ),
 					BorderRadius = theme.Radius * 2,
 					Children = rows,
 				} );
@@ -352,7 +353,7 @@ public sealed partial class ChatContent
 		};
 		if ( status == "Running" )
 		{
-			children.Add( new Spacer() );
+			children.Add( new Container { FlexGrow = 1 } );
 			children.Add( ChatIcons.BuildSpinner( "wait-spinner" ) );
 		}
 		var line = BuildStepHead( children );
@@ -381,7 +382,7 @@ public sealed partial class ChatContent
 				TextWrap = TextWrap.NoWrap,
 				TextTrimming = TextTrimming.Ellipsis,
 			},
-			new Spacer(),
+			new Container { FlexGrow = 1 },
 		};
 		if ( file.Added > 0 )
 			children.Add( new Text { Content = $"+{file.Added:N0}", Color = theme.Success, FontFamily = ViewStyle.CodeFontFamily, FontSize = ViewStyle.SmallSize, FlexShrink = 0 } );
@@ -408,7 +409,7 @@ public sealed partial class ChatContent
 		// The disclosure keeps itself to the start of its row; the pill sits in the middle of the rule.
 		pill.AlignSelf = AlignSelf.Center;
 		pill.BackgroundColor = theme.Panel;
-		pill.BorderColor = theme.Border.WithAlpha( 0.6 );
+		pill.BorderColor = theme.Border.WithOpacity( 0.6 );
 		pill.BorderWidth = theme.BorderWidth;
 		// Fully round ends make it read as a pill on the rule, not a box.
 		pill.BorderRadius = 999;

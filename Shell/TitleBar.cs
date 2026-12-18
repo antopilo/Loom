@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -30,7 +31,7 @@ internal sealed partial class TitleBar : GuardedCell<TitleBarInput>
 			[
 				BuildWorkspaceActions( input ),
 				.. input.Left.Select( BuildSlot ),
-				new Spacer(),
+				new Container { FlexGrow = 1 },
 				.. input.Right.Select( BuildSlot ),
 				BuildSidebarAction( input ),
 			];
@@ -41,15 +42,16 @@ internal sealed partial class TitleBar : GuardedCell<TitleBarInput>
 			[
 				BuildWorkspaceActions( input ),
 				.. input.Left.Select( BuildSlot ),
-				input.Middle ?? new Spacer(),
+				input.Middle ?? new Container { FlexGrow = 1 },
 				.. input.Right.Select( BuildSlot ),
 				WindowControls.Build( Host, BarHeight, 0 ),
 			];
 		}
 
 		// Goo excludes interactive descendants from native dragging and double-clicks.
-		return Window.DragRegion( new Container
+		return new Container
 		{
+			DragsWindow = true,
 			FlexDirection = FlexDirection.Row,
 			Height = BarHeight,
 			FlexShrink = 0,
@@ -60,7 +62,7 @@ internal sealed partial class TitleBar : GuardedCell<TitleBarInput>
 			BorderColor = Theme.Current.Divider,
 			FontFamily = Theme.Current.FontFamily,
 			Children = children,
-		} );
+		};
 	}
 
 	/// <summary>Builds one module contribution, sized by its own content and centered in the bar's height; in a narrow bar it shrinks only as far as
@@ -73,6 +75,6 @@ internal sealed partial class TitleBar : GuardedCell<TitleBarInput>
 		// The slot is a column, so its content is centered down the bar by justifying, and across by aligning.
 		JustifyContent = JustifyContent.Center,
 		AlignItems = AlignItems.Center,
-		Children = [Mount<ContentSurface>( $"slot-surface:{item.Id}", () => new( item ) )],
+		Children = [Cell.Mount( () => new ContentSurface( item ), $"slot-surface:{item.Id}" )],
 	};
 }

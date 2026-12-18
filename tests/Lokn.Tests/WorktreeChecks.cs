@@ -236,8 +236,17 @@ internal static class WorktreeChecks
 			return condition();
 		}
 
-		var sidebar = app.Slots.Get( ShellSlots.Sidebar ).Single( item => item.ModuleId == "conversations" ).Content;
-		List<object> Shown() => [.. Walk( sidebar.Build() )];
+		var history = (HistoryContent)app.Slots.Get( ShellSlots.Sidebar ).Single( item => item.ModuleId == "conversations" ).Content;
+		List<object> Shown()
+		{
+			var snapshot = history.BuildSnapshot( CoreChecks.BuildRows );
+			var items = new List<object>();
+			items.AddRange( Walk( snapshot.Root ) );
+			items.AddRange( Walk( snapshot.Rows ) );
+			items.AddRange( snapshot.Menus );
+			items.AddRange( snapshot.Dialogs );
+			return items;
+		}
 		Text? Label( string path ) => Shown().OfType<Text>().FirstOrDefault( text => text.Key == $"worktree:{path}" );
 		Button? FindButton( string name ) => Shown().OfType<Button>().FirstOrDefault( button => button.AccessibilityName == name );
 		MenuAction? Entry( string label ) => Shown().OfType<ContextMenuInput>().SelectMany( menu => menu.Entries ).OfType<MenuAction>().FirstOrDefault( entry => entry.Label == label );
@@ -366,19 +375,6 @@ internal static class WorktreeChecks
 		{
 			foreach ( var child in CoreChecks.BuildRows( list ).SelectMany( Walk ) )
 				yield return child;
-		}
-
-		foreach ( var field in blob.GetType().GetFields( System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public ) )
-		{
-			var value = field.GetValue( blob );
-			if ( value is ContextMenuInput or ConfirmDialogInput )
-				yield return value;
-			// The sidebar's projects and chats sit inside the profile slide's mounted input.
-			if ( value is ProfileSlideInput slide )
-			{
-				foreach ( var item in Walk( slide.Content ) )
-					yield return item;
-			}
 		}
 	}
 

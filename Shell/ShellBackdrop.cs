@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -21,16 +22,8 @@ internal static class ShellBackdrop
 		var isEnabled = IsEnabled( value );
 		window.Background = isEnabled ? Color.Transparent : Theme.Current.Canvas;
 		window.BackdropFallbackColor = Theme.Current.Canvas;
-		window.WindowsBackdrop = new WindowsBackdropOptions
-		{
-			Material = value == ShellSettings.AcrylicBackdrop ? WindowsBackdropMaterial.Acrylic : WindowsBackdropMaterial.Mica,
-		};
-		window.MacOSBackdrop = new MacOSBackdropOptions
-		{
-			Material = value == ShellSettings.AcrylicBackdrop ? MacOSBackdropMaterial.UnderWindowBackground : MacOSBackdropMaterial.WindowBackground,
-			// Following the window's activation switches the material each time a menu, the palette or a dialog takes the keyboard, which flickers.
-			State = MacOSBackdropState.Active,
-		};
-		window.Backdrop = isEnabled ? WindowBackdrop.Blur : WindowBackdrop.None;
+		window.Backdrop = !isEnabled
+			? (IsSupported ? WindowBackdrop.Transparent : WindowBackdrop.Opaque)
+			: value == ShellSettings.AcrylicBackdrop ? WindowBackdrop.Blurred : WindowBackdrop.Mica;
 	}
 }

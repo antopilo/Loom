@@ -117,34 +117,14 @@ public static class ViewStyle
 		if ( scrollbar is not null )
 			return scrollbar;
 
-		var hover = new Style
-		{
-			BorderRadius = TrackWidth / 2.0,
-			Opacity = 0.8,
-		};
-		var thumb = new Container
-		{
-			BorderRadius = ThumbWidth / 2.0,
-			BackgroundColor = theme.Muted,
-			Opacity = 0.5,
-			HoverStyle = hover,
-		};
-		if ( horizontal )
-		{
-			thumb.Height = ThumbWidth;
-			hover.Height = TrackWidth;
-		}
-		else
-		{
-			thumb.Width = ThumbWidth;
-			hover.Width = TrackWidth;
-		}
-
 		return scrollbar = new Scrollbar
 		{
 			Thickness = TrackWidth,
+			ThumbThickness = ThumbWidth,
 			HitThickness = TrackWidth + 4,
-			Thumb = thumb,
+			Radius = TrackWidth / 2.0,
+			ThumbColor = theme.Muted.WithOpacity( 0.5 ),
+			ThumbHoverColor = theme.Muted.WithOpacity( 0.8 ),
 		};
 	}
 

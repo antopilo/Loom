@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Notifications;
 
@@ -112,11 +113,6 @@ internal sealed class NotificationBell : PanelContent
 			Cursor = Cursor.Pointer,
 			AccessibilityName = unread > 0 ? $"Notifications, {unread} unread" : "Notifications",
 			OnClick = Toggle,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Toggle ),
-				new( Key.Space, KeyModifiers.None, Toggle ),
-			],
 			HoverStyle = new Style { BackgroundColor = theme.CaptionHover, Color = theme.Text },
 			FocusStyle = new Style { BackgroundColor = theme.CaptionHover },
 			Children = children,
@@ -251,7 +247,7 @@ internal sealed class NotificationBell : PanelContent
 			Overflow = Overflow.Hidden,
 			Children = [popover.Content.Build()],
 		};
-		portal.Add( Cell.Mount<PopupEntranceInput, PopupEntrance>( "surface", new( surface, -PopupMotion.PopoverRise ) { Fill = true } ) );
+		portal.Add( Cell.Mount<PopupEntranceInput, PopupEntrance>( new( surface, -PopupMotion.PopoverRise ) { Fill = true }, "surface" ) );
 		return portal;
 	}
 
@@ -272,7 +268,7 @@ internal sealed class NotificationBell : PanelContent
 		foreach ( var banner in Enumerable.Reverse( _banners ) )
 		{
 			var content = new Container { Children = [banner.Content.Build()] };
-			portal.Add( Cell.Mount<PopupEntranceInput, PopupEntrance>( "banner:" + banner.Item!.Id.ToString( "N" ), new( content, -PopupMotion.PopoverRise ) ) );
+			portal.Add( Cell.Mount<PopupEntranceInput, PopupEntrance>( new( content, -PopupMotion.PopoverRise ), "banner:" + banner.Item!.Id.ToString( "N" ) ) );
 		}
 
 		return portal;

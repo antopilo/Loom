@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Git;
 
@@ -57,14 +58,10 @@ internal sealed partial class GitChangesPane
 			mark.Add( new Shape
 			{
 				Path = CheckMark,
-				Fit = ShapeFit.Contain,
+				Fit = ContentFit.Contain,
 				Width = CheckSize - theme.BorderWidth * 2,
 				Height = CheckSize - theme.BorderWidth * 2,
-				Stroke = new VectorStroke( CheckStroke, theme.Panel )
-				{
-					Cap = StrokeCap.Round,
-					Join = StrokeJoin.Round,
-				},
+				Stroke = new Stroke( new Paint( theme.Panel ), CheckStroke, cap: StrokeCap.Round, join: StrokeJoin.Round ),
 			} );
 		return new Container
 		{

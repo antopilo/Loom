@@ -1,19 +1,16 @@
 using System.Runtime.CompilerServices;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Markdown;
 
 /// <summary>Describes one range of a text that gets drawn under or beside it: inline code in a box, or a mention led by its icon.</summary>
 /// <param name="Range">The range, in UTF-16 offsets of the shown text.</param>
-/// <param name="Text">The range's text, measured to size its box.</param>
-/// <param name="IsCode">Whether the range shows in the code font, whose width Goo misjudges.</param>
 /// <param name="Boxed">Whether the range gets a box behind it.</param>
-/// <param name="PadBefore">Whether the character before the range is followed by a box's room, <see cref="MarkdownView.CodePad"/>.</param>
 /// <param name="Glyph">The icon drawn in the room before the range, <see cref="MarkdownView.MentionGap"/>, or null.</param>
 /// <param name="IsLink">Whether the range is a link, which shows a hover effect under the pointer: a background for a mention, a thicker underline for others.</param>
-/// <param name="Weight">The font weight of bold text that draws nothing and only moves what follows it on its line; else 0.</param>
-internal sealed record CodeMark( TextRange Range, string Text, bool IsCode, bool Boxed, bool PadBefore, string? Glyph, bool IsLink = false, int Weight = 0 );
+internal sealed record CodeMark( TextRange Range, bool Boxed, string? Glyph, bool IsLink = false );
 
 /// <summary>Supplies a text, the handle its layout is read through, and what to draw under or beside it.</summary>
 /// <param name="Text">The text.</param>
@@ -36,9 +33,9 @@ internal readonly record struct MentionIcon( double X, double Y, double Height, 
 /// <summary>Draws a rounded box behind each piece of inline code in a text, and the icon before each mention of a file or a web page, as Tern does,
 /// once layout has placed its lines.</summary>
 /// <remarks>
-/// Goo draws no background behind part of a text and fails on one, and a text holds no icons, so both are drawn here from the rectangles of each
-/// range: under the text for boxes, in the room letter spacing leaves before a mention for icons. Copied text stays as written. Code that wraps gets
-/// one box per line. Both follow the text's layout, so they show from the frame after it is laid out.
+/// Both are drawn here from the measured rectangles of each range: padded rounded boxes under the text for inline code, and icons in the room letter
+/// spacing leaves before a mention. Copied text stays as written. Code that wraps gets one box per line. Both follow the text's layout, so they show
+/// from the frame after it is laid out.
 /// </remarks>
 internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 {
@@ -53,9 +50,6 @@ internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 
 	/// <summary>Defines a mention icon's size in logical pixels.</summary>
 	private const int IconSize = 13;
-
-	/// <summary>Defines the font size code is measured at to compare its fonts; the ratio of their widths barely depends on it.</summary>
-	private const int MeasureSize = 14;
 
 	/// <summary>Remembers the marks of each text <see cref="MarkdownView"/> built, until the text is placed.</summary>
 	private static readonly ConditionalWeakTable<Text, CodeBoxesFound> _found = [];
@@ -75,9 +69,6 @@ internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 	/// <summary>Stores the text handle followed while mounted.</summary>
 	private ElementHandle? _followed;
 
-	/// <summary>Holds the rectangles one range returns; a range rarely spans more lines.</summary>
-	private ElementRect[] _scratch = new ElementRect[8];
-
 	/// <summary>Records the marks of a text and the handle the text was given, for <see cref="Wrap"/>.</summary>
 	internal static void Remember( Text text, ElementHandle handle, CodeMark[] marks ) => _found.AddOrUpdate( text, new( handle, marks ) );
 
@@ -90,7 +81,7 @@ internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 	/// <param name="key">The key of the container, unique among its siblings.</param>
 	/// <param name="grow">Whether the outer element grows along its parent's main axis.</param>
 	/// <param name="layout">Sets the outer element's other place in its parent, such as a table column's width.</param>
-	internal static Blob Wrap( Text text, string key, bool grow = false, Action<Blob>? layout = null )
+	internal static Element Wrap( Text text, string key, bool grow = false, Action<Element>? layout = null )
 	{
 		if ( !_found.TryGetValue( text, out var found ) )
 		{
@@ -104,7 +95,7 @@ internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 			Key = key,
 			FlexGrow = grow ? 1 : 0,
 			MinWidth = 0,
-			Children = [Cell.Mount<CodeBoxesInput, CodeBoxes>( "code-boxes", new( text, found.Handle, found.Marks ) )],
+			Children = [Cell.Mount<CodeBoxesInput, CodeBoxes>( new( text, found.Handle, found.Marks ), "code-boxes" )],
 		};
 		layout?.Invoke( outer );
 		return outer;
@@ -164,7 +155,7 @@ internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 				Width = rect.Width + 2 * InsetX,
 				Height = BoxHeight,
 				BorderRadius = BoxHeight / 2,
-				BackgroundColor = markIndex == _hovered.Value ? theme.Hover : theme.Text.WithAlpha( 0.045 ),
+				BackgroundColor = markIndex == _hovered.Value ? theme.Hover : theme.Text.WithOpacity( 0.045 ),
 				HitTestSelf = false,
 			} );
 		}
@@ -226,7 +217,7 @@ internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 	{
 		var hovered = -1;
 		if ( _links.Value.Length > 0 && (FindLinkAt( Input.Handle, position ) is { } drawn ? (int?)drawn
-			: Input.Handle.TryGetTextPositionAt( position, TextCoordinateSpace.Window, out var found ) ? found.Offset : null) is { } offset )
+			: Input.Handle.GetTextPositionAt( position, TextCoordinateSpace.Window ) is { } found ? found.Offset : null) is { } offset )
 		{
 			for ( var index = 0; index < Input.Marks.Length; index++ )
 			{
@@ -269,12 +260,6 @@ internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 	}
 
 	/// <summary>Stores the box rectangles and icon places of every mark, rebuilding only when they changed.</summary>
-	/// <remarks>
-	/// Goo 0.32.9 measures a range's rectangles, and its caret positions, in the text's own font rather than in a span's code font or bold weight,
-	/// and leaves out letter spacing. So each range on a line is moved right by what Goo left out before it on that line: the extra width of earlier
-	/// code and bold text, the room after the character before a box, and the room before a mention; and code is widened by its width in the code
-	/// font over its width in the text's.
-	/// </remarks>
 	private void UpdateBoxes()
 	{
 		if ( _followed is not { IsMounted: true } handle )
@@ -283,24 +268,17 @@ internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 		var boxes = new List<ElementRect>();
 		var icons = new List<MentionIcon>();
 		var links = new List<(int Mark, ElementRect Rect)>();
-		var line = double.NaN;
-		var shift = 0.0;
 		foreach ( var (markIndex, mark) in Input.Marks.Index() )
 		{
-			if ( !handle.TryCopyTextRangeRects( mark.Range, TextCoordinateSpace.Element, _scratch, out var count ) )
+			var rawRects = handle.GetTextRangeRects( mark.Range, TextCoordinateSpace.Element );
+			if ( rawRects.Count == 0 )
 				continue;
-			if ( count > _scratch.Length )
-			{
-				_scratch = new ElementRect[count];
-				handle.TryCopyTextRangeRects( mark.Range, TextCoordinateSpace.Element, _scratch, out count );
-			}
 
-			// Goo returns one rectangle per styled run, and code split for its padded last character is two runs on one line: join them per line,
-			// or the code's width is counted once per run and everything after it on the line moves too far.
+			// Join split styled runs that belong to the same mark on the same line.
 			var merged = new List<ElementRect>( 2 );
-			for ( var i = 0; i < Math.Min( count, _scratch.Length ); i++ )
+			for ( var i = 0; i < rawRects.Count; i++ )
 			{
-				var part = _scratch[i];
+				var part = rawRects[i];
 				if ( part.Width <= 0 )
 					continue;
 				if ( merged.Count > 0 && Math.Abs( merged[^1].Y - part.Y ) < 1 )
@@ -312,41 +290,24 @@ internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 				else
 					merged.Add( part );
 			}
-			var rects = merged.Count;
-			var first = true;
-			foreach ( var rect in merged )
+			for ( var index = 0; index < merged.Count; index++ )
 			{
-				if ( rect.Y != line )
-					(line, shift) = (rect.Y, 0);
-				if ( first )
+				var rect = merged[index];
+				if ( index == 0 && mark.Glyph is { } glyph && IsOnLine( handle, mark.Range.Start - 1, rect.Y ) )
 				{
-					if ( mark.PadBefore )
-						shift += MarkdownView.CodePad;
-					// The room for the icon follows the character before the mention; a mention that wraps to a new line leaves that room at the
-					// end of the line before, so it shows without its icon.
-					if ( mark.Glyph is { } glyph && IsOnLine( handle, mark.Range.Start - 1, rect.Y ) )
-					{
-						shift += MarkdownView.MentionGap;
-						icons.Add( new( rect.X + shift - MarkdownView.MentionGap + 3, rect.Y, rect.Height, glyph ) );
-						// The hover background covers the icon too.
-						if ( mark.IsLink )
-							links.Add( (markIndex, rect with { X = rect.X + shift - MarkdownView.MentionGap, Width = MarkdownView.MentionGap }) );
-					}
+					icons.Add( new( rect.X - MarkdownView.MentionGap + 3, rect.Y, rect.Height, glyph ) );
+					if ( mark.IsLink )
+						links.Add( (markIndex, rect with { X = rect.X - MarkdownView.MentionGap, Width = MarkdownView.MentionGap }) );
 				}
-				first = false;
-				// Goo measures the code font narrower than it draws it, so code's width comes from its characters on this line; bold text's from
-				// the window's measure of it in both weights.
-				var width = mark.IsCode ? ComputeCodeWidth( handle, mark, rect, rects )
-					: mark.Weight > 0 ? rect.Width + ComputeBoldExtra( handle, mark, rect, rects )
+				// The last character of a boxed code span carries CodePad trailing letter spacing; trim it so padding stays symmetric.
+				var width = mark.Boxed && index == merged.Count - 1
+					? Math.Max( 0, rect.Width - MarkdownView.CodePad )
 					: rect.Width;
 				if ( mark.Boxed )
-					boxes.Add( rect with { X = rect.X + shift, Width = width } );
+					boxes.Add( rect with { Width = width } );
 				if ( mark.IsLink )
-					links.Add( (markIndex, rect with { X = rect.X + shift, Width = width }) );
-				shift += width - rect.Width;
+					links.Add( (markIndex, rect with { Width = width }) );
 			}
-			if ( mark.Boxed )
-				shift += MarkdownView.CodePad;
 		}
 		if ( !boxes.SequenceEqual( _boxes.Value ) )
 			_boxes.Value = [.. boxes];
@@ -369,9 +330,7 @@ internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 	/// <summary>Holds where each text's links are drawn, by the text's handle: each link's first offset and a rectangle of it, in the text's coordinates.</summary>
 	private static readonly ConditionalWeakTable<ElementHandle, (int Start, ElementRect Rect)[]> _drawnLinks = [];
 
-	/// <summary>Finds the link drawn under a point of a text and returns its first offset, or null.</summary>
-	/// <remarks>Goo maps a point to text with the widths it lays out, which ignore the code font and letter spacing, so a click on a drawn mention
-	/// landed on later text; the drawn rectangles say where the mention really is.</remarks>
+	/// <summary>Finds the link drawn under a point of a text (including a mention's leading icon) and returns its first offset, or null.</summary>
 	/// <param name="handle">The text's handle.</param>
 	/// <param name="window">The point, in window coordinates.</param>
 	internal static int? FindLinkAt( ElementHandle handle, Point window )
@@ -391,45 +350,9 @@ internal sealed class CodeBoxes : GuardedCell<CodeBoxesInput>
 	/// <summary>Reports whether the character at an offset sits on the line at a given top, in the text's coordinates.</summary>
 	private static bool IsOnLine( ElementHandle handle, int offset, double top )
 	{
-		Span<ElementRect> rects = stackalloc ElementRect[2];
-		return offset >= 0 && handle.TryCopyTextRangeRects( new TextRange( offset, 1 ), TextCoordinateSpace.Element, rects, out var count ) && count > 0
-			&& Math.Abs( rects[0].Y - top ) < 1;
-	}
-
-	/// <summary>Defines the advance of one character of Loom's own code font, Consolas, in ems: 1126 of its 2048 units.</summary>
-	private const double CodeAdvanceEms = 1126.0 / 2048;
-
-	/// <summary>Gets how wide code on one line is drawn: its characters on that line, trailing spaces of a wrapped line left out, times the advance of
-	/// the code font drawn, the one Settings picks or Loom's own.</summary>
-	/// <remarks>Goo 0.32.9 lays out and measures the registered code font narrower than it draws it, so the width comes from the font's advance:
-	/// every character of a monospace font is equally wide. A picked font such as Berkeley Mono is wider than Consolas, so its own advance is read.</remarks>
-	private static double ComputeCodeWidth( ElementHandle handle, CodeMark mark, ElementRect rect, int rects )
-	{
-		var text = ComputeTextOnLine( handle, mark, rect, rects );
-		var advance = Theme.Current.CodeFont is { Length: > 0 } picked && SystemFonts.GetAdvanceEms( picked ) is { } read ? read : CodeAdvanceEms;
-		return new System.Globalization.StringInfo( text ).LengthInTextElements * advance * MarkdownView.BodySize;
-	}
-
-	/// <summary>Gets how much wider bold text on one line is drawn than Goo placed it: its width in its weight less its width in the regular one.</summary>
-	private double ComputeBoldExtra( ElementHandle handle, CodeMark mark, ElementRect rect, int rects )
-	{
-		var text = ComputeTextOnLine( handle, mark, rect, rects );
-		var regular = new Style { FontFamily = ViewStyle.FontFamily, FontSize = MarkdownView.BodySize };
-		var bold = new Style { FontFamily = ViewStyle.FontFamily, FontSize = MarkdownView.BodySize, FontWeight = mark.Weight };
-		return Host.MeasureText( text, bold ) - Host.MeasureText( text, regular );
-	}
-
-	/// <summary>Gets a mark's characters on one line, trailing spaces of a wrapped line left out.</summary>
-	private static string ComputeTextOnLine( ElementHandle handle, CodeMark mark, ElementRect rect, int rects )
-	{
-		if ( rects <= 1 )
-			return mark.Text;
-		var onLine = new System.Text.StringBuilder();
-		for ( var index = 0; index < mark.Text.Length; index++ )
-		{
-			if ( IsOnLine( handle, mark.Range.Start + index, rect.Y ) )
-				onLine.Append( mark.Text[index] );
-		}
-		return onLine.ToString().TrimEnd();
+		if ( offset < 0 )
+			return false;
+		var rects = handle.GetTextRangeRects( new TextRange( offset, 1 ), TextCoordinateSpace.Element );
+		return rects.Count > 0 && Math.Abs( rects[0].Y - top ) < 1;
 	}
 }

@@ -3,7 +3,9 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using Goo;
+using Goo.Embedding;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Omp;
 using Lokn.Modules.Projects;
@@ -37,7 +39,6 @@ internal static class RemoteUiChecks
 	/// <summary>Runs the local role and stream checks, then the daemon, paired host and devices checks against one gateway, failing when a view faulted.</summary>
 	internal static void Run()
 	{
-		Application.VerifyState = true;
 		var faults = new List<string>();
 		void Record( Type view, Exception error ) => faults.Add( $"{view.Name}: {error.Message}" );
 		CellFaults.Faulted += Record;
@@ -66,27 +67,29 @@ internal static class RemoteUiChecks
 		var module = new RemoteModule( new RemoteHooks { DataFolder = Path.Combine( folder, "local" ), Role = RemoteModule.LocalRole } );
 		var screen = new Screen( app, [], () => CoreChecks.Check( app.Load( module ) && module.Daemon is null && module.Gateway is null && module.Links.Count == 0,
 			"The Remote module loads in the local role without a link." ) );
+		UiTestLoop.Run( screen.Window, ui =>
+		{
+			screen.Pump();
+			ui.OnUi( () => module.OpenAccess( app, AccessContent.AddHostRequest ) );
+			screen.PumpUntil( () => screen.HasButton( "Off, selected" ), "Remote access opens in Settings, in the local role, serving over nothing." );
+			CoreChecks.Check( ui.OnUi( () => screen.HasText( "PCs you connect to" ) && screen.Has( AccessibilityRole.TextInput, "Add a PC" )
+				&& screen.Find( node => node.Role == AccessibilityRole.Button && node.Name == "Add" ) is { Disabled: true } && !screen.HasButton( "Pair to control\u2026" )
+				&& screen.HasButton( "Anywhere: a link (Tailscale Funnel)" ) ),
+				"In the local role Remote access offers every way to serve, no pairing while Off, and an empty PCs part whose Add waits for a link." );
+			CoreChecks.Check( ui.OnUi( () => screen.Find( node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( "Daemon: ", StringComparison.Ordinal ) == true ) ) is null,
+				"The local role shows no connection in the status bar." );
 
-		module.OpenAccess( app, AccessContent.AddHostRequest );
-		screen.PumpUntil( () => screen.HasButton( "Off, selected" ), "Remote access opens in Settings, in the local role, serving over nothing." );
-		CoreChecks.Check( screen.HasText( "PCs you connect to" ) && screen.Has( AccessibilityRole.TextInput, "Add a PC" )
-			&& screen.Find( node => node.Role == AccessibilityRole.Button && node.Name == "Add" ) is { Disabled: true } && !screen.HasButton( "Pair to control\u2026" )
-			&& screen.HasButton( "Anywhere: a link (Tailscale Funnel)" ),
-			"In the local role Remote access offers every way to serve, no pairing while Off, and an empty PCs part whose Add waits for a link." );
-		CoreChecks.Check( screen.Find( node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( "Daemon: ", StringComparison.Ordinal ) == true ) is null,
-			"The local role shows no connection in the status bar." );
-
-		app.Panels.Open( $"remote.{StreamPanel.Id}" );
-		screen.PumpUntil( () => screen.HasButton( "Stream " + WindowTitle ), "The Window stream panel lists this PC's windows, this check's among them." );
-		CoreChecks.Check( screen.HasText( "Stream a window" ) && screen.HasButton( "Refresh" ), "The window list has its heading and Refresh." );
-		screen.ClickButton( "Stream " + WindowTitle, () => screen.HasText( " fps · " ),
-			"A frame of this window arrives from the local stream source and the toolbar shows its size, frame rate and latency.", retry: false );
-		// The stream's toolbar marks a view-only stream " · view only"; Remote access, still open beside it, mentions view only in its Hosts help.
-		CoreChecks.Check( screen.Find( node => node.Name == "Stream of " + WindowTitle ) is { Bounds: { Width: > 0, Height: > 0 } } && !screen.HasText( " · view only" ),
-			"The frame surface is named for the streamed window, and a local stream is not view only." );
-		screen.ClickButton( "Windows", () => screen.HasButton( "Stream " + WindowTitle ), "Windows stops the stream and lists the windows again.", retry: false );
-		CoreChecks.Check( app.LastError is null, $"The local role's panels report no failure ({app.LastError})." );
-		screen.Close();
+			ui.OnUi( () => app.Panels.Open( $"remote.{StreamPanel.Id}" ) );
+			screen.PumpUntil( () => screen.HasButton( "Stream " + WindowTitle ), "The Window stream panel lists this PC's windows, this check's among them." );
+			CoreChecks.Check( ui.OnUi( () => screen.HasText( "Stream a window" ) && screen.HasButton( "Refresh" ) ), "The window list has its heading and Refresh." );
+			screen.ClickButton( "Stream " + WindowTitle, () => screen.HasText( " fps · " ),
+				"A frame of this window arrives from the local stream source and the toolbar shows its size, frame rate and latency.", retry: false );
+			// The stream's toolbar marks a view-only stream " · view only"; Remote access, still open beside it, mentions view only in its Hosts help.
+			CoreChecks.Check( ui.OnUi( () => screen.Find( node => node.Name == "Stream of " + WindowTitle ) is { Bounds: { Width: > 0, Height: > 0 } } && !screen.HasText( " · view only" ) ),
+				"The frame surface is named for the streamed window, and a local stream is not view only." );
+			screen.ClickButton( "Windows", () => screen.HasButton( "Stream " + WindowTitle ), "Windows stops the stream and lists the windows again.", retry: false );
+			CoreChecks.Check( app.LastError is null, $"The local role's panels report no failure ({app.LastError})." );
+		} );
 	}
 
 	/// <summary>Runs a host with its gateway and an in-process relay, and checks the daemon role, the paired host role and the devices list against them.</summary>
@@ -114,9 +117,15 @@ internal static class RemoteUiChecks
 			var gateway = hostRemote.Gateway!;
 
 			// The daemon's window keeps showing its link while the paired PC pastes it, as a link works only while it is shown.
-			var (withdrawn, live, daemon) = CheckDaemonRole( Path.Combine( folder, "daemon" ), hostQueue, gateway, relayUrl );
-			var deviceId = CheckRemoteRole( Path.Combine( folder, "remote" ), hostQueue, gateway, relayUrl, withdrawn, live );
-			CloseShowingLink( daemon, gateway );
+			var (daemonApp, daemonModule, daemon) = OpenDaemonClient( Path.Combine( folder, "daemon" ), hostQueue, gateway );
+			string deviceId = "";
+			UiTestLoop.Run( daemon.Window, _ =>
+			{
+				daemon.Pump();
+				var (withdrawn, live) = CheckDaemonRole( daemonApp, daemonModule, daemon, gateway, relayUrl );
+				deviceId = CheckRemoteRole( Path.Combine( folder, "remote" ), hostQueue, gateway, relayUrl, withdrawn, live );
+				CloseShowingLink( daemon, gateway );
+			} );
 			CheckDevices( Path.Combine( folder, "daemon-again" ), hostQueue, gateway, deviceId );
 			CoreChecks.Check( host.LastError is null, $"The host reports no failure ({host.LastError})." );
 		}
@@ -138,17 +147,16 @@ internal static class RemoteUiChecks
 
 	/// <summary>Checks Remote access in the <c>daemon</c> role: the status bar entry, the daemon's status, the stop confirmation, the relay mode, and pairing
 	/// with its QR code, withdrawn by Done and by closing Remote access.</summary>
-	/// <returns>The link withdrawn with Done, the live link shown last, and the daemon's window, which still shows it.</returns>
-	private static (string Withdrawn, string Live, Screen Screen) CheckDaemonRole( string dataFolder, List<Action> hostQueue, HostGateway gateway, string relayUrl )
+	/// <returns>The link withdrawn with Done and the live link shown last.</returns>
+	private static (string Withdrawn, string Live) CheckDaemonRole( LoknApplication app, RemoteModule module, Screen screen, HostGateway gateway, string relayUrl )
 	{
-		var (app, module, screen) = OpenDaemonClient( dataFolder, hostQueue, gateway );
 		var client = module.Daemon!;
 		screen.PumpUntil( () => client.Status == ClientState.Connected, "The daemon-role client connects to the gateway." );
 		bool IsAccessOpen() => app.Panels.Panels.Any( panel => panel.TypeId == "shell.settings" );
 		screen.ClickUntil( node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( $"Daemon: {Environment.MachineName}. ", StringComparison.Ordinal ) == true,
 			"the status bar's daemon connection", IsAccessOpen, "The status bar's daemon connection opens Remote access in Settings." );
 		screen.PumpUntil( () => screen.HasButton( "Off, selected" ), "Remote access opens serving over nothing." );
-		CoreChecks.Check( !screen.HasButton( "Pair to control\u2026" ), "While Off, Remote access offers no pairing." );
+		CoreChecks.Check( !UiTestLoop.Invoke( () => screen.HasButton( "Pair to control\u2026" ) ), "While Off, Remote access offers no pairing." );
 
 		// Choosing a mode sends admin.network once the daemon answers; this check sends it with a free port and the in-process relay.
 		var port = FindFreePort();
@@ -168,25 +176,25 @@ internal static class RemoteUiChecks
 		screen.ClickButton( "Done", () => screen.HasButton( "Pair to control\u2026" ) && gateway.LiveOffer is null, "Done withdraws the control offer." );
 
 		screen.ClickButton( "Pair to watch\u2026", () => ReadLink( screen ) is not null && screen.Find( IsQrCode ) is not null, "Pair to watch shows a QR code and a link." );
-		var withdrawn = ReadLink( screen )!;
-		CoreChecks.Check( screen.Find( IsQrCode ) is { Bounds: { Width: >= 100 } bounds } && Math.Abs( bounds.Width - bounds.Height ) < 1, "The QR code is square and large enough to scan." );
+		var withdrawn = UiTestLoop.Invoke( () => ReadLink( screen ) )!;
+		CoreChecks.Check( UiTestLoop.Invoke( () => screen.Find( IsQrCode ) ) is { Bounds: { Width: >= 100 } bounds } && Math.Abs( bounds.Width - bounds.Height ) < 1, "The QR code is square and large enough to scan." );
 		CoreChecks.Check( PairingLink.TryParse( withdrawn ) is { } link && link.HostId == gateway.Keys.HostId && link.Relay == relayUrl
 			&& link.Addrs.SequenceEqual( HostGateway.ReadLanAddresses().Select( address => $"{address}:{port}" ) ),
 			"The pairing link names the host, its LAN addresses for a Loom PC on the same network, and the relay." );
-		CoreChecks.Check( screen.HasText( "expires in " ) && gateway.LiveOffer is { Control: false }, "The offer shows its countdown and is live on the daemon to watch." );
+		CoreChecks.Check( UiTestLoop.Invoke( () => screen.HasText( "expires in " ) ) && gateway.LiveOffer is { Control: false }, "The offer shows its countdown and is live on the daemon to watch." );
 		screen.ClickButton( "Done", () => screen.Find( IsQrCode ) is null && screen.HasButton( "Pair to watch\u2026" ) && gateway.LiveOffer is null,
 			"Done hides the code and withdraws the offer on the daemon." );
 
 		// A link works only while it is shown: closing Settings withdraws the one Remote access shows.
 		screen.ClickButton( "Pair to watch\u2026", () => ReadLink( screen ) is { } shown && shown != withdrawn && gateway.LiveOffer is not null, "A new code shows a new link, live on the daemon." );
-		app.Panels.Close( app.Panels.Panels.Single( panel => panel.TypeId == "shell.settings" ).Id );
+		UiTestLoop.Invoke( () => app.Panels.Close( app.Panels.Panels.Single( panel => panel.TypeId == "shell.settings" ).Id ) );
 		screen.PumpUntil( () => gateway.LiveOffer is null && !IsAccessOpen(), "Closing Settings withdraws the link Remote access showed on the daemon." );
-		module.OpenAccess( app );
+		UiTestLoop.Invoke( () => module.OpenAccess( app ) );
 		screen.PumpUntil( () => screen.HasButton( "Pair to watch\u2026" ), "Remote access opens again in the daemon role." );
 		screen.ClickButton( "Pair to watch\u2026", () => ReadLink( screen ) is { } next && next != withdrawn && gateway.LiveOffer is not null, "A new code shows another new link." );
-		var live = ReadLink( screen )!;
+		var live = UiTestLoop.Invoke( () => ReadLink( screen ) )!;
 		CoreChecks.Check( app.LastError is null, $"The daemon role reports no failure ({app.LastError})." );
-		return (withdrawn, live, screen);
+		return (withdrawn, live);
 	}
 
 	/// <summary>Shows a new link in the daemon's window and closes the window, which shuts its Loom down: the daemon withdraws the link.</summary>
@@ -207,11 +215,12 @@ internal static class RemoteUiChecks
 		var app = BuildApp();
 		var module = new RemoteModule( new RemoteHooks { DataFolder = dataFolder, Role = RemoteModule.LocalRole } );
 		var screen = new Screen( app, hostQueue, () => CoreChecks.Check( app.Load( module ) && module.Links.Count == 0, "The Remote module starts in the local role with no paired host." ) );
-		module.OpenAccess( app, AccessContent.AddHostRequest );
-		var access = app.Panels.Panels.Single( panel => panel.TypeId == "shell.settings" ).Id;
+		screen.Open();
+		UiTestLoop.Invoke( () => module.OpenAccess( app, AccessContent.AddHostRequest ) );
+		var access = UiTestLoop.Invoke( () => app.Panels.Panels.Single( panel => panel.TypeId == "shell.settings" ).Id );
 		screen.PumpUntil( () => screen.HasText( "PCs you connect to" ), "Remote access opens with its hosts part." );
-		CoreChecks.Check( !screen.HasButton( "Remove\u2026" ) && screen.Has( AccessibilityRole.TextInput, "Add a PC" )
-			&& screen.Find( node => node.Role == AccessibilityRole.Button && node.Name == "Add" ) is { Disabled: true },
+		CoreChecks.Check( UiTestLoop.Invoke( () => !screen.HasButton( "Remove\u2026" ) && screen.Has( AccessibilityRole.TextInput, "Add a PC" )
+			&& screen.Find( node => node.Role == AccessibilityRole.Button && node.Name == "Add" ) is { Disabled: true } ),
 			"Before pairing, Remote access shows no paired host and the Add a PC field with Add disabled until a link is pasted." );
 
 		screen.Type( "Add a PC", "not a pairing link" );
@@ -228,12 +237,12 @@ internal static class RemoteUiChecks
 			&& PairedHosts.Read( dataFolder ).Single().HostId == gateway.Keys.HostId && app.Hosts.Find( gateway.Keys.HostId ) is not null,
 			"The paired PC is stored under its name with view only, and the host is saved and registered." );
 		screen.PumpUntil( () => screen.HasText( "via relay" ) && screen.HasButton( "Remove\u2026" ), "Remote access shows the host's connection through the relay and Remove." );
-		CoreChecks.Check( screen.Find( node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( "Daemon: ", StringComparison.Ordinal ) == true ) is null,
+		CoreChecks.Check( UiTestLoop.Invoke( () => screen.Find( node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( "Daemon: ", StringComparison.Ordinal ) == true ) ) is null,
 			"The status bar shows no daemon entry for a paired host; the sidebar's host switcher lists it." );
 
-		var stream = app.Panels.Open( $"remote.{StreamPanel.Id}", hostId: client.Host.Id );
+		var stream = UiTestLoop.Invoke( () => app.Panels.Open( $"remote.{StreamPanel.Id}", hostId: client.Host.Id ) );
 		screen.PumpUntil( () => screen.HasText( "Could not list windows" ), "A view-only device's Window stream panel says it cannot list the host's windows." );
-		CoreChecks.Check( !screen.HasButton( "Stream " + WindowTitle ), "A view-only device sees none of the host's windows." );
+		CoreChecks.Check( !UiTestLoop.Invoke( () => screen.HasButton( "Stream " + WindowTitle ) ), "A view-only device sees none of the host's windows." );
 
 		// Loom on the host's PC grants control as its Allow control switch does; the device reconnects with it.
 		var (adminHost, adminEnd) = MemoryConnection.CreatePair();
@@ -248,17 +257,17 @@ internal static class RemoteUiChecks
 		CoreChecks.Check( granted.IsCompletedSuccessfully, $"The daemon grants control ({granted.Exception?.GetBaseException().Message})." );
 		admin.DisposeAsync().AsTask().GetAwaiter().GetResult();
 		screen.PumpUntil( () => client.Status == ClientState.Connected && client.Scopes.Contains( DeviceScopes.Control ), "Granting control reconnects the device with it." );
-		app.Panels.Activate( access );
+		UiTestLoop.Invoke( () => app.Panels.Activate( access ) );
 		screen.PumpUntil( () => screen.HasText( "via relay" ), "Remote access still shows the host's connection through the relay." );
 
-		app.Panels.Activate( stream );
+		UiTestLoop.Invoke( () => app.Panels.Activate( stream ) );
 		screen.ClickButton( "Refresh", () => screen.HasButton( "Stream " + WindowTitle ), "With control, the Window stream panel lists the host's windows over the relay.", retry: false );
 		screen.ClickButton( "Stream " + WindowTitle, () => screen.HasText( " fps · " ), "A frame of the host's window arrives over the relay.", retry: false );
-		CoreChecks.Check( !screen.HasText( " · view only" ), "A controlling device's stream is not view only." );
+		CoreChecks.Check( !UiTestLoop.Invoke( () => screen.HasText( " · view only" ) ), "A controlling device's stream is not view only." );
 		screen.ClickButton( "Windows", () => screen.HasButton( "Stream " + WindowTitle ), "Windows ends the stream over the relay.", retry: false );
 		CoreChecks.Check( app.LastError is null, $"The paired host reports no failure ({app.LastError})." );
 
-		app.Panels.Activate( access );
+		UiTestLoop.Invoke( () => app.Panels.Activate( access ) );
 		screen.ClickButton( "Remove\u2026", () => screen.HasText( "keeps this device until you revoke it there." ) && screen.HasButton( "Remove" ),
 			"Remove asks first and says the host keeps this device." );
 		screen.ClickButton( "Remove", () => !screen.HasButton( "Remove\u2026" ) && module.Links.Count == 0, "Remove forgets the host in this Loom." );
@@ -273,47 +282,50 @@ internal static class RemoteUiChecks
 	private static void CheckDevices( string dataFolder, List<Action> hostQueue, HostGateway gateway, string deviceId )
 	{
 		var (app, module, screen) = OpenDaemonClient( dataFolder, hostQueue, gateway );
-		screen.PumpUntil( () => gateway.LiveOffer is null, "Closing Loom while it showed a link withdrew it on the daemon." );
-		screen.PumpUntil( () => module.Daemon!.Status == ClientState.Connected, "The daemon-role client connects again." );
-		module.OpenAccess( app );
-		var name = Environment.MachineName;
-		screen.PumpUntil( () => screen.HasButton( "Revoke " + name ), "The devices list shows the paired PC with Revoke." );
-		screen.ClickButton( "Revoke " + name, () => screen.HasText( $"{name} is signed out." ) && !screen.HasButton( "Revoke " + name ), "Revoke signs the device out and drops it from the list." );
-		CoreChecks.Check( gateway.Devices.Find( deviceId ) is null && app.LastError is null, $"The daemon forgets the removed device and the daemon role reports no failure ({app.LastError})." );
-
-		string PairDevice( string name )
+		UiTestLoop.Run( screen.Window, ui =>
 		{
-			using var keys = RemoteKeys.Create();
-			var offer = gateway.CreateOffer( ["127.0.0.1:9"], null );
-			var id = Guid.NewGuid().ToString( "N" );
-			var (hostEnd, deviceEnd) = MemoryConnection.CreatePair();
-			_ = SecureChannel.AcceptAsync( hostEnd, gateway.Keys, gateway.Devices, gateway.Offers, CancellationToken.None );
-			var pairing = SecureChannel.PairAsync( deviceEnd, keys, id, name, offer.Link, CancellationToken.None );
-			screen.PumpUntil( () => pairing.IsCompleted, $"{name} pairs." );
-			CoreChecks.Check( pairing.IsCompletedSuccessfully, $"{name} pairs ({pairing.Exception?.GetBaseException().Message})." );
-			return id;
-		}
+			screen.Pump();
+			screen.PumpUntil( () => gateway.LiveOffer is null, "Closing Loom while it showed a link withdrew it on the daemon." );
+			screen.PumpUntil( () => module.Daemon!.Status == ClientState.Connected, "The daemon-role client connects again." );
+			ui.OnUi( () => module.OpenAccess( app ) );
+			var name = Environment.MachineName;
+			screen.PumpUntil( () => screen.HasButton( "Revoke " + name ), "The devices list shows the paired PC with Revoke." );
+			screen.ClickButton( "Revoke " + name, () => screen.HasText( $"{name} is signed out." ) && !screen.HasButton( "Revoke " + name ), "Revoke signs the device out and drops it from the list." );
+			CoreChecks.Check( gateway.Devices.Find( deviceId ) is null && app.LastError is null, $"The daemon forgets the removed device and the daemon role reports no failure ({app.LastError})." );
 
-		string DescribePairing() =>
-			$"waiting on the daemon: {string.Join( ", ", gateway.Pending.Select( pending => pending.Name ) )}; asked in this Loom: "
-			+ string.Join( ", ", module.Prompts?.Pending.Select( pending => pending.Name ) ?? [] );
+			string PairDevice( string name )
+			{
+				using var keys = RemoteKeys.Create();
+				var offer = gateway.CreateOffer( ["127.0.0.1:9"], null );
+				var id = Guid.NewGuid().ToString( "N" );
+				var (hostEnd, deviceEnd) = MemoryConnection.CreatePair();
+				_ = SecureChannel.AcceptAsync( hostEnd, gateway.Keys, gateway.Devices, gateway.Offers, CancellationToken.None );
+				var pairing = SecureChannel.PairAsync( deviceEnd, keys, id, name, offer.Link, CancellationToken.None );
+				screen.PumpUntil( () => pairing.IsCompleted, $"{name} pairs." );
+				CoreChecks.Check( pairing.IsCompletedSuccessfully, $"{name} pairs ({pairing.Exception?.GetBaseException().Message})." );
+				return id;
+			}
 
-		var tablet = PairDevice( "Tablet" );
-		screen.PumpUntil( () => screen.Has( AccessibilityRole.Dialog, "Allow Tablet to control this PC?" ) && screen.HasButton( "Allow control" ) && screen.HasButton( "View only" ),
-			"A device that pairs with view only opens the confirm dialog with Allow control and View only.", DescribePairing );
-		// The dialog is modal, so Remote access's list behind it is out of the accessibility tree until it closes; the list reads the same pending devices.
-		CoreChecks.Check( module.Prompts?.Pending is [{ Name: "Tablet" }] && app.Notifications.Items.Any( item => item.Title == "Tablet paired with this PC" ),
-			$"The device waits for an answer, and a notification asks too (notifications: {string.Join( " | ", app.Notifications.Items.Select( item => item.Title ) )})." );
-		screen.ClickButton( "Allow control", () => !screen.Has( AccessibilityRole.Dialog, "Allow Tablet to control this PC?" ) && !screen.HasText( "Waiting for your answer" ),
-			"Allow control closes the dialog and the device stops waiting.", detail: DescribePairing );
-		CoreChecks.Check( gateway.Devices.Find( tablet )?.Scopes.Contains( DeviceScopes.Control ) == true && gateway.Pending.Count == 0, "Allow control grants the device control on the daemon." );
-		var watch = PairDevice( "Watch" );
-		screen.PumpUntil( () => screen.Has( AccessibilityRole.Dialog, "Allow Watch to control this PC?" ), "The next view-only pairing asks again.", DescribePairing );
-		screen.ClickButton( "View only", () => !screen.Has( AccessibilityRole.Dialog, "Allow Watch to control this PC?" ) && gateway.Pending.Count == 0,
-			"View only closes the dialog and the device stops waiting.", detail: DescribePairing );
-		CoreChecks.Check( gateway.Devices.Find( watch )?.Scopes.SequenceEqual( DeviceScopes.Paired ) == true && app.LastError is null,
-			$"View only keeps the device view-only, and the daemon role reports no failure ({app.LastError})." );
-		screen.Close();
+			string DescribePairing() =>
+				$"waiting on the daemon: {string.Join( ", ", gateway.Pending.Select( pending => pending.Name ) )}; asked in this Loom: "
+				+ string.Join( ", ", module.Prompts?.Pending.Select( pending => pending.Name ) ?? [] );
+
+			var tablet = PairDevice( "Tablet" );
+			screen.PumpUntil( () => screen.Has( AccessibilityRole.Dialog, "Allow Tablet to control this PC?" ) && screen.HasButton( "Allow control" ) && screen.HasButton( "View only" ),
+				"A device that pairs with view only opens the confirm dialog with Allow control and View only.", DescribePairing );
+			// The dialog is modal, so Remote access's list behind it is out of the accessibility tree until it closes; the list reads the same pending devices.
+			CoreChecks.Check( module.Prompts?.Pending is [{ Name: "Tablet" }] && app.Notifications.Items.Any( item => item.Title == "Tablet paired with this PC" ),
+				$"The device waits for an answer, and a notification asks too (notifications: {string.Join( " | ", app.Notifications.Items.Select( item => item.Title ) )})." );
+			screen.ClickButton( "Allow control", () => !screen.Has( AccessibilityRole.Dialog, "Allow Tablet to control this PC?" ) && !screen.HasText( "Waiting for your answer" ),
+				"Allow control closes the dialog and the device stops waiting.", detail: DescribePairing );
+			CoreChecks.Check( gateway.Devices.Find( tablet )?.Scopes.Contains( DeviceScopes.Control ) == true && gateway.Pending.Count == 0, "Allow control grants the device control on the daemon." );
+			var watch = PairDevice( "Watch" );
+			screen.PumpUntil( () => screen.Has( AccessibilityRole.Dialog, "Allow Watch to control this PC?" ), "The next view-only pairing asks again.", DescribePairing );
+			screen.ClickButton( "View only", () => !screen.Has( AccessibilityRole.Dialog, "Allow Watch to control this PC?" ) && gateway.Pending.Count == 0,
+				"View only closes the dialog and the device stops waiting.", detail: DescribePairing );
+			CoreChecks.Check( gateway.Devices.Find( watch )?.Scopes.SequenceEqual( DeviceScopes.Paired ) == true && app.LastError is null,
+				$"View only keeps the device view-only, and the daemon role reports no failure ({app.LastError})." );
+		} );
 	}
 
 	/// <summary>Opens a window over a <c>daemon</c>-role application whose dialer hands the gateway the other end of an in-memory pair as Loom on this PC.</summary>
@@ -414,8 +426,8 @@ internal static class RemoteUiChecks
 		/// <summary>Stores the window's accessibility tree.</summary>
 		private readonly SemanticAdapter _semantics = new();
 
-		/// <summary>Creates the window over the application and binds the application's dispatcher to it, runs <paramref name="load"/> so modules it
-		/// starts post to the window, then opens the window.</summary>
+		/// <summary>Creates the window over the application and binds the application's dispatcher to it, then runs <paramref name="load"/> so modules it
+		/// starts post to the window.</summary>
 		/// <param name="app">The application the window shows.</param>
 		/// <param name="host">The host application's queue, or an empty one.</param>
 		/// <param name="load">Loads the modules that need the dispatcher at startup.</param>
@@ -428,16 +440,21 @@ internal static class RemoteUiChecks
 				Title = title,
 				Size = new( 1200, 800 ),
 				Decorated = false,
-				Transparent = true,
+				Backdrop = WindowBackdrop.Mica,
 				Background = Theme.Current.Canvas,
 				Foreground = Theme.Current.Text,
 				Root = new ShellView( app ) { AppliesNativeWindowHooks = false },
-				AccessibilityAdapter = _semantics,
 			};
-			app.BindDispatcher( Window.Post );
-			app.Commands.BindDispatcher( operation => Window.InvokeAsync( operation ) );
+			AccessibilityHost.SetAdapter( Window, _semantics );
+			app.BindDispatcher( action => Application.Post( action ) );
+			app.Commands.BindDispatcher( operation => Application.InvokeAsync( operation ) );
 			load();
-			Window.Open();
+		}
+
+		/// <summary>Opens this window on the active UI thread and settles its initial frames.</summary>
+		public void Open()
+		{
+			UiTestLoop.Invoke( Window.Open );
 			Pump();
 		}
 
@@ -487,9 +504,9 @@ internal static class RemoteUiChecks
 			{
 				UiInput.Click( Window, () => Nodes.SingleOrDefault( match ), Pump, target );
 				var clock = Stopwatch.StartNew();
-				while ( retry && !done() && clock.Elapsed < RetryAfter )
+				while ( retry && !UiTestLoop.Invoke( done ) && clock.Elapsed < RetryAfter )
 					Pump();
-				if ( !retry || done() || press == MaxPresses || Nodes.Count( match ) != 1 || Nodes.First( match ).Disabled )
+				if ( !retry || UiTestLoop.Invoke( done ) || press == MaxPresses || UiTestLoop.Invoke( () => Nodes.Count( match ) != 1 || Nodes.First( match ).Disabled ) )
 					break;
 			}
 			PumpUntil( done, what, detail );
@@ -503,12 +520,12 @@ internal static class RemoteUiChecks
 		public void PumpUntil( Func<bool> condition, string what, Func<string>? detail = null )
 		{
 			var clock = Stopwatch.StartNew();
-			while ( !condition() )
+			while ( !UiTestLoop.Invoke( condition ) )
 			{
 				if ( clock.Elapsed > StepTimeout )
 				{
-					var shown = string.Join( " | ", Nodes.Where( node => node.Name is { Length: > 0 } ).Select( node => node.Disabled ? node.Name + " (disabled)" : node.Name ).Distinct() );
-					CoreChecks.Check( false, $"{what} (timed out; {detail?.Invoke() ?? "no detail"}; showing: {shown[..Math.Min( shown.Length, 3000 )]})" );
+					var (shown, info) = UiTestLoop.Invoke( () => (string.Join( " | ", Nodes.Where( node => node.Name is { Length: > 0 } ).Select( node => node.Disabled ? node.Name + " (disabled)" : node.Name ).Distinct() ), detail?.Invoke() ?? "no detail") );
+					CoreChecks.Check( false, $"{what} (timed out; {info}; showing: {shown[..Math.Min( shown.Length, 3000 )]})" );
 				}
 				Pump();
 			}
@@ -526,9 +543,13 @@ internal static class RemoteUiChecks
 					actions = [.. _host];
 					_host.Clear();
 				}
-				foreach ( var action in actions )
-					action();
-				Window.Pump( 0.016 );
+				if ( actions.Length > 0 )
+					UiTestLoop.Invoke( () =>
+					{
+						foreach ( var action in actions )
+							action();
+					} );
+				UiTestLoop.PumpFrames( Window, 1 );
 				Thread.Sleep( 10 );
 			}
 		}
@@ -536,7 +557,7 @@ internal static class RemoteUiChecks
 		/// <summary>Closes the window, which shuts its application down.</summary>
 		public void Close()
 		{
-			Window.RequestClose();
+			UiTestLoop.Invoke( Window.RequestClose );
 			Pump();
 		}
 	}

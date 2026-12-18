@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Chat;
 
@@ -39,13 +40,13 @@ internal sealed class EffortTip : GuardedCell<EffortInput>
 				BorderRadius = theme.Radius,
 				Children = [new Text { Content = $"Effort: {input.Effort}", TextWrap = TextWrap.NoWrap }],
 			};
-			children.Add( Cell.Mount<NativePopupInput, NativePopup>( "tooltip", new( _handle, tooltip, null )
+			children.Add( Cell.Mount<NativePopupInput, NativePopup>( new( _handle, tooltip, null )
 			{
 				Placement = PortalPlacement.TopEnd,
 				Kind = PopupKind.Tooltip,
 				Role = AccessibilityRole.Tooltip,
 				Name = $"Effort: {input.Effort}",
-			} ) );
+			}, "tooltip" ) );
 		}
 
 		return new Container

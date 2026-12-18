@@ -18,7 +18,7 @@ public sealed partial class ChatContent
 		var compactAt = session.IsAutoCompaction ? session.Compaction?.ComputeThreshold( window, model ) : null;
 		var conversation = store.Get( conversationId );
 		var info = session.ModelInfo;
-		return Cell.Mount<ContextMeterInput, ContextMeter>( "context-meter", new(
+		return Cell.Mount<ContextMeterInput, ContextMeter>( new(
 			session.ContextTokens,
 			window,
 			compactAt,
@@ -29,6 +29,6 @@ public sealed partial class ChatContent
 			info?.OutputCost,
 			session.CompactionCount,
 			session.AuxiliaryCallCount,
-			context.App.Settings.Get( OmpModule.Economy, ComputeScope( conversation.Profile ) ) ) );
+			context.App.Settings.Get( OmpModule.Economy, ComputeScope( conversation.Profile ) ) ), "context-meter" );
 	}
 }

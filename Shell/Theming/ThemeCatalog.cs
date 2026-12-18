@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -99,7 +100,7 @@ internal static class ThemeCatalog
 			AnsiBrightWhite = ansi[15],
 		};
 		converted = EnsureLegible( converted );
-		var luminance = 0.2126 * panel.R + 0.7152 * panel.G + 0.0722 * panel.B;
+		var luminance = (0.2126 * panel.R + 0.7152 * panel.G + 0.0722 * panel.B) / 255.0;
 		return new( name, converted, luminance > LightLuminance );
 	}
 
@@ -152,9 +153,10 @@ internal static class ThemeCatalog
 	/// <summary>Draws a translucent color over an opaque one, giving the color the eye sees.</summary>
 	internal static Color Composite( Color top, Color under )
 	{
-		static int Channel( float top, float under, float alpha ) => (int)Math.Round( (top * alpha + under * (1 - alpha)) * 255 );
+		static int Channel( byte top, byte under, float alpha ) => (int)Math.Round( top * alpha + under * (1 - alpha) );
 
-		return Color.Rgb( Channel( top.R, under.R, top.A ), Channel( top.G, under.G, top.A ), Channel( top.B, under.B, top.A ) );
+		var alpha = top.A / 255f;
+		return Color.Rgb( Channel( top.R, under.R, alpha ), Channel( top.G, under.G, alpha ), Channel( top.B, under.B, alpha ) );
 	}
 
 	/// <summary>Computes the WCAG contrast ratio of two colors, from 1 to 21.</summary>
@@ -169,7 +171,11 @@ internal static class ThemeCatalog
 	/// <summary>Computes a color's WCAG relative luminance.</summary>
 	private static double ComputeLuminance( Color color )
 	{
-		static double Linear( float channel ) => channel <= 0.03928 ? channel / 12.92 : Math.Pow( (channel + 0.055) / 1.055, 2.4 );
+		static double Linear( byte raw )
+		{
+			var channel = raw / 255.0;
+			return channel <= 0.03928 ? channel / 12.92 : Math.Pow( (channel + 0.055) / 1.055, 2.4 );
+		}
 
 		return 0.2126 * Linear( color.R ) + 0.7152 * Linear( color.G ) + 0.0722 * Linear( color.B );
 	}
@@ -183,7 +189,7 @@ internal static class ThemeCatalog
 			if ( value.Length == 0 )
 				return null;
 			if ( value.StartsWith( '#' ) )
-				return Color.TryParse( value ) ?? throw new JsonException( $"Invalid color {value}." );
+				return Color.TryParse( value, out var parsed ) ? parsed : throw new JsonException( $"Invalid color {value}." );
 			if ( vars.ValueKind != JsonValueKind.Object || !vars.TryGetProperty( value, out var next ) )
 				throw new JsonException( $"Unknown theme variable {value}." );
 
@@ -196,7 +202,7 @@ internal static class ThemeCatalog
 	/// <summary>Moves one color toward another by an amount from 0 to 1, rounded to 8-bit channels so it survives a theme file round trip.</summary>
 	private static Color Blend( Color from, Color to, float amount )
 	{
-		static int Channel( float from, float to, float amount ) => (int)Math.Round( (from + (to - from) * amount) * 255 );
+		static int Channel( byte from, byte to, float amount ) => (int)Math.Round( from + (to - from) * amount );
 
 		return Color.Rgb( Channel( from.R, to.R, amount ), Channel( from.G, to.G, amount ), Channel( from.B, to.B, amount ) );
 	}

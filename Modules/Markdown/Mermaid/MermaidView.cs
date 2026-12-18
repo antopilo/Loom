@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Markdown;
 
@@ -80,41 +81,42 @@ internal static class MermaidView
 		var children = new List<Blob>();
 		var (width, height) = (chart.Width, chart.Height);
 
-		var groups = new PathBuilder( 0, 0, width, height );
+		var groups = new DrawPath();
 		foreach ( var subgraph in chart.Subgraphs.Where( subgraph => subgraph.Right > subgraph.Left ) )
 			groups.RoundedRectangle( subgraph.Left, subgraph.Top, subgraph.Right - subgraph.Left, subgraph.Bottom - subgraph.Top, 6 );
-		children.Add( Layer( groups, width, height, new Shape { Fill = new VectorPaint( theme.Text.WithAlpha( 0.03 ) ), Stroke = new VectorStroke( 1, theme.Border ) } ) );
+		children.Add( Layer( groups, width, height, new Paint( theme.Text.WithOpacity( 0.03 ) ), Stroke.Solid( new Paint( theme.Border ), 1 ) ) );
 		foreach ( var subgraph in chart.Subgraphs.Where( subgraph => subgraph.Right > subgraph.Left ) )
 			children.Add( Label( $"group:{subgraph.Id}", subgraph.Title, subgraph.Left + 10, subgraph.Top + 6, subgraph.Right - subgraph.Left - 20, theme.Muted, TextAlign.Left ) );
 
-		var lines = new Dictionary<FlowLine, PathBuilder>();
-		var heads = new PathBuilder( 0, 0, width, height );
-		var openHeads = new PathBuilder( 0, 0, width, height );
+		var lines = new Dictionary<FlowLine, DrawPath>();
+		var heads = new DrawPath();
+		var openHeads = new DrawPath();
 		foreach ( var edge in chart.Edges )
 		{
 			var points = Clip( edge );
 			if ( points.Count < 2 )
 				continue;
 			if ( !lines.TryGetValue( edge.Line, out var path ) )
-				lines[edge.Line] = path = new PathBuilder( 0, 0, width, height );
+				lines[edge.Line] = path = new DrawPath();
 			AddCurve( path, points );
 			AddMark( edge.Head, points[^1], points[^2], heads, openHeads );
 			AddMark( edge.Tail, points[0], points[1], heads, openHeads );
 		}
 		foreach ( var (line, path) in lines )
 		{
-			var stroke = new VectorStroke( line == FlowLine.Thick ? StrokeWidth * 2 : StrokeWidth, theme.Muted ) { Cap = StrokeCap.Round, Join = StrokeJoin.Round };
-			if ( line == FlowLine.Dotted )
-				stroke.Dashes = new DashPattern( [3, 4], 0 );
-			children.Add( Layer( path, width, height, new Shape { Stroke = stroke } ) );
+			var sw = line == FlowLine.Thick ? StrokeWidth * 2 : StrokeWidth;
+			var stroke = line == FlowLine.Dotted
+				? Stroke.Dashed( new Paint( theme.Muted ), sw, [3, 4], 0, StrokeCap.Round, StrokeJoin.Round )
+				: Stroke.Solid( new Paint( theme.Muted ), sw, StrokeCap.Round, StrokeJoin.Round );
+			children.Add( Layer( path, width, height, null, stroke ) );
 		}
-		children.Add( Layer( heads, width, height, new Shape { Fill = new VectorPaint( theme.Muted ) } ) );
-		children.Add( Layer( openHeads, width, height, new Shape { Fill = new VectorPaint( theme.Panel ), Stroke = new VectorStroke( StrokeWidth, theme.Muted ) } ) );
+		children.Add( Layer( heads, width, height, new Paint( theme.Muted ), null ) );
+		children.Add( Layer( openHeads, width, height, new Paint( theme.Panel ), Stroke.Solid( new Paint( theme.Muted ), StrokeWidth ) ) );
 
-		var outlines = new PathBuilder( 0, 0, width, height );
+		var outlines = new DrawPath();
 		foreach ( var node in chart.Nodes )
 			AddNodeShape( outlines, node );
-		children.Add( Layer( outlines, width, height, new Shape { Fill = new VectorPaint( theme.Raised ), Stroke = new VectorStroke( StrokeWidth, theme.Accent.WithAlpha( 0.8 ) ) { Join = StrokeJoin.Round } } ) );
+		children.Add( Layer( outlines, width, height, new Paint( theme.Raised ), Stroke.Solid( new Paint( theme.Accent.WithOpacity( 0.8 ) ), StrokeWidth, join: StrokeJoin.Round ) ) );
 		foreach ( var node in chart.Nodes )
 		{
 			var (_, textHeight) = Measure( node.Label );
@@ -143,8 +145,8 @@ internal static class MermaidView
 		var (width, height) = (diagram.Width, diagram.Height);
 
 		// Frames first, so everything else draws over them.
-		var frames = new PathBuilder( 0, 0, width, height );
-		var dividers = new PathBuilder( 0, 0, width, height );
+		var frames = new DrawPath();
+		var dividers = new DrawPath();
 		var labelIndex = 0;
 		foreach ( var row in diagram.Rows )
 		{
@@ -161,17 +163,17 @@ internal static class MermaidView
 				children.Add( Label( $"frame:{labelIndex++}", $"[{row.Text}]", row.Span.Left + 6, row.Top + 3, row.Span.Right - row.Span.Left - 12, theme.Muted, TextAlign.Left ) );
 			}
 		}
-		children.Insert( 0, Layer( frames, width, height, new Shape { Fill = new VectorPaint( theme.Text.WithAlpha( 0.03 ) ), Stroke = new VectorStroke( 1, theme.Border ) } ) );
-		children.Add( Layer( dividers, width, height, new Shape { Stroke = new VectorStroke( 1, theme.Border ) { Dashes = new DashPattern( [4, 4], 0 ) } } ) );
+		children.Insert( 0, Layer( frames, width, height, new Paint( theme.Text.WithOpacity( 0.03 ) ), Stroke.Solid( new Paint( theme.Border ), 1 ) ) );
+		children.Add( Layer( dividers, width, height, null, Stroke.Dashed( new Paint( theme.Border ), 1, [4, 4] ) ) );
 
-		var lifelines = new PathBuilder( 0, 0, width, height );
+		var lifelines = new DrawPath();
 		var top = 16 + diagram.HeaderHeight;
 		foreach ( var participant in diagram.Participants )
 			lifelines.MoveTo( participant.X, top ).LineTo( participant.X, diagram.FooterTop );
-		children.Add( Layer( lifelines, width, height, new Shape { Stroke = new VectorStroke( 1, theme.Border ) { Dashes = new DashPattern( [4, 4], 0 ) } } ) );
+		children.Add( Layer( lifelines, width, height, null, Stroke.Dashed( new Paint( theme.Border ), 1, [4, 4] ) ) );
 
-		var boxes = new PathBuilder( 0, 0, width, height );
-		var actors = new PathBuilder( 0, 0, width, height );
+		var boxes = new DrawPath();
+		var actors = new DrawPath();
 		var names = new List<Blob>();
 		foreach ( var participant in diagram.Participants )
 		{
@@ -195,15 +197,15 @@ internal static class MermaidView
 				}
 			}
 		}
-		children.Add( Layer( boxes, width, height, new Shape { Fill = new VectorPaint( theme.Raised ), Stroke = new VectorStroke( StrokeWidth, theme.Accent.WithAlpha( 0.8 ) ) } ) );
-		children.Add( Layer( actors, width, height, new Shape { Stroke = new VectorStroke( StrokeWidth, theme.Accent.WithAlpha( 0.8 ) ) { Cap = StrokeCap.Round } } ) );
+		children.Add( Layer( boxes, width, height, new Paint( theme.Raised ), Stroke.Solid( new Paint( theme.Accent.WithOpacity( 0.8 ) ), StrokeWidth ) ) );
+		children.Add( Layer( actors, width, height, null, Stroke.Solid( new Paint( theme.Accent.WithOpacity( 0.8 ) ), StrokeWidth, StrokeCap.Round ) ) );
 		children.AddRange( names );
 
-		var notes = new PathBuilder( 0, 0, width, height );
-		var solid = new PathBuilder( 0, 0, width, height );
-		var dashed = new PathBuilder( 0, 0, width, height );
-		var heads = new PathBuilder( 0, 0, width, height );
-		var openHeads = new PathBuilder( 0, 0, width, height );
+		var notes = new DrawPath();
+		var solid = new DrawPath();
+		var dashed = new DrawPath();
+		var heads = new DrawPath();
+		var openHeads = new DrawPath();
 		foreach ( var (row, index) in diagram.Rows.Select( ( row, index ) => (row, index) ) )
 		{
 			if ( row is { Kind: MermaidSequence.RowKind.Note, From: { } first, To: { } last } )
@@ -246,7 +248,7 @@ internal static class MermaidView
 			var middle = (from.X + to.X) / 2;
 			children.Add( Label( $"message:{index}", text, middle - labelWidth / 2 - 4, lineY - labelHeight - 3, labelWidth + 8, theme.Text, TextAlign.Center ) );
 		}
-		children.Add( Layer( notes, width, height, new Shape { Fill = new VectorPaint( theme.AnsiYellow.WithAlpha( 0.18 ) ), Stroke = new VectorStroke( 1, theme.AnsiYellow.WithAlpha( 0.6 ) ) } ) );
+		children.Add( Layer( notes, width, height, new Paint( theme.AnsiYellow.WithOpacity( 0.18 ) ), Stroke.Solid( new Paint( theme.AnsiYellow.WithOpacity( 0.6 ) ), 1 ) ) );
 		// Labels drawn so far sit under the messages' lines; keep notes' text over their boxes by moving them after.
 		var noteLabels = children.Where( child => child.Key is { } key && key.StartsWith( "note:", StringComparison.Ordinal ) ).ToList();
 		foreach ( var label in noteLabels )
@@ -254,16 +256,16 @@ internal static class MermaidView
 			children.Remove( label );
 			children.Add( label );
 		}
-		children.Add( Layer( solid, width, height, new Shape { Stroke = new VectorStroke( StrokeWidth, theme.Muted ) { Cap = StrokeCap.Round, Join = StrokeJoin.Round } } ) );
-		children.Add( Layer( dashed, width, height, new Shape { Stroke = new VectorStroke( StrokeWidth, theme.Muted ) { Dashes = new DashPattern( [5, 4], 0 ) } } ) );
-		children.Add( Layer( heads, width, height, new Shape { Fill = new VectorPaint( theme.Muted ) } ) );
-		children.Add( Layer( openHeads, width, height, new Shape { Stroke = new VectorStroke( StrokeWidth, theme.Muted ) { Cap = StrokeCap.Round, Join = StrokeJoin.Round } } ) );
+		children.Add( Layer( solid, width, height, null, Stroke.Solid( new Paint( theme.Muted ), StrokeWidth, StrokeCap.Round, StrokeJoin.Round ) ) );
+		children.Add( Layer( dashed, width, height, null, Stroke.Dashed( new Paint( theme.Muted ), StrokeWidth, [5, 4] ) ) );
+		children.Add( Layer( heads, width, height, new Paint( theme.Muted ), null ) );
+		children.Add( Layer( openHeads, width, height, null, Stroke.Solid( new Paint( theme.Muted ), StrokeWidth, StrokeCap.Round, StrokeJoin.Round ) ) );
 
 		return Frame( children, width, height, "Sequence diagram" );
 	}
 
 	/// <summary>Adds a sequence message's end mark: a filled arrow, an open arrow, a cross, or nothing.</summary>
-	private static void AddArrow( char head, (double X, double Y) tip, (double X, double Y) from, PathBuilder filled, PathBuilder open )
+	private static void AddArrow( char head, (double X, double Y) tip, (double X, double Y) from, DrawPath filled, DrawPath open )
 	{
 		switch ( head )
 		{
@@ -284,7 +286,7 @@ internal static class MermaidView
 	}
 
 	/// <summary>Adds an edge end mark at a tip, pointing away from <paramref name="from"/>: an arrow, a circle, or a cross.</summary>
-	private static void AddMark( char mark, (double X, double Y) tip, (double X, double Y) from, PathBuilder filled, PathBuilder open )
+	private static void AddMark( char mark, (double X, double Y) tip, (double X, double Y) from, DrawPath filled, DrawPath open )
 	{
 		var (ux, uy) = Unit( tip, from );
 		switch ( mark )
@@ -353,7 +355,7 @@ internal static class MermaidView
 	}
 
 	/// <summary>Adds a smooth curve through points: a straight line for two, else a Catmull-Rom spline as cubic curves.</summary>
-	private static void AddCurve( PathBuilder path, List<(double X, double Y)> points )
+	private static void AddCurve( DrawPath path, List<(double X, double Y)> points )
 	{
 		path.MoveTo( points[0].X, points[0].Y );
 		if ( points.Count == 2 )
@@ -372,7 +374,7 @@ internal static class MermaidView
 	}
 
 	/// <summary>Adds a node's outline in its shape.</summary>
-	private static void AddNodeShape( PathBuilder path, FlowNode node )
+	private static void AddNodeShape( DrawPath path, FlowNode node )
 	{
 		var (left, top, width, height) = (node.X - node.Width / 2, node.Y - node.Height / 2, node.Width, node.Height);
 		var (right, bottom, cx, cy) = (left + width, top + height, node.X, node.Y);
@@ -443,19 +445,34 @@ internal static class MermaidView
 		return points[^1];
 	}
 
-	/// <summary>Places one shape over the whole drawing at its size, so its view box maps one to one.</summary>
-	private static Shape Layer( PathBuilder path, double width, double height, Shape shape )
+	private sealed class DrawPath
 	{
-		shape.Path = path.Build();
-		shape.Fit = ShapeFit.Fill;
-		shape.Position = PositionType.Absolute;
-		shape.Left = 0;
-		shape.Top = 0;
-		shape.Width = width;
-		shape.Height = height;
-		shape.Accessibility = new Accessibility { Hidden = true };
-		return shape;
+		private readonly List<Action<Painter>> _ops = [];
+		public DrawPath MoveTo( double x, double y ) { _ops.Add( p => p.MoveTo( x, y ) ); return this; }
+		public DrawPath LineTo( double x, double y ) { _ops.Add( p => p.LineTo( x, y ) ); return this; }
+		public DrawPath CubicTo( double c1x, double c1y, double c2x, double c2y, double x, double y ) { _ops.Add( p => p.CubicTo( c1x, c1y, c2x, c2y, x, y ) ); return this; }
+		public DrawPath Close() { _ops.Add( p => p.ClosePath() ); return this; }
+		public DrawPath Rectangle( double x, double y, double w, double h ) { _ops.Add( p => p.Rect( x, y, w, h ) ); return this; }
+		public DrawPath RoundedRectangle( double x, double y, double w, double h, double r ) { _ops.Add( p => p.Rect( x, y, w, h, r ) ); return this; }
+		public DrawPath Ellipse( double x, double y, double w, double h ) { _ops.Add( p => p.Ellipse( new Point( x + w / 2, y + h / 2 ), w / 2, h / 2 ) ); return this; }
+		public void Replay( Painter p ) { foreach ( var op in _ops ) op( p ); }
 	}
+
+	/// <summary>Places one shape over the whole drawing at its size.</summary>
+	private static Shape Layer( DrawPath path, double width, double height, Paint? fill, Stroke? stroke ) => new( ( p, _ ) =>
+	{
+		p.Fill = fill;
+		p.Stroke = stroke;
+		path.Replay( p );
+	} )
+	{
+		Position = PositionType.Absolute,
+		Left = 0,
+		Top = 0,
+		Width = width,
+		Height = height,
+		Accessibility = new Accessibility { Hidden = true },
+	};
 
 	/// <summary>Places a label at a top-left corner, in a box of a width, aligned within it.</summary>
 	private static Text Label( string key, string text, double left, double top, double width, Color color, TextAlign align, Color? background = null ) => new()
@@ -486,7 +503,7 @@ internal static class MermaidView
 		MinWidth = 0,
 		Overflow = Overflow.Scroll,
 		ScrollbarX = ViewStyle.GetScrollbar( horizontal: true ),
-		AlignItems = AlignItems.FlexStart,
+		AlignItems = AlignItems.Start,
 		Children =
 		[
 			new Container { FlexGrow = 1, MinWidth = 0, },

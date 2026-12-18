@@ -526,6 +526,8 @@ internal sealed class ModuleHost
 			List<HostedAssembly> hosted;
 			using ( PerfTrace.Step( "modules.load" ) )
 				hosted = LoadGeneration( affected, isCollectible );
+			if ( !isCollectible && !hosted.Any( item => item.Image.IsUpdate ) )
+				return hosted;
 			var refused = new List<(AssemblyImage Image, string Problem)>();
 			using var check = PerfTrace.Step( "modules.check" );
 			foreach ( var item in hosted )

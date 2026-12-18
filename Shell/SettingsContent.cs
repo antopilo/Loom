@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -345,7 +346,7 @@ internal sealed class SettingsContent( PanelContext context ) : PanelContent
 						FlexWrap = FlexWrap.Wrap,
 						Gap = theme.Spacing * 2,
 						// Growing a little lets the control take the whole line once it wraps, where it sits at the right edge.
-						Children = [text, new Row { FlexGrow = 1, FlexShrink = 0, JustifyContent = JustifyContent.FlexEnd, Children = [control] }],
+						Children = [text, new Row { FlexGrow = 1, FlexShrink = 0, JustifyContent = JustifyContent.End, Children = [control] }],
 					},
 				],
 		};
@@ -427,7 +428,6 @@ internal sealed class SettingsContent( PanelContext context ) : PanelContent
 			{
 				Key = "search",
 				Value = _query.Value,
-				Controlled = true,
 				Placeholder = "Search settings…",
 				AccessibilityName = "Search settings",
 				Height = EditorHeight,
@@ -466,7 +466,7 @@ internal sealed class SettingsContent( PanelContext context ) : PanelContent
 				Height = NavItemHeight,
 				BorderRadius = theme.Radius,
 				BackgroundColor = theme.Hover,
-				LayoutTransition = duration > 0 ? new( duration, Easing.EaseOut ) : null,
+				LayoutTransition = duration > 0 ? new( TimeSpan.FromMilliseconds( duration ), Easing.EaseOut ) : null,
 			} );
 		}
 
@@ -514,7 +514,7 @@ internal sealed class SettingsContent( PanelContext context ) : PanelContent
 			Height = NavItemHeight,
 			Padding = new Edges( 0, theme.Spacing * 1.25 ),
 			JustifyContent = JustifyContent.Center,
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			BorderRadius = theme.Radius,
 			BackgroundColor = Color.Transparent,
 			Color = isShown ? theme.Text : theme.Muted,
@@ -522,11 +522,6 @@ internal sealed class SettingsContent( PanelContext context ) : PanelContent
 			Cursor = Cursor.Pointer,
 			AccessibilityName = isShown ? $"{module.Title} settings, shown" : $"{module.Title} settings",
 			OnClick = Show,
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, Show ),
-				new( Key.Space, KeyModifiers.None, Show ),
-			],
 			HoverStyle = isShown ? new Style { Color = theme.Text } : new Style { Color = theme.Text, BackgroundColor = theme.Raised },
 			FocusStyle = new Style { Color = theme.Text, BorderColor = theme.Accent },
 			BorderWidth = theme.BorderWidth,
@@ -633,7 +628,6 @@ internal sealed class SettingsContent( PanelContext context ) : PanelContent
 			new TextEntry
 			{
 				Value = _communityQuery.Value,
-				Controlled = true,
 				Placeholder = "Search community modules",
 				Width = FieldWidth,
 				Height = EditorHeight,

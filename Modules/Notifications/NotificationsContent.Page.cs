@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Notifications;
 
@@ -197,7 +198,7 @@ internal sealed partial class NotificationsContent
 				children.Add( BuildRailItem( new( NotificationFilterKind.Project, project.Key ), project.Key, BuildProjectDot( project.Key ), project.Count() ) );
 		}
 
-		children.Add( new Spacer() );
+		children.Add( new Container { FlexGrow = 1 } );
 		var settings = BuildRailButton( "notifications-settings", "Notification settings", NotificationViews.BuildGlyph( SettingsGlyph, size: 14 ), null, false, false, () => OpenSettings() );
 		children.Add( settings );
 		return new Container
@@ -230,7 +231,7 @@ internal sealed partial class NotificationsContent
 		{
 			new Container { Width = 16, FlexShrink = 0, AlignItems = AlignItems.Center, Children = [icon] },
 			new Text { Content = label, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis, Color = isOn ? theme.Text : theme.Muted },
-			new Spacer(),
+			new Container { FlexGrow = 1 },
 		};
 		if ( count is { } shown )
 			children.Add( isAttention ? NotificationViews.BuildCount( shown, isAttention: true )
@@ -250,11 +251,6 @@ internal sealed partial class NotificationsContent
 			Cursor = Cursor.Pointer,
 			AccessibilityName = count is { } total ? $"{label}, {total}" : label,
 			OnClick = () => context.Run( action ),
-			KeyBindings =
-			[
-				new( Key.Enter, KeyModifiers.None, () => context.Run( action ) ),
-				new( Key.Space, KeyModifiers.None, () => context.Run( action ) ),
-			],
 			HoverStyle = new Style { BackgroundColor = isOn ? theme.Raised : theme.Hover },
 			FocusStyle = new Style { BackgroundColor = isOn ? theme.Raised : theme.Hover },
 			Children = children,
@@ -322,7 +318,7 @@ internal sealed partial class NotificationsContent
 		{
 			new Text { Content = FormatFilter( filter ), FontWeight = NotificationViews.TitleWeight, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
 			NotificationViews.BuildCount( count ),
-			new Spacer(),
+			new Container { FlexGrow = 1 },
 			NotificationViews.BuildQuietButton( "Mark all read", () => context.Run( () => context.App.Notifications.MarkAllRead() ), unread > 0 ),
 		};
 		if ( layout != PageLayout.Narrow )
@@ -411,7 +407,6 @@ internal sealed partial class NotificationsContent
 				{
 					Key = "search-entry",
 					Value = _query.Value,
-					Controlled = true,
 					Placeholder = "Search notifications",
 					PlaceholderColor = theme.Muted,
 					AccessibilityName = "Search notifications",
@@ -560,7 +555,7 @@ internal sealed partial class NotificationsContent
 		// The subtitle gives way first, so a narrow header keeps the title.
 		if ( subtitle.Length > 0 )
 			children.Add( new Text { Content = "· " + subtitle, Color = theme.Muted, FlexShrink = 100, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis } );
-		children.Add( new Spacer() );
+		children.Add( new Container { FlexGrow = 1 } );
 		children.AddRange( actions );
 		return new Row
 		{

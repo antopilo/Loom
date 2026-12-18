@@ -154,7 +154,7 @@ public sealed class ThemeModule : ILoknModule
 	internal void Hover( Theme? theme )
 	{
 		_hover?.Dispose();
-		_hover = _context?.App.Window?.After( theme is null ? 0 : HoverMilliseconds, () => Preview( theme ) );
+		_hover = _context?.App.Window?.After( TimeSpan.FromMilliseconds( theme is null ? 0 : HoverMilliseconds ), () => Preview( theme ) );
 	}
 
 	/// <summary>Composes the picked theme with the file's tokens; an invalid file is reported and the running theme kept.</summary>

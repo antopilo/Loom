@@ -1,6 +1,7 @@
 using System.Globalization;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Notifications;
 
@@ -189,9 +190,9 @@ internal static class NotificationViews
 		button.FlexShrink = 0;
 		button.BorderWidth = 0;
 		var color = isPrimary ? theme.Canvas : theme.Text;
-		button.BackgroundColor = isPrimary ? theme.Accent : theme.Text.WithAlpha( 0.07 );
+		button.BackgroundColor = isPrimary ? theme.Accent : theme.Text.WithOpacity( 0.07 );
 		button.Color = color;
-		button.HoverStyle = new Style { BackgroundColor = isPrimary ? theme.Accent.WithAlpha( 0.86 ) : theme.Text.WithAlpha( 0.13 ) };
+		button.HoverStyle = new Style { BackgroundColor = isPrimary ? theme.Accent.WithOpacity( 0.86 ) : theme.Text.WithOpacity( 0.13 ) };
 		if ( glyph is not null )
 		{
 			button.FlexDirection = FlexDirection.Row;

@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Conversations;
 
@@ -46,7 +47,7 @@ internal sealed class HostSwitcher( PanelContext context, ConversationsModule mo
 		button.Key = "host-switcher";
 		button.Handle = _anchor;
 		button.FlexDirection = FlexDirection.Row;
-		button.JustifyContent = JustifyContent.FlexStart;
+		button.JustifyContent = JustifyContent.Start;
 		button.AlignItems = AlignItems.Center;
 		button.Gap = theme.Spacing;
 		button.AccessibilityName = $"Host: {host.Name}, {FormatState( host )}. Switch host";
@@ -110,7 +111,7 @@ internal sealed class HostSwitcher( PanelContext context, ConversationsModule mo
 			{
 				var reconnect = theme.BuildButton( "Reconnect", () => context.Run( () => context.App.OpenLink( LoknLinks.Create( RemoteModule, "reconnect", host.Id ) ) ) );
 				reconnect.Key = "host-reconnect";
-				reconnect.AlignSelf = AlignSelf.FlexStart;
+				reconnect.AlignSelf = AlignSelf.Start;
 				reconnect.AccessibilityName = $"Reconnect to {host.Name}";
 				children.Add( reconnect );
 			}
@@ -128,7 +129,7 @@ internal sealed class HostSwitcher( PanelContext context, ConversationsModule mo
 		var theme = Theme.Current;
 		return host.State switch
 		{
-			LoknHostState.Connecting => Cell.Mount<Color, HistoryContent.ActivityOrb>( "host-dot", theme.Muted ),
+			LoknHostState.Connecting => Cell.Mount<Color, HistoryContent.ActivityOrb>( theme.Muted, "host-dot" ),
 			LoknHostState.Local => BuildDisc( theme.Success, isHollow: false ),
 			LoknHostState.Connected => BuildDisc( theme.Success, isHollow: !host.CanControl ),
 			LoknHostState.Failed => BuildDisc( theme.Error, isHollow: false ),
@@ -156,7 +157,7 @@ internal sealed class HostSwitcher( PanelContext context, ConversationsModule mo
 		Key = key,
 		FlexShrink = 0,
 		Children = _isOpen.Value
-			? [button, Cell.Mount<ContextMenuInput, ContextMenu>( "host-menu", new( _anchor, "Hosts", BuildEntries(), () => context.Run( () => _isOpen.Value = false ) ) { Width = MenuWidth } )]
+			? [button, Cell.Mount<ContextMenuInput, ContextMenu>( new( _anchor, "Hosts", BuildEntries(), () => context.Run( () => _isOpen.Value = false ) ) { Width = MenuWidth }, "host-menu" )]
 			: [button],
 	};
 

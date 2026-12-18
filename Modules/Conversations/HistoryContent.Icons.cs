@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Workspaces;
 
 namespace Lokn.Modules.Conversations;
@@ -62,7 +63,7 @@ internal sealed partial class HistoryContent
 				BorderRadius = Size / 2.0,
 				BackgroundColor = color,
 				Opacity = isLive && _fades.Value % 2 != 0 ? DimOpacity : 1,
-				TransitionMs = FadeMs,
+				TransitionDuration = TimeSpan.FromMilliseconds( FadeMs ),
 				TransitionEasing = Easing.EaseInOut,
 				TransitionProperties = [TransitionProperty.Opacity],
 			};
@@ -72,7 +73,7 @@ internal sealed partial class HistoryContent
 		private void UpdatePulse( bool isLive )
 		{
 			_clock?.Dispose();
-			_clock = isLive ? Every( FadeMs, () => _fades.Value++ ) : null;
+			_clock = isLive ? Every( TimeSpan.FromMilliseconds( FadeMs ), () => _fades.Value++ ) : null;
 		}
 	}
 }

@@ -40,7 +40,7 @@ internal static class HostTrayChecks
 	private static void CheckMenuBarIcon()
 	{
 		using var stream = typeof( HostRunner ).Assembly.GetManifestResourceStream( "Loom.png" ) ?? throw new InvalidOperationException( "Loom's icon is not embedded." );
-		using var image = Goo.ImageSource.Decode( stream );
+		using var image = Goo.ImageSource.FromStream( stream );
 		var basePixels = new byte[image.Width * image.Height * 4];
 		image.CopyPixels( basePixels );
 		foreach ( var size in (int[])[18, 36] )

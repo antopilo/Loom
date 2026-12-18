@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Markdown;
 
@@ -58,15 +59,8 @@ public sealed partial class ChatContent
 	}
 
 	/// <summary>Reads the text selected in focused read-only text, such as a selectable message; the prompt's selection does not count.</summary>
-	private string ReadSelectedText()
-	{
-		if ( context.App.Window?.Focus.Editor is not { IsReadOnly: true, IsPassword: false } editor )
-			return "";
-
-		var start = Math.Clamp( Math.Min( editor.SelectionStart, editor.SelectionEnd ), 0, editor.Text.Length );
-		var end = Math.Clamp( Math.Max( editor.SelectionStart, editor.SelectionEnd ), 0, editor.Text.Length );
-		return editor.Text[start..end];
-	}
+	private string ReadSelectedText() =>
+		context.App.Window?.Input is { EditsText: false } input ? input.SelectedText : "";
 
 	/// <summary>Mounts the open menu for this bubble, or null when its menu is not open.</summary>
 	/// <remarks>The menu is a native popup, so it sits out of the bubble's flow in a zero-size absolute holder.</remarks>
@@ -98,17 +92,17 @@ public sealed partial class ChatContent
 			Height = 0,
 			Children =
 			[
-				Cell.Mount<ContextMenuInput, ContextMenu>( "message-menu", new( _transcript.Handle, title + " message options", entries, () => context.Run( CloseMessageMenu ) )
+				Cell.Mount<ContextMenuInput, ContextMenu>( new( _transcript.Handle, title + " message options", entries, () => context.Run( CloseMessageMenu ) )
 				{
 					AnchorRect = new ElementRect { X = menu.At.X, Y = menu.At.Y },
 					Width = MessageMenuWidth,
-				} ),
+				}, "message-menu" ),
 			],
 		};
 	}
 
 	/// <summary>Writes text to the clipboard.</summary>
-	private void CopyText( string text ) => context.Run( () => context.App.Window?.Clipboard.WriteText( text ) );
+	private void CopyText( string text ) => context.Run( () => _ = context.App.Window?.Clipboard.WriteTextAsync( text ) );
 
 	/// <summary>Computes a message's raw text: its text blocks separated by blank lines, or its stored text; a prompt leaves out the plan instructions <c>/plan</c> added.</summary>
 	private static string ComputeMessageSource( ConversationMessage message )

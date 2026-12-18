@@ -94,14 +94,14 @@ public sealed class NativePopup : GuardedCell<NativePopupInput>
 			BorderRadius = theme.Radius,
 			Children = lines,
 		};
-		return Cell.Mount<NativePopupInput, NativePopup>( "tooltip", new( anchor, card, null )
+		return Cell.Mount<NativePopupInput, NativePopup>( new( anchor, card, null )
 		{
 			Placement = placement,
 			Kind = PopupKind.Tooltip,
 			Maximum = maximum,
 			Role = role,
 			Name = name,
-		} );
+		}, "tooltip" );
 	}
 
 	/// <summary>Builds nothing in the owner's tree while the native popup is open, or the content in a portal when it could not open.</summary>
@@ -194,12 +194,12 @@ public sealed class NativePopup : GuardedCell<NativePopupInput>
 		_root = root;
 		_window = window;
 		_placed = ComputeAnchor( input );
-		var result = window.Open( _placed, input.Size, input.Maximum, input.Placement );
-		if ( result.Status == PopupStatus.Opened )
+		var opened = window.Open( _placed, input.Size, input.Maximum, input.Placement );
+		if ( opened )
 		{
 			// The popup's root lays out on its first frame; focus waits for it.
 			if ( input.InitialFocus is { } focus )
-				After( 0, () => focus.Focus() );
+				After( TimeSpan.Zero, () => focus.Focus() );
 			return;
 		}
 
@@ -280,24 +280,6 @@ public sealed class NativePopup : GuardedCell<NativePopupInput>
 		}
 
 		/// <summary>Builds the content filling the popup.</summary>
-		public override Blob Build() => new Container { FlexGrow = 1, Layout = new NativeUnitLayout( Host.UiScale ), Children = [_content] };
-	}
-
-	/// <summary>Sizes the popup to its content rounded up to whole native units and stretches the content over it.</summary>
-	/// <remarks>Goo rounds a measured popup size to the nearest native unit, so content a fraction wider than a unit got a smaller window,
-	/// and its text wrapped onto a line the window cut off.</remarks>
-	/// <param name="Scale">The popup window's native units per layout unit.</param>
-	private sealed record NativeUnitLayout( double Scale ) : LayoutAlgorithm
-	{
-		/// <summary>Measures the content and rounds its size up to whole native units.</summary>
-		public LayoutSize Measure( LayoutContext context, LayoutSize available )
-		{
-			var size = context.MeasureChild( 0, available );
-			return new LayoutSize( Math.Ceiling( size.Width * Scale ) / Scale, Math.Ceiling( size.Height * Scale ) / Scale );
-		}
-
-		/// <summary>Stretches the content over the whole popup.</summary>
-		public void Arrange( LayoutContext context, LayoutSize finalSize ) =>
-			context.ArrangeChild( 0, new ElementRect { Width = finalSize.Width, Height = finalSize.Height } );
+		protected override Blob Build() => new Container { FlexGrow = 1, Children = [_content] };
 	}
 }

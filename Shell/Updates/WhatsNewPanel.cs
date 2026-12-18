@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn;
 
@@ -137,7 +138,7 @@ internal sealed class WhatsNewPanel : PanelContent
 		{
 			Key = $"bullet-{Guid.NewGuid():N}",
 			FlexDirection = FlexDirection.Row,
-			AlignItems = AlignItems.FlexStart,
+			AlignItems = AlignItems.Start,
 			Gap = theme.Spacing,
 			Margin = new Edges( 0, 0, theme.Spacing, 0 ),
 		};

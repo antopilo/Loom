@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Omp;
 
@@ -113,7 +114,7 @@ public sealed partial class RemoteModule : ILoknModule
 	internal static readonly Setting<string> Access = new(
 		"remote.access", "Remote access", "", "", "Remote" )
 	{
-		Editor = ( app, scope ) => Cell.Mount<RemoteModule, AccessContent>( "remote-access", app.GetModule<RemoteModule>() ),
+		Editor = ( app, scope ) => Cell.Mount<RemoteModule, AccessContent>( app.GetModule<RemoteModule>(), "remote-access" ),
 	};
 
 	/// <summary>Defines the route of the pairing notification's answers, <c>lokn://remote/pairing/allow/&lt;deviceId&gt;</c> and <c>…/view/…</c>.</summary>

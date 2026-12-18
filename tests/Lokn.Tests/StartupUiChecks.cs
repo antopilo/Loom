@@ -1,5 +1,7 @@
 using Goo;
+using Goo.Embedding;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 using Lokn.Modules.Chat;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Omp;
@@ -36,15 +38,15 @@ internal static class StartupUiChecks
 		{
 			Title = "Lokn standalone startup checks",
 			Decorated = false,
-			Transparent = true,
+			Backdrop = WindowBackdrop.Mica,
 			Background = Theme.Current.Canvas,
 			Foreground = Theme.Current.Text,
 			Size = new( 1200, 800 ),
 			Root = new ShellView( app ) { AppliesNativeWindowHooks = false },
-			AccessibilityAdapter = semantics,
 		};
-		app.BindDispatcher( window.Post );
-		app.Commands.BindDispatcher( operation => window.InvokeAsync( operation ) );
+		AccessibilityHost.SetAdapter( window, semantics );
+		app.BindDispatcher( action => Application.Post( action ) );
+		app.Commands.BindDispatcher( operation => Application.InvokeAsync( operation ) );
 		Exception? failure = null;
 		var worker = Task.Run( async () =>
 		{
@@ -68,7 +70,7 @@ internal static class StartupUiChecks
 				await UpdateOnWindowAsync( window, () =>
 				{
 					UiInput.Focus( window, FindEditor() );
-					window.PlatformInput.CommitText( "Startup input" );
+					PlatformInput.For( window ).CommitText( "Startup input" );
 				} );
 				string ReadComposer()
 				{
@@ -87,7 +89,7 @@ internal static class StartupUiChecks
 			}
 			finally
 			{
-				window.Post( window.RequestClose );
+				Application.Post( window.RequestClose );
 			}
 		} );
 		Application.Run( window );
@@ -101,7 +103,7 @@ internal static class StartupUiChecks
 	private static Task UpdateOnWindowAsync( Window window, Action action )
 	{
 		var completion = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
-		window.Post( () =>
+		Application.Post( () =>
 		{
 			try
 			{

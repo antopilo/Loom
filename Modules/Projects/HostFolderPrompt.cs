@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Theme = Lokn.Core.Theme;
 
 namespace Lokn.Modules.Projects;
 
@@ -36,7 +37,7 @@ public static class HostFolderPrompt
 			return null;
 		}
 
-		return Cell.Mount<HostFolderRequest, HostFolderDialog>( "host-folder-prompt", request );
+		return Cell.Mount<HostFolderRequest, HostFolderDialog>( request, "host-folder-prompt" );
 	}
 
 	/// <summary>Closes a question, unless another one replaced it.</summary>
@@ -111,7 +112,6 @@ internal sealed class HostFolderDialog : GuardedCell<HostFolderRequest>
 				Key = "path",
 				Handle = _entry,
 				Value = path,
-				Controlled = true,
 				Placeholder = @"C:\path\to\folder",
 				AccessibilityName = $"Folder on {input.Host.Name}",
 				Height = theme.ControlHeight,
@@ -122,7 +122,7 @@ internal sealed class HostFolderDialog : GuardedCell<HostFolderRequest>
 					_error.Value = "";
 				},
 				OnSubmit = _ => Choose(),
-				KeyBindings = [new( Key.Escape, KeyModifiers.None, Cancel )],
+				OnKeyDown = e => { if ( e.Is( Key.Escape, KeyModifiers.None ) ) { Cancel(); return true; } return false; },
 			},
 		};
 		if ( _error.Value.Length > 0 )
@@ -132,13 +132,13 @@ internal sealed class HostFolderDialog : GuardedCell<HostFolderRequest>
 		cancel.Key = "cancel";
 		var choose = theme.BuildButton( isChecking ? "Checking…" : "Choose", Choose, !isChecking && path.Trim().Length > 0 );
 		choose.Key = "accept";
-		choose.BackgroundColor = theme.Accent.WithAlpha( 0.22 );
+		choose.BackgroundColor = theme.Accent.WithOpacity( 0.22 );
 		card.Add( new Row
 		{
 			Key = "buttons",
 			Margin = new Edges( theme.Spacing, 0, 0, 0 ),
 			Gap = theme.Spacing,
-			JustifyContent = JustifyContent.FlexEnd,
+			JustifyContent = JustifyContent.End,
 			Children = [cancel, choose],
 		} );
 
@@ -152,7 +152,7 @@ internal sealed class HostFolderDialog : GuardedCell<HostFolderRequest>
 			Height = Length.Percent( 100 ),
 			AlignItems = AlignItems.Center,
 			JustifyContent = JustifyContent.Center,
-			Scrim = Color.Black.WithAlpha( ScrimOpacity ),
+			Scrim = Color.Black.WithOpacity( ScrimOpacity ),
 			FocusScope = new FocusScopeOptions
 			{
 				Modal = true,
@@ -175,7 +175,7 @@ internal sealed class HostFolderDialog : GuardedCell<HostFolderRequest>
 			BorderColor = theme.Border,
 			BorderWidth = theme.BorderWidth,
 			BorderRadius = theme.Radius + 3,
-			BoxShadow = new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithAlpha( 0.35 ) },
+			BoxShadow = new BoxShadow { OffsetY = 6, Blur = 18, Color = Color.Black.WithOpacity( 0.35 ) },
 			Children = card,
 		};
 		PopupMotion.Apply( surface, _appear?.Value ?? 1, PopupMotion.DialogRise );
