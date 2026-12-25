@@ -64,6 +64,11 @@ internal sealed class TranscriptMarksView : GuardedCell<TranscriptMarksInput>
 	/// <summary>Defines the height of a line's click target in logical pixels, centered on the line.</summary>
 	private const int HitHeight = 8;
 
+	/// <summary>Defines the space kept free below the lines in logical pixels, which holds them out of the panel's rounded corner.</summary>
+	/// <remarks>Goo clips a panel's corners cheaply while one thing at most is painted over each. The lines of a long chat crowd the end of the
+	/// scrollbar, and two of them in the corner made Goo draw the whole panel into a layer of its own on every frame.</remarks>
+	private const int CornerClearance = 12;
+
 	/// <summary>Stores the prompt being read, the last one whose top is at or above the top of the view; empty for none.</summary>
 	private readonly State<string> _current = new( "" );
 
@@ -99,7 +104,7 @@ internal sealed class TranscriptMarksView : GuardedCell<TranscriptMarksInput>
 			Key = "transcript-marks",
 			Position = PositionType.Absolute,
 			Top = 0,
-			Bottom = 0,
+			Bottom = CornerClearance,
 			Right = 0,
 			Width = ViewStyle.TrackWidth,
 			Children = [.. marks.Select( mark => BuildLine( mark, mark.Key == current, mark.Key == hovered ) )],

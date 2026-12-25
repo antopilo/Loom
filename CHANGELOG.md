@@ -3,6 +3,13 @@
 Each release's section becomes its release notes: `scripts/installer.ps1` passes the section whose heading is the
 version being packed. Write for users: what changed for them, not how.
 
+## 0.4.47
+
+- **Very long chats scroll smoothly on a Mac.** A chat with hundreds of your messages dropped frames in a large window; it now scrolls about as
+  smoothly as a short one.
+- **Your Mac's screen can sleep again.** Loom kept the display awake for as long as it was open, which drained the battery. This came with
+  0.4.46, whose notes left it out.
+
 ## 0.4.46
 
 - **A project is one chat.** Click a project to open its coordinator and give it the work, one task or ten. It starts a thread for each,

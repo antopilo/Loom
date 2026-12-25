@@ -196,8 +196,8 @@ Causes and fixes:
    reasoning dims through its text colors.
 3. Tabs in code blocks show as four spaces.
 
-What remains is Goo's text shaping: it keeps no shaping cache, so every row that scrolls into view shapes all its text again
-(`TextShaping.ShapeUncached`), and its lock per glyph range (`TypefaceLease.Provider`) is a large share of that.
+Goo has since gained a shaping cache (`TextShaping.TryShapeWithCache`): on a Mac, rows that scroll into view for the first time and rows seen
+before now cost the same.
 
 ## Scrolling on a Mac
 
@@ -214,3 +214,18 @@ the GPU meanwhile, so the figures carry that contention.
 The transcript's top-fade shader alone cost about 9 ms per frame: it drew the whole transcript into a layer on every scroll frame. What remains is about
 2 ms of fixed cost per frame (loading and storing the whole target, and copying it into the swapchain image) and each frame waiting
 for a free frame slot; idle windows draw nothing, and an inactive window draws no caret.
+
+### One layer for a whole panel
+
+A long chat scrolled at 65 to 105 frames per second in a full-size window (2960×1800 pixels, 400 prompts) while chats of 60 and 150 prompts reached 119.
+Goo clips a container's rounded corners for free while at most one thing is painted over each corner; with two it draws the whole container into a
+layer and composes it (`VulkanSceneCompiler.RoundedCornerOverlapRequiresLayer`), and inside a layer it neither clears opaque interiors nor skips
+covered boxes. The transcript's prompt marks, 6×2 pixels each, crowd the scrollbar's end in a long chat, and two of them in the panel's corner did
+this to the whole chat panel. `TranscriptMarksView` now ends its lines above the corner:
+
+| 400 prompts, 12 runs of 5 s each | Before | After |
+|---|---|---|
+| Frames per second (mean) | 80 | 114 |
+| Frames over 17 ms, per run | 77 | 18 |
+
+Keep small overlays, such as marks, badges and buttons, out of a panel's corners.
