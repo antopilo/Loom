@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-Publishes a Loom release to GitHub: the app, and the modules whose version is new.
+Publishes a Loom release to its Forgejo repository: the app, and the modules whose version is new.
 
 .DESCRIPTION
-Builds the installer with scripts/installer.ps1 and uploads it as the GitHub release v<Version>,
+Builds the installer with scripts/installer.ps1 and uploads it as the Forgejo release v<Version>,
 where installed copies of Loom find it through Velopack. The latest earlier release is downloaded
 first, so vpk also builds a small delta package from it. On a Mac it builds and uploads the macOS
 packages (Velopack's osx channel) and the disk image Loom-osx.dmg into the same release, beside the
@@ -22,8 +22,8 @@ users with the next app release; the script warns when Core changed since then.
 To publish a module, raise <Version> in Modules/<Name>/Lokn.Modules.<Name>.csproj.
 To publish the app, raise <Version> in Lokn.csproj.
 
-Needs a GitHub token that can write to the repository: -Token, else $env:GITHUB_TOKEN, else the
-one Git's credential manager keeps for github.com. Refuses to run with uncommitted or unpushed
+Needs a Forgejo token that can write to the repository: -Token, else $env:FORGEJO_TOKEN, else the
+one Git's credential helper keeps for the repository's host. Refuses to run with uncommitted or unpushed
 changes, because the release is tagged at the pushed commit. -DryRun builds everything and lists
 what would be published, without uploading.
 
@@ -31,7 +31,7 @@ Needs $env:LOOM_SERVICE_URL, the address of Loom's account service: it is not in
 the Account module takes it from that variable when it is built. In CI it is the repository secret
 of the same name. A build without it has no account and cannot share pages as links.
 
-.github/workflows/release.yml runs this script on GitHub Actions when a v<Version> tag is pushed,
+.forgejo/workflows/release.yml runs this script on Forgejo Actions when a v<Version> tag is pushed,
 or from "Run workflow". There the checkout is the commit to release, and a pushed tag must match
 <Version> in Lokn.csproj.
 
@@ -47,9 +47,9 @@ pwsh scripts/release.ps1
 pwsh scripts/release.ps1 -ModulesOnly
 #>
 param(
-	# The GitHub repository installed copies of Loom update from; the Update source setting's default.
-	[string] $Repository = 'https://github.com/antopilo/Loom',
-	# A GitHub token with write access. Defaults to $env:GITHUB_TOKEN, then Git's stored credential.
+	# The Forgejo repository installed copies of Loom update from; the Update source setting's default.
+	[string] $Repository = 'https://git.antopilo.dev/antopilo/Loom',
+	# A Forgejo token with write access. Defaults to $env:FORGEJO_TOKEN, then Git's stored credential.
 	[string] $Token,
 	# Publishes module updates only, not the app.
 	[switch] $ModulesOnly,
@@ -60,8 +60,9 @@ param(
 . "$PSScriptRoot/common.ps1"
 
 $Version = Get-LoknVersion
-$slug = ( [uri]$Repository ).AbsolutePath.Trim( '/' ) -replace '\.git$', ''
-$api = "https://api.github.com/repos/$slug"
+$repositoryUri = [uri]$Repository
+$slug = $repositoryUri.AbsolutePath.Trim( '/' ) -replace '\.git$', ''
+$api = "$( $repositoryUri.GetLeftPart( [UriPartial]::Authority ) )/api/v1/repos/$slug"
 $output = "$RepoRoot/artifacts/release"
 # Each platform's app releases are a Velopack channel, and its module updates have their own index and file names.
 $runtime = Get-LoknRuntime
@@ -76,8 +77,8 @@ function Stop-Release( [string] $Reason )
 	exit 1
 }
 
-# Calls the GitHub API; returns null for 404, so a missing release reads as absent.
-function Invoke-GitHub( [string] $Method, [string] $Uri, [object] $Body )
+# Calls the Forgejo API; returns null for 404, so a missing release reads as absent.
+function Invoke-Forgejo( [string] $Method, [string] $Uri, [object] $Body )
 {
 	$arguments = @{ Method = $Method; Uri = $Uri; Headers = $script:headers }
 	if ( $Body )
@@ -101,8 +102,14 @@ function Invoke-GitHub( [string] $Method, [string] $Uri, [object] $Body )
 	}
 }
 
+# Adds a file to a release as an asset named $Name.
+function Add-ReleaseAsset( [object] $Release, [string] $Name, [string] $Path )
+{
+	Invoke-RestMethod -Method Post -Uri "$api/releases/$( $Release.id )/assets?name=$( [uri]::EscapeDataString( $Name ) )" -Headers $script:headers -Form @{ attachment = Get-Item $Path } | Out-Null
+}
+
 # A release is tagged at the pushed commit, so it must hold exactly what is committed and pushed.
-# On GitHub Actions the checkout is that commit, often a detached tag with no upstream to compare.
+# In Forgejo Actions (which sets GITHUB_ACTIONS like GitHub) the checkout is that commit, often a detached tag with no upstream to compare.
 $isCi = $env:GITHUB_ACTIONS -eq 'true'
 if ( -not $DryRun )
 {
@@ -134,26 +141,26 @@ if ( -not $env:LOOM_SERVICE_URL -and -not $DryRun )
 
 if ( -not $Token )
 {
-	$Token = $env:GITHUB_TOKEN
+	$Token = $env:FORGEJO_TOKEN
 }
 
 if ( -not $Token )
 {
-	# Git's credential manager keeps the token Git pushes with; never ask for one interactively here.
+	# Git's credential helper keeps the token Git pushes with; never ask for one interactively here.
 	$env:GCM_INTERACTIVE = 'never'
 	$env:GIT_TERMINAL_PROMPT = '0'
-	$Token = ( "protocol=https`nhost=github.com`n`n" | git credential fill 2>$null | Where-Object { $_ -like 'password=*' } ) -replace '^password=', ''
+	$Token = ( "protocol=https`nhost=$( $repositoryUri.Host )`n`n" | git credential fill 2>$null | Where-Object { $_ -like 'password=*' } ) -replace '^password=', ''
 }
 
 if ( -not $Token -and -not $DryRun )
 {
-	Stop-Release 'no GitHub token; pass -Token or set GITHUB_TOKEN'
+	Stop-Release 'no Forgejo token; pass -Token or set FORGEJO_TOKEN'
 }
 
-$script:headers = @{ Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+$script:headers = @{ Accept = 'application/json' }
 if ( $Token )
 {
-	$script:headers.Authorization = "Bearer $Token"
+	$script:headers.Authorization = "token $Token"
 }
 
 Push-Location $RepoRoot
@@ -169,7 +176,7 @@ try
 	if ( -not $ModulesOnly )
 	{
 		# The other platform may have released this version already; its release takes this platform's packages too.
-		$existing = if ( $Token ) { Invoke-GitHub Get "$api/releases/tags/v$Version" }
+		$existing = if ( $Token ) { Invoke-Forgejo Get "$api/releases/tags/v$Version" }
 		if ( $existing -and ( @( $existing.assets.name ) -contains "releases.$channel.json" ) )
 		{
 			# A release made on a PC pushes its tag, which starts the workflow again; that run has nothing to do.
@@ -190,7 +197,7 @@ try
 		New-Item -ItemType Directory $output | Out-Null
 		if ( $Token )
 		{
-			dotnet vpk download github --repoUrl $Repository --token $Token --outputDir $output | Out-Null
+			dotnet vpk download gitea --repoUrl $Repository --token $Token --outputDir $output | Out-Null
 			if ( $LASTEXITCODE -ne 0 )
 			{
 				Write-Warning 'No earlier release was downloaded, so this release has no delta package.'
@@ -205,7 +212,7 @@ try
 
 		if ( -not $DryRun )
 		{
-			dotnet vpk upload github --repoUrl $Repository --token $Token --outputDir $output --merge --publish --releaseName "Loom $Version" --tag "v$Version" --targetCommitish ( git -C $RepoRoot rev-parse HEAD )
+			dotnet vpk upload gitea --repoUrl $Repository --token $Token --outputDir $output --merge --publish --releaseName "Loom $Version" --tag "v$Version" --targetCommitish ( git -C $RepoRoot rev-parse HEAD )
 			if ( $LASTEXITCODE -ne 0 )
 			{
 				Stop-Release 'vpk upload failed'
@@ -214,9 +221,7 @@ try
 			# vpk uploads Velopack's packages only; the disk image goes beside them.
 			if ( $IsMacOS )
 			{
-				$appRelease = Invoke-GitHub Get "$api/releases/tags/v$Version"
-				$imageUpload = $appRelease.upload_url -replace '\{.*\}$', ''
-				Invoke-RestMethod -Method Post -Uri "$( $imageUpload )?name=Loom-osx.dmg" -Headers $script:headers -InFile "$output/Loom-osx.dmg" -ContentType 'application/octet-stream' | Out-Null
+				Add-ReleaseAsset ( Invoke-Forgejo Get "$api/releases/tags/v$Version" ) 'Loom-osx.dmg' "$output/Loom-osx.dmg"
 			}
 		}
 	}
@@ -246,16 +251,13 @@ finally
 }
 
 # The modules: read the published index, then add every module whose version it lacks.
-$release = if ( $Token ) { Invoke-GitHub Get "$api/releases/tags/modules" }
+$release = if ( $Token ) { Invoke-Forgejo Get "$api/releases/tags/modules" }
 $indexAsset = $release.assets | Where-Object name -EQ $indexName
 $published = @()
 if ( $indexAsset )
 {
 	$file = New-TemporaryFile
-	# The asset's bytes, not its description; the same headers with Accept replaced.
-	$download = $script:headers.Clone()
-	$download.Accept = 'application/octet-stream'
-	Invoke-WebRequest -Uri $indexAsset.url -Headers $download -OutFile $file
+	Invoke-WebRequest -Uri $indexAsset.browser_download_url -Headers $script:headers -OutFile $file
 	$published = @( ( Get-Content $file -Raw | ConvertFrom-Json ).modules | Where-Object { $_ } )
 	Remove-Item $file
 }
@@ -291,7 +293,7 @@ if ( $new.Count -gt 0 -and -not $DryRun )
 {
 	if ( -not $release )
 	{
-		$release = Invoke-GitHub Post "$api/releases" @{
+		$release = Invoke-Forgejo Post "$api/releases" @{
 			tag_name = 'modules'
 			name = 'Module updates'
 			prerelease = $true
@@ -299,10 +301,9 @@ if ( $new.Count -gt 0 -and -not $DryRun )
 		}
 	}
 
-	$upload = $release.upload_url -replace '\{.*\}$', ''
 	foreach ( $module in $new )
 	{
-		Invoke-RestMethod -Method Post -Uri "$( $upload )?name=$( $module.file )" -Headers $script:headers -InFile $module.path -ContentType 'application/octet-stream' | Out-Null
+		Add-ReleaseAsset $release $module.file $module.path
 	}
 
 	# The index lists every published version, old ones too, so an older Loom still finds a module version that fits it.
@@ -310,10 +311,10 @@ if ( $new.Count -gt 0 -and -not $DryRun )
 	@{ modules = @( $published ) + @( $new | Select-Object name, version, file, sha256, app ) } | ConvertTo-Json -Depth 5 | Set-Content $index -NoNewline
 	if ( $indexAsset )
 	{
-		Invoke-RestMethod -Method Delete -Uri $indexAsset.url -Headers $script:headers | Out-Null
+		Invoke-RestMethod -Method Delete -Uri "$api/releases/$( $release.id )/assets/$( $indexAsset.id )" -Headers $script:headers | Out-Null
 	}
 
-	Invoke-RestMethod -Method Post -Uri "$( $upload )?name=$indexName" -Headers $script:headers -InFile $index -ContentType 'application/json' | Out-Null
+	Add-ReleaseAsset $release $indexName $index
 	Remove-Item $index
 }
 

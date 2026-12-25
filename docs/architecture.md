@@ -379,7 +379,7 @@ An installed Loom updates itself and its modules separately, from one feed. Loom
 build takes no updates.
 
 ```text
-feed (Update source setting; default: the GitHub repository)
+feed (Update source setting; default: the Forgejo repository git.antopilo.dev/antopilo/Loom)
 ├─ releases v0.2.0, v0.3.0 …            app: Velopack packages, read by AppUpdater
 └─ release "modules" (pre-release)      modules: modules.json + Lokn.Modules.<Name>-<version>.dll,
                                         and for macOS modules-osx.json + Lokn.Modules.<Name>-<version>-osx.dll
@@ -389,7 +389,7 @@ feed (Update source setting; default: the GitHub repository)
 %LOCALAPPDATA%\Loom\module-updates\staged\   downloaded, waiting for Apply now or the next start
 ```
 
-On macOS Velopack's release channel is `osx` beside Windows' `win` in the same GitHub release, an app update
+On macOS Velopack's release channel is `osx` beside Windows' `win` in the same release, an app update
 replaces `Loom.app` whole, and module updates live beside Velopack's downloads, in
 `~/Library/Caches/velopack/Loom/module-updates`, since writing into the signed bundle would break its signature.
 A Mac reads its own module index, `modules-osx.json`, because a module can build differently per platform.
@@ -398,8 +398,8 @@ Velopack restores no extended attributes, so after an update `codesign --verify`
 
 `UpdatesModule` (`Shell/Updates/`) checks 30 seconds after startup and then every 6 hours while
 **Check for updates automatically** (`updates.automatic`) is on; **Updates: check for updates**
-checks now and always says what it found. **Update source** (`updates.source`) takes a GitHub
-repository, a web address or a folder (`UpdateFeed`); blank turns updates off.
+checks now and always says what it found. **Update source** (`updates.source`) takes a GitHub or
+Forgejo repository, a web address or a folder (`UpdateFeed`); blank turns updates off.
 
 - **App.** `AppUpdater` downloads a new release with Velopack and posts **Restart now**, which
   closes the window normally, so state is saved, and lets Velopack replace the files and start

@@ -67,7 +67,7 @@ running Lokn has the Release output locked.
 | Publish a self-contained build for other PCs (`artifacts\publish\win-x64`; on a Mac the signed `artifacts/publish/osx-arm64/Loom.app`) | `pwsh scripts/publish.ps1` |
 | Build the Windows installer (`artifacts\installer\Loom-win-Setup.exe`; on a Mac `Loom-osx-Setup.pkg` and `Loom-osx.dmg`; raise `<Version>` in `Lokn.csproj` and add its `CHANGELOG.md` section first) | `pwsh scripts/installer.ps1` |
 | See what a release would publish, without uploading | `pwsh scripts/release.ps1 -DryRun` |
-| Publish the app and new module versions to GitHub (`-ModulesOnly` for modules alone; needs `LOOM_SERVICE_URL`, the account service's address, which is never committed) | `pwsh scripts/release.ps1` |
+| Publish the app and new module versions to the Forgejo repository (`-ModulesOnly` for modules alone; needs `LOOM_SERVICE_URL`, the account service's address, which is never committed) | `pwsh scripts/release.ps1` |
 | Run the default checks | `pwsh scripts/check.ps1` |
 | Run chosen suites | `pwsh scripts/check.ps1 -Suite worktrees,hotload` |
 | Start Lokn when it is not running | `pwsh scripts/run.ps1` |
@@ -117,9 +117,9 @@ their running app, or their users' copies of Loom:
   a detached process, because an agent inside a Lokn chat is stopped when Lokn
   closes; the outcome is written to `%TEMP%\Lokn\restart.log`.
 - **Releasing.** `release.ps1` without `-DryRun`, a pushed `v*` tag, or running the
-  Release workflow publishes to GitHub, and installed copies of Loom download what it
-  publishes. CI (`.github/workflows/ci.yml`) runs the `default` and `features` suites on
-  every push to `main` and every pull request.
+  Release workflow publishes to the Forgejo repository (`git.antopilo.dev/antopilo/Loom`), and installed
+  copies of Loom download what it publishes. CI (`.forgejo/workflows/ci.yml`) runs the `default` and
+  `features` suites on every push to `main` and every pull request.
 
 What a change needs before it is live:
 

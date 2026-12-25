@@ -11,7 +11,7 @@ namespace Lokn;
 internal sealed class UpdatesModule( ModuleHost host ) : ILoknModule
 {
 	/// <summary>Defines the feed releases are published to.</summary>
-	internal const string DefaultSource = "https://github.com/antopilo/Loom";
+	internal const string DefaultSource = "https://git.antopilo.dev/antopilo/Loom";
 
 	/// <summary>Defines the wait after startup before the first background check, so startup stays quick.</summary>
 	private static readonly TimeSpan _firstCheck = TimeSpan.FromSeconds( 30 );
@@ -28,7 +28,7 @@ internal sealed class UpdatesModule( ModuleHost host ) : ILoknModule
 	/// <summary>Defines where Loom looks for new versions.</summary>
 	internal static readonly Setting<string> Source = new(
 		"updates.source", "Update source",
-		"Where Loom looks for new versions: a GitHub repository, a web address or a folder. Leave it blank to turn updates off.",
+		"Where Loom looks for new versions: a GitHub or Forgejo repository, a web address or a folder. Leave it blank to turn updates off.",
 		DefaultSource, "Updates" );
 
 	/// <summary>Stores the application updater.</summary>

@@ -22,7 +22,7 @@ public sealed record PushSubscription( string Endpoint, string P256dh, string Au
 public sealed class PushService : IHostService, IDisposable
 {
 	/// <summary>The contact the VAPID token names. Apple's push service refuses a <c>localhost</c> contact (<c>BadJwtToken</c>), so it is Loom's page.</summary>
-	public const string Subject = "https://github.com/antopilo/Loom";
+	public const string Subject = "https://git.antopilo.dev/antopilo/Loom";
 
 	/// <summary>The name of the subscriptions file, in the VAPID key's folder.</summary>
 	public const string SubscriptionsFile = "push-subscriptions.json";
