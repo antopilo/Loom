@@ -13,7 +13,7 @@ namespace Lokn.Modules.Conversations;
 /// in its host's <see cref="ChatSession"/>, which stops once no panel shows it and it is idle. A paired host's chat whose host has not
 /// sent its chats yet waits in the panel, which loads it once they arrive.
 /// </remarks>
-internal sealed class ConversationPanel( PanelContext context, ConversationsModule module, Func<PanelContext, ChatHost, Guid, PanelContent> create ) : PanelContent
+internal sealed class ConversationPanel( PanelContext context, ConversationsModule module, Func<PanelContext, ChatHost, Guid, PanelContent> create ) : PanelContent, ICompactNavigation
 {
 	/// <summary>Rebuilds the panel when it switches conversation.</summary>
 	private readonly State<int> _version = new( 0 );
@@ -64,6 +64,33 @@ internal sealed class ConversationPanel( PanelContext context, ConversationsModu
 
 	/// <summary>Gets the host the panel works on: the shown or awaited chat's, else, for Home, the host the user is on.</summary>
 	public override string? HostId => Chat?.HostId ?? Waiting?.Host ?? context.App.Hosts.Current.Id;
+
+	/// <summary>Gets what the phone's navigation bar names: a subagent shown over its chat, the shown chat, or New chat for Home; it reads the switch
+	/// state, so the bar follows the panel switching conversation.</summary>
+	public string? CompactTitle
+	{
+		get
+		{
+			_ = _version.Value;
+			if ( _subagent is { } subagent )
+				return subagent.Session.AgentId;
+			return Content is ICompactNavigation shown ? shown.CompactTitle : IsEmpty ? "New chat" : null;
+		}
+	}
+
+	/// <summary>Gets the chat a subagent shown over it returns to, or null when back leaves the panel.</summary>
+	public string? CompactBackTitle => _subagent is { } subagent ? subagent.Session.ParentTitle : null;
+
+	/// <summary>Returns from a subagent to its chat; anything else leaves the panel.</summary>
+	/// <returns>Whether a subagent was shown.</returns>
+	public bool GoBackCompact()
+	{
+		if ( _subagent is null )
+			return false;
+
+		context.Run( HideSubagent );
+		return true;
+	}
 
 	/// <summary>Builds the shown conversation, the wait for it, or Home; each is keyed apart so nothing carries over when the panel switches.</summary>
 	public override Blob Build()

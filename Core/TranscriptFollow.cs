@@ -26,6 +26,11 @@ internal sealed class TranscriptFollow
 	/// <summary>Reports whether the transcript is pinned to its newest message, subscribing the building view.</summary>
 	public bool IsFollowing => _isFollowing.Value;
 
+	/// <summary>Reports whether the transcript is pinned to its newest message without subscribing the building view, for a value only layout acts
+	/// on, such as the transcript list's follow flag: it follows the end only with a new build or while already at the end, so a value one build old
+	/// is safe there, and the chat does not rebuild each time the reader leaves or reaches the end.</summary>
+	public bool IsFollowingNow { get; private set; } = true;
+
 	/// <summary>Resumes following and jumps to the newest message.</summary>
 	/// <remarks>
 	/// An animated scroll aims at the end it saw when it started; a prompt's echo arriving a frame later grows the
@@ -33,7 +38,7 @@ internal sealed class TranscriptFollow
 	/// </remarks>
 	public void ScrollToEnd()
 	{
-		_isFollowing.Value = true;
+		SetFollowing( true );
 		Handle.JumpTo( null, Handle.ScrollRange.Y );
 	}
 
@@ -61,10 +66,17 @@ internal sealed class TranscriptFollow
 		var range = metrics.ScrollRange.Y;
 		_aimedEnd = offset > _offset ? Math.Min( _aimedEnd, range ) : range;
 		if ( metrics.IsAtEndY || (offset > _offset && offset >= _aimedEnd - 1) )
-			_isFollowing.Value = true;
+			SetFollowing( true );
 		else if ( _offset - offset > Math.Max( 0, _range - range ) + 1 )
-			_isFollowing.Value = false;
+			SetFollowing( false );
 		_offset = offset;
 		_range = range;
+	}
+
+	/// <summary>Sets whether the transcript follows its end, in the state views read and in <see cref="IsFollowingNow"/>.</summary>
+	private void SetFollowing( bool value )
+	{
+		IsFollowingNow = value;
+		_isFollowing.Value = value;
 	}
 }

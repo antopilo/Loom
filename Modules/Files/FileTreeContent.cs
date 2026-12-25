@@ -124,47 +124,65 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 	{
 		_ = _version.Value;
 		var theme = Theme.Current;
+		var isCompact = _context.App.IsCompact;
 		// The tree shows the open session's folder when that session is on the tree's host. Without one, a tree on This PC shows the folder Lokn runs in,
-		// the same one a new terminal starts in, and a tree on a paired host shows none, as that folder is not on its disk. A hidden tree keeps its folder,
-		// so it never lists or watches the folders of sessions it is not shown in.
-		var next = _context.WorkingFolder ?? (_context.Host.IsLocal ? Environment.CurrentDirectory : null);
+		// the same one a new terminal starts in, and a tree on a paired host its user's home folder, where a new terminal there starts too. A folder the
+		// user went to (Up, Show this folder) shows instead until the session's folder changes. A hidden tree keeps its folder, so it never lists or
+		// watches the folders of sessions it is not shown in.
+		var working = _context.WorkingFolder ?? (_context.Host.IsLocal ? Environment.CurrentDirectory : _context.Host.Home);
+		if ( _browsed is not null && !string.Equals( working, _browsedFrom, StringComparison.OrdinalIgnoreCase ) )
+			_browsed = null;
+		var next = _browsed ?? working;
 		if ( !string.Equals( next, _root, StringComparison.OrdinalIgnoreCase ) && (_root is null || _context.App.Panels.IsShown( _context.Id )) )
-			UpdateRoot( next );
+			UpdateRoot( next, isWorking: _browsed is null && (_context.WorkingFolder is not null || _context.Host.IsLocal) );
 		var root = _root;
 
 		var modes = ListModes();
 		var mode = FindSelectedMode( modes );
 		var name = root is null ? "Files" : HostPath.GetFileName( HostPath.TrimEndingDirectorySeparator( root ) ) is { Length: > 0 } leaf ? leaf : root;
+		var isFiles = mode.Key == FileTreeMode.FilesKey;
 		var header = new Row
 		{
 			Key = "header",
 			AlignItems = AlignItems.Center,
 			Gap = theme.Spacing,
-			Height = RowHeight + theme.Spacing * 2,
+			Height = ItemHeight + theme.Spacing * 2,
 			Padding = new Edges( 0, theme.Spacing, 0, theme.Spacing * 1.5 ),
 			Children =
 			[
+				// On a phone the tree has the whole screen: Up shows the folder above, as a file browser does.
+				.. isCompact && isFiles && root is not null && HostPath.GetDirectoryName( root ) is { } parent
+					? [BuildIconButton( UpGlyph, "Up to the folder above", () => Browse( parent ), isText: true )]
+					: Array.Empty<Blob>(),
 				new Text { Content = FolderGlyph, FontFamily = IconFont, FontSize = 14, Color = theme.Muted, FlexShrink = 0 },
-				new Text { Content = name, FontWeight = 600, FlexGrow = 1, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
+				isCompact && isFiles && root is not null
+					? BuildPathField( name, root )
+					: new Text { Content = name, FontWeight = 600, FlexGrow = 1, FlexShrink = 1, MinWidth = 0, TextWrap = TextWrap.NoWrap, TextTrimming = TextTrimming.Ellipsis },
 				// Header buttons act on the tree, so they show in the Files mode and in modes that ask for them.
-				.. mode.Key == FileTreeMode.FilesKey || mode.ShowsButtons
+				.. isFiles || mode.ShowsButtons
 					? _context.App.Extensions.Get<FileTreeButton>( FileTreeButton.Point ).Select( BuildContributedButton )
 					: [],
-				BuildIconButton( CollapseGlyph, "Hide files", () => _context.App.Panels.Close( _context.Id ) ),
+				// A phone has no terminal beside the tree, so the tree opens one in its folder.
+				.. isCompact && isFiles && root is not null && HasTerminal
+					? [BuildIconButton( TerminalGlyph, "Open a terminal here", () => OpenTerminal( root ) )]
+					: Array.Empty<Blob>(),
+				// A phone leaves the tree with its back button, which keeps it open with its folders as they were.
+				.. isCompact ? Array.Empty<Blob>() : [BuildIconButton( CollapseGlyph, "Hide files", () => _context.App.Panels.Close( _context.Id ) )],
 			],
 		};
 
 		Blob body;
-		if ( mode.Key != FileTreeMode.FilesKey )
+		if ( !isFiles )
 			body = BuildModeBody( mode, name );
 		else
 		{
+			var height = ItemHeight;
 			body = root is null
 				? new Text { Key = "empty", Content = "Open a project to see its files.", Color = theme.Muted, Padding = theme.Spacing * 2 }
 				: new Virtual
 				{
 					Key = "rows",
-					Source = new MeasuredRowsSource<TreeRow>( ComputeRows( root ), BuildRow, static _ => RowHeight, FollowEnd: false ),
+					Source = new MeasuredRowsSource<TreeRow>( ComputeRows( root ), BuildRow, _ => height, FollowEnd: false ),
 					AccessibilityName = $"{name} files",
 					FlexGrow = 1,
 					MinWidth = 0,
@@ -257,7 +275,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 		_ => "",
 	};
 
-	/// <summary>Builds one row: the chevron and icon of a folder or the icon of a file, then the name.</summary>
+	/// <summary>Builds one row: the chevron and icon of a folder or the icon of a file, then the name; on a phone a long press opens its menu.</summary>
 	private Button BuildRow( TreeRow row )
 	{
 		var theme = Theme.Current;
@@ -270,10 +288,12 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 			else
 				OpenFile( entry.Path );
 		} );
+		var hasMenu = string.Equals( entry.Path, _menuPath, StringComparison.OrdinalIgnoreCase );
 		return new Button
 		{
 			Key = entry.Path,
-			Height = RowHeight,
+			Handle = hasMenu ? _menuRow : null,
+			Height = ItemHeight,
 			FlexShrink = 0,
 			FlexDirection = FlexDirection.Row,
 			JustifyContent = JustifyContent.FlexStart,
@@ -294,6 +314,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 			],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
+			Gestures = GetRowGestures( entry.Path ),
 			Children =
 			[
 				new Text { Content = entry.IsFolder ? isOpen ? OpenChevron : ClosedChevron : "", FontFamily = IconFont, FontSize = 9, Width = 10, Color = theme.Muted, FlexShrink = 0 },
@@ -314,6 +335,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 					: entry.IsFolder
 						? [new Container { Width = 6, Height = 6, BorderRadius = 3, BackgroundColor = nameColor, FlexShrink = 0 }]
 						: [new Text { Content = ComputeLetter( marked ), Color = nameColor, FontSize = Theme.Current.FontSize - 2, FlexShrink = 0 }],
+				.. hasMenu ? [BuildRowMenu( entry )] : Array.Empty<Blob>(),
 			],
 		};
 	}
@@ -341,16 +363,16 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 		return button;
 	}
 
-	/// <summary>Builds a small icon button for the header.</summary>
-	private Button BuildIconButton( string glyph, string name, Action action )
+	/// <summary>Builds a small icon button for the header: a glyph of the icon font, or of the text font when <paramref name="isText"/> is set.</summary>
+	private Button BuildIconButton( string glyph, string name, Action action, bool isText = false )
 	{
 		var theme = Theme.Current;
 		void Run() => _context.Run( action );
 		return new Button
 		{
 			Key = name,
-			Width = RowHeight,
-			Height = RowHeight,
+			Width = ItemHeight,
+			Height = ItemHeight,
 			FlexShrink = 0,
 			AlignItems = AlignItems.Center,
 			JustifyContent = JustifyContent.Center,
@@ -362,7 +384,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 			KeyBindings = [new( Key.Enter, KeyModifiers.None, Run ), new( Key.Space, KeyModifiers.None, Run )],
 			HoverStyle = new Style { BackgroundColor = theme.Hover },
 			FocusStyle = new Style { BackgroundColor = theme.Hover },
-			Children = [new Text { Content = glyph, FontFamily = IconFont, FontSize = 13, Color = theme.Muted }],
+			Children = [new Text { Content = glyph, FontFamily = isText ? theme.FontFamily : IconFont, FontSize = isText ? theme.FontSize + 2 : 13, Color = theme.Muted }],
 		};
 	}
 
@@ -444,7 +466,10 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 	}
 
 	/// <summary>Shows another folder: forgets the old listings and follows changes under the new one.</summary>
-	private void UpdateRoot( string? root )
+	/// <param name="root">The folder, or null for none.</param>
+	/// <param name="isWorking">Whether it is the folder worked in, whose changes are followed at every depth; another, such as a paired host's home folder
+	/// or a folder the user went to, is followed only at its top, so a large folder does not stream every change below it.</param>
+	private void UpdateRoot( string? root, bool isWorking )
 	{
 		_root = root;
 		_open.Clear();
@@ -455,6 +480,8 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 		_folderStates = new( StringComparer.OrdinalIgnoreCase );
 		_filter = null;
 		_kept = [];
+		_rowGestures.Clear();
+		_menuPath = null;
 		_watcher?.Dispose();
 		_watcher = null;
 		if ( root is null )
@@ -462,7 +489,7 @@ internal sealed partial class FileTreeContent : PanelContent, IFileTreeView
 
 		try
 		{
-			_watcher = _context.Workspace.Watch( root, recursive: true, MarkChanged );
+			_watcher = _context.Workspace.Watch( root, recursive: isWorking, MarkChanged );
 		}
 		catch ( DirectoryNotFoundException )
 		{

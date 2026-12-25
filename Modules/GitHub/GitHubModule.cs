@@ -30,16 +30,14 @@ public sealed class GitHubModule : ILoknModule
 	/// <summary>Gets the display name.</summary>
 	public string Title => "GitHub";
 
-	/// <summary>Registers the settings, the dashboard panel with its automatic palette command, the kinds of notification it posts, and the Pull
-	/// requests card of a project's brief.</summary>
+	/// <summary>Registers the settings, the dashboard panel with its automatic palette command, and the kinds of notification it posts.</summary>
 	public void Register( ModuleBuilder builder )
 	{
 		builder
 			.Setting( Repositories )
 			.Setting( RefreshSeconds )
 			.Panel( "dashboard", "Pull Requests", context => new GitHubContent( context,
-				_watcher ?? throw new InvalidOperationException( "The GitHub module is not running." ) ) )
-			.Contribute( BriefSection.Point, GitHubBrief.Create( () => _watcher ) );
+				_watcher ?? throw new InvalidOperationException( "The GitHub module is not running." ) ) );
 		// The notification feed draws GitHub's updates with its mark and summarizes them, such as "3 checks passed", without knowing GitHub.
 		foreach ( var kind in GitHubKinds.All )
 			builder.Contribute( NotificationKind.Point, kind );

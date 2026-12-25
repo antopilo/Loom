@@ -132,9 +132,11 @@ public sealed partial class ChatContent
 		button.FlexDirection = FlexDirection.Row;
 		button.AlignItems = AlignItems.Center;
 		button.Gap = theme.Spacing / 2;
-		button.Height = ChipRadius * 2;
+		// A finger's height on a phone, where the chip is the only way to the file and the read's output.
+		var radius = IsCompact ? CompactMetrics.TouchTarget / 2.0 : ChipRadius;
+		button.Height = radius * 2;
 		button.Padding = new Edges( 0, theme.Spacing );
-		button.BorderRadius = ChipRadius;
+		button.BorderRadius = radius;
 		button.BorderWidth = 0;
 		button.BackgroundColor = theme.Raised;
 		button.MinWidth = 0;
@@ -228,6 +230,14 @@ public sealed partial class ChatContent
 		};
 		if ( job.Length == 0 && ComputeToolTimes( id ) is var (started, ended) && status != "Requested" )
 			footer.Add( Cell.Mount<ToolClockInput, ToolClock>( "clock", new( started, ended ) ) );
+		// A phone cannot hover the output for its Copy button, so the footer offers it.
+		if ( IsCompact && job.Length == 0 && result is { } copied && TerminalText.BuildPlain( ComputeResultText( copied ) ).TrimEnd() is { Length: > 0 } text )
+		{
+			footer.Add( new Container { FlexGrow = 1 } );
+			var copy = BuildRailButton( "Copy output", () => CopyText( text ) );
+			copy.Key = "copy-output";
+			footer.Add( copy );
+		}
 		// A new outcome, such as Running turning into Done, enters again.
 		box.Add( BuildEntering( key + ":outcome:" + word, new Row
 		{

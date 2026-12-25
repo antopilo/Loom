@@ -3,10 +3,12 @@ using Lokn.Core;
 
 namespace Lokn.Modules.Workspaces;
 
-/// <summary>Builds the sidebar's header: small icon buttons beside the host, the wide New chat button and the square Search button.</summary>
+/// <summary>Builds the sidebar's header: small icon buttons beside the host, the wide New chat button and the square Search button; on a phone, bar buttons
+/// in the accent color, the compose button and the search field (<see cref="BuildComposeButton"/>, <see cref="BuildSearchField"/>).</summary>
 public sealed partial class SidebarRows
 {
-	/// <summary>Builds an icon button of the header, always shown, such as New project; an active one is highlighted.</summary>
+	/// <summary>Builds an icon button of the header, always shown, such as New project; an active one is highlighted. On a phone it is a bar button: a
+	/// larger glyph in the accent color on a square touch target that dims while pressed.</summary>
 	/// <param name="glyph">The icon, a Segoe Fluent Icons code point.</param>
 	/// <param name="accessibilityName">What the button does, such as "New project".</param>
 	/// <param name="action">Runs on a click.</param>
@@ -15,6 +17,14 @@ public sealed partial class SidebarRows
 	{
 		var button = BuildIconButton( glyph, accessibilityName, action );
 		button.Key = $"header:{accessibilityName}";
+		if ( context.App.IsCompact )
+		{
+			ApplyBarButton( button );
+			var icon = BuildIcon( glyph );
+			icon.FontSize = CompactGlyphSize;
+			icon.Color = Theme.Current.Accent;
+			button.Children = [icon];
+		}
 		if ( isActive )
 			button.BackgroundColor = Theme.Current.Hover;
 		return button;

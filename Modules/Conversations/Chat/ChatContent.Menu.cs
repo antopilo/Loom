@@ -1,13 +1,14 @@
 using System.Text;
 using System.Text.Json;
 using Goo;
+using Goo.Gestures;
 using Lokn.Core;
 using Lokn.Modules.Conversations;
 using Lokn.Modules.Markdown;
 
 namespace Lokn.Modules.Chat;
 
-/// <summary>Offers a right-click menu on each message bubble that copies its selection, text, Markdown, or code.</summary>
+/// <summary>Offers a right-click menu on each message bubble, a long press on a phone, that copies its selection, text, Markdown, or code.</summary>
 public sealed partial class ChatContent
 {
 	/// <summary>Defines the message menu's width in logical pixels.</summary>
@@ -34,6 +35,26 @@ public sealed partial class ChatContent
 		if ( pointer.Button == PointerButton.Secondary )
 			context.Run( () => OpenMessageMenu( part, pointer.WindowPosition ) );
 	};
+
+	/// <summary>Stores each bubble's long-press recognizer on a phone by message and first block, kept across rebuilds as Goo asks.</summary>
+	private readonly Dictionary<(Guid MessageId, int Start), GestureRecognizer[]> _messageGestures = [];
+
+	/// <summary>Gets a bubble's long-press recognizer on a phone, which opens its menu where the finger is, as a right click does on a desktop;
+	/// null on a desktop.</summary>
+	private GestureRecognizer[]? GetMessageGestures( TranscriptPart part )
+	{
+		if ( !IsCompact )
+			return null;
+
+		var key = (part.Message.Id, part.Start);
+		if ( !_messageGestures.TryGetValue( key, out var gestures ) )
+			_messageGestures[key] = gestures = [new LongPressGesture( press =>
+			{
+				if ( press.Phase == GesturePhase.Started )
+					context.Run( () => OpenMessageMenu( part, press.WindowPosition ) );
+			} )];
+		return gestures;
+	}
 
 	/// <summary>Opens a bubble's menu, capturing the selection before the menu takes focus, and rebuilds the rows involved.</summary>
 	/// <param name="part">The bubble's part.</param>
@@ -79,16 +100,21 @@ public sealed partial class ChatContent
 		var source = ComputeMessageSource( message );
 		var code = ComputeCodeBlocks( source );
 		var isMarkdown = message.Role == "assistant";
-		var entries = new List<MenuEntry>
+		var entries = new List<MenuEntry>();
+		// A finger selects no text to copy before the menu opens, so a phone's menu starts with the whole message.
+		if ( !IsCompact || menu.Selection.Length > 0 )
 		{
-			new MenuAction( "Copy", () => CopyText( menu.Selection ) ) { Shortcut = "Ctrl+C", IsEnabled = menu.Selection.Length > 0 },
-			new MenuSeparator(),
-			new MenuAction( "Copy message", () => CopyText( isMarkdown ? ComputePlainText( source ) : source ) ) { AccessKey = Key.M, IsEnabled = source.Length > 0 },
-		};
+			entries.Add( new MenuAction( "Copy", () => CopyText( menu.Selection ) ) { Shortcut = "Ctrl+C", IsEnabled = menu.Selection.Length > 0 } );
+			entries.Add( new MenuSeparator() );
+		}
+		// A phone has no keyboard to reach the entries by their keys, so its menu names none.
+		entries.Add( new MenuAction( "Copy message", () => CopyText( isMarkdown ? ComputePlainText( source ) : source ) ) { AccessKey = IsCompact ? null : Key.M, IsEnabled = source.Length > 0 } );
 		if ( isMarkdown )
-			entries.Add( new MenuAction( "Copy as Markdown", () => CopyText( source ) ) { AccessKey = Key.D, IsEnabled = source.Length > 0 } );
+			entries.Add( new MenuAction( "Copy as Markdown", () => CopyText( source ) ) { AccessKey = IsCompact ? null : Key.D, IsEnabled = source.Length > 0 } );
 		if ( code.Length > 0 )
-			entries.Add( new MenuAction( "Copy code blocks", () => CopyText( code ) ) { AccessKey = Key.B } );
+			entries.Add( new MenuAction( "Copy code blocks", () => CopyText( code ) ) { AccessKey = IsCompact ? null : Key.B } );
+		// On a phone the menu keeps inside the screen's margins rather than run off its edge from a finger near it.
+		var x = IsCompact ? Math.Max( 0, Math.Min( menu.At.X, _transcript.Handle.BorderBox.Width - MessageMenuWidth - ContentPadding ) ) : menu.At.X;
 
 		return new Container
 		{
@@ -100,7 +126,7 @@ public sealed partial class ChatContent
 			[
 				Cell.Mount<ContextMenuInput, ContextMenu>( "message-menu", new( _transcript.Handle, title + " message options", entries, () => context.Run( CloseMessageMenu ) )
 				{
-					AnchorRect = new ElementRect { X = menu.At.X, Y = menu.At.Y },
+					AnchorRect = new ElementRect { X = x, Y = menu.At.Y },
 					Width = MessageMenuWidth,
 				} ),
 			],

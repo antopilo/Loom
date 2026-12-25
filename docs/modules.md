@@ -246,12 +246,16 @@ and behaves like the chat sidebar: **New task**, **Search** and **New project**,
 project under a bold heading that folds its tasks, then the tasks outside projects under
 **Tasks**. With Conversations, the chat sidebar starts with a header: the host switcher, then icon buttons for **New project**
 and each `SidebarAction` contribution (Files, Notifications; `SidebarRows.BuildHeaderButton`), then the wide **New chat** button
-and **Search**. A project's heading is a chevron that folds it, its icon, and its name with its chat count, which opens the
-project's overview while the Overview module is loaded (`SidebarRows.BuildLinkedGroupHeading`). Its right side has fixed columns:
+and **Search**. A project's heading is its coordinator's row: a chevron that folds the project, its icon, and its name, which opens the
+coordinator (`SidebarRows.BuildLinkedGroupHeading`). Its right side has fixed columns:
 the folder's tools (**Files**, **Git**, **Terminal**: the `TaskStarter`s of those titles), the repository's **Pull Requests**
 when it is on GitHub, then the state column. A tool's icon opens the task of that name in its folder, or creates it there with its
 starter, so a project's tools stay out of its chat list; worktree labels carry their own tools. The state column shows the
 chat's thread (`StitchMark`) while its agent works, a dot while it waits, a pin when pinned, and the row's **…** under the pointer.
+The coordinator is the project's one chat with `ConversationInfo.IsCoordinator`, and its agent runs
+the project's other chats as threads (`ConversationInfo.CoordinatorId`) with the `conversations_*_thread` tools (`ConversationsModule.Threads.cs`).
+The process that runs a thread's agent hands its end or question to the coordinator as a `<lokn-threads>` prompt (`ThreadReports`), held until the
+coordinator is idle; `ProjectBriefing` writes what each adds to its system prompt.
 Under a chat whose agent runs subagents, each has a row one step further in (`HistoryContent.Agents.cs`): a pulsing dot while it runs, a ring
 while it waits to start or once it completed, a square when it failed or was stopped, its name and how long it has run. Those of the chat's
 latest turn stay until its next turn starts. Choosing one shows its conversation over the chat in the chat's panel (`ConversationPanel.ShowSubagent`), as a chat
@@ -298,31 +302,6 @@ last opening of its workspace. `RecentTabs` and `RecentTabOrder` (Workspaces) pi
 draw the groups for all three modules. With Conversations loaded only its strip shows;
 otherwise Projects draws the task strip, with a button that adds a project, and without
 Projects, Workspaces draws only the Tasks group.
-
-A project's brief (the Overview module's page) takes items from other modules: contribute a
-`BriefSection` (Core) to `BriefSection.Point` (`overview.sections`). Its `Read` gets a
-`BriefProject` (the project's id, name, folder, host, profile, branch, `origin` remote, and the
-brief's panel) and returns a `BriefContent` with `BriefItem`s (headline, short state, `Description`,
-`Time`, icon, an `Open` action, and `NeedsYou`), an `Empty` note and `BriefLink`s, or null to add
-nothing. The brief mixes every source: items that need the user go under
-**Top to-dos**, the others under **New updates** by `Time` (an item with no time and no need shows
-nowhere), each with the section's `Title` and the item's state as its source line; notes and links
-follow New updates. The page calls `Read` on the UI thread on every build, so return what the module
-holds and fetch in the background into a Goo `State` that `Read` reads: the page builds again when
-it changes. Items also go to the model that writes the brief's line, and an exception shows as a
-note. GitHub adds the project's pull requests this way; a source module can add tickets the same way:
-
-```csharp
-builder.Contribute( BriefSection.Point, new BriefSection( "tickets.mine", "Tickets", 20, project =>
-	project.Name != "Atlas" ? null : new BriefContent( [.. _tickets.Value.Select( ticket =>
-		new BriefItem( ticket.Key, $"{ticket.Key} {ticket.Summary}", ticket.Status )
-		{
-			Description = ticket.LastComment,
-			Time = ticket.Updated,
-			NeedsYou = ticket.Status == "In review",
-		} )] )
-	{ Empty = "No tickets assigned to you." } ) );
-```
 
 Types shared by a point or a service live in a project both modules reference. Source
 modules see only Core, so they can use slots and routes, and points or services whose
@@ -576,7 +555,7 @@ switches to Tasks. Hovering selects a row, clicking runs it, and clicking a tab 
 |Type|Listed by|Items|Running one|Actions|
 |---|---|---|---|---|
 |Tasks|Workspaces, Projects|Tasks outside projects, then each project's tasks with its name; none while Conversations is loaded|Shows the task in its session|Pin or Unpin, Delete task|
-|Projects|Projects, or Conversations while loaded|The active profile's projects with their directory|Opens the project's session; with Conversations a first opening shows its latest chat|New task; with Conversations New chat and New task|
+|Projects|Projects, or Conversations while loaded|The active profile's projects with their directory|Opens the project's session; with Conversations its coordinator|New task|
 |Chats|Conversations|The active profile's tasks with and without a chat, pinned first, then the latest|Opens the task's workspace|Pin or Unpin, Start a chat here, Delete task|
 |Panels|Shell|Open panels, hidden ones too, with their module|Activates it; a hidden one travels to its task through `NotificationOpener` as its notification would|Close panel|
 |Actions|Shell|Commands that can run now, with their shortcut|Runs the command|None|
@@ -728,7 +707,7 @@ builder
   layout's tree, for previews. The Workspaces module builds saved workspaces on these, one
   set per session (`WorkspacesModule.OpenSession`); Projects opens a session per project
   (`ProjectsModule.OpenProject`, keyed `project:<id>`), and Conversations opens Home, a session
-  per task, and a project's session with its latest chat as the first layout.
+  per task, a project's coordinator's among them.
 
 `Root` is an immutable tree of `DockPane` and `DockSplit` records. Inspect it to
 understand layout; mutate it through workspace methods so panel ownership and

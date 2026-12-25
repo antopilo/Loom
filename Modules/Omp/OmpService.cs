@@ -57,13 +57,20 @@ public sealed partial class OmpService( SettingsService settings )
 
 	/// <summary>Starts a profile-pinned RPC session that continues the conversation directory.</summary>
 	/// <remarks>A process still closing the same conversation, such as the one a reloaded chat panel left, exits first, so two never write one session.</remarks>
+	/// <param name="profile">The Lokn profile whose Omp account the session uses.</param>
+	/// <param name="workingDirectory">The folder the process works in.</param>
+	/// <param name="sessionDirectory">The folder that keeps the conversation.</param>
+	/// <param name="cancellationToken">Cancels the start.</param>
+	/// <param name="onStarting">Runs with the session before its process starts.</param>
+	/// <param name="briefing">What the chat's system prompt adds for this chat alone, such as its project's instructions, or empty.</param>
 	public Task<OmpSession> OpenSessionAsync(
 		SettingsProfile profile,
 		string workingDirectory,
 		string sessionDirectory,
 		CancellationToken cancellationToken = default,
-		Action<OmpSession>? onStarting = null ) =>
-		StartSessionAsync( profile, BuildStartInfo( profile, workingDirectory, sessionDirectory ), sessionDirectory, cancellationToken, onStarting );
+		Action<OmpSession>? onStarting = null,
+		string briefing = "" ) =>
+		StartSessionAsync( profile, BuildStartInfo( profile, workingDirectory, sessionDirectory, briefing ), sessionDirectory, cancellationToken, onStarting );
 
 	/// <summary>Starts a profile-pinned RPC session for listing providers and signing in, which saves no conversation and works before the profile has ever signed in.</summary>
 	public Task<OmpSession> OpenAccountSessionAsync( SettingsProfile profile, CancellationToken cancellationToken = default, Action<OmpSession>? onStarting = null )
@@ -114,7 +121,7 @@ public sealed partial class OmpService( SettingsService settings )
 	}
 
 	/// <summary>Builds shell-free arguments with an explicit named profile and conversation directory.</summary>
-	internal ProcessStartInfo BuildStartInfo( SettingsProfile profile, string workingDirectory, string sessionDirectory )
+	internal ProcessStartInfo BuildStartInfo( SettingsProfile profile, string workingDirectory, string sessionDirectory, string briefing = "" )
 	{
 		var scope = ComputeScope( profile );
 		var profileName = GetProfileName( profile );
@@ -142,8 +149,8 @@ public sealed partial class OmpService( SettingsService settings )
 			start.ArgumentList.Add( model );
 		}
 
-		// Omp keeps only the last --append-system-prompt, so Lokn's own part and the user's go in one.
-		string[] appended = [DisplayPrompt, settings.Get( OmpModule.HostTools ) ? HostToolsPrompt : "", settings.Get( OmpModule.SystemPrompt, scope ).Trim()];
+		// Omp keeps only the last --append-system-prompt, so Lokn's own part, the user's and the chat's go in one.
+		string[] appended = [DisplayPrompt, settings.Get( OmpModule.HostTools ) ? HostToolsPrompt : "", settings.Get( OmpModule.SystemPrompt, scope ).Trim(), briefing];
 		if ( appended.Any( part => part.Length > 0 ) )
 		{
 			start.ArgumentList.Add( "--append-system-prompt" );

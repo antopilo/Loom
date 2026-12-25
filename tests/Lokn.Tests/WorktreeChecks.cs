@@ -167,7 +167,7 @@ internal static class WorktreeChecks
 		var parallel = store.GetDirectory( chat.Id );
 		CoreChecks.Check( !result.IsError && ConversationStore.IsSameFolder( parallel, GitWorktrees.BuildPath( repository, "parallel" ) ) && RunOutput( parallel, "branch", "--show-current" ) == "parallel",
 			$"An agent's call creates a worktree of a new branch and moves its chat there ({result.Text})." );
-		CoreChecks.Check( HistoryContent.ComputeWorktreeGroups( project, [store.Get( chat.Id ), store.CreateConversation( SettingsProfile.Personal, project.Id )] ).Count == 2,
+		CoreChecks.Check( ChatList.ComputeWorktreeGroups( project, [store.Get( chat.Id ), store.CreateConversation( SettingsProfile.Personal, project.Id )] ).Count == 2,
 			"The sidebar then lists the project's chats under their worktrees." );
 
 		result = await Enter( """{ "branch": "existing" }""", chatPanel );
@@ -260,10 +260,10 @@ internal static class WorktreeChecks
 		var actions = app.Extensions.Get<WorktreeActions>( WorktreeActions.Point ).Single();
 		var listing = await actions.ListAsync( repository, CancellationToken.None );
 		var linked = listing.Where( worktree => !worktree.IsMain ).Select( worktree => worktree.Path ).ToArray();
-		CoreChecks.Check( linked.Length > 0 && Chats().All( chat => chat.Worktree is null ) && HistoryContent.ComputeWorktreeGroups( project, Chats(), listing ) is [{ IsMain: true }]
+		CoreChecks.Check( linked.Length > 0 && Chats().All( chat => chat.Worktree is null ) && ChatList.ComputeWorktreeGroups( project, Chats(), listing ) is [{ IsMain: true }]
 			&& linked.All( path => Label( path ) is null ),
 			"The sidebar leaves out linked worktrees without chats, so a project whose chats all work in its directory stays one flat list." );
-		CoreChecks.Check( HistoryContent.ComputeWorktreeGroups( project, Chats(), [new( repository, "main", IsMain: true )] ).Count == 1,
+		CoreChecks.Check( ChatList.ComputeWorktreeGroups( project, Chats(), [new( repository, "main", IsMain: true )] ).Count == 1,
 			"A project whose repository has no linked worktree keeps its chats in one flat list." );
 
 		var setup = (WorktreeSetupStore)typeof( WorktreesModule ).GetField( "_setup", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance )!.GetValue( app.GetModule<WorktreesModule>() )!;

@@ -60,10 +60,14 @@ public static class ViewStyle
 	/// <summary>Retains the icon face used by icon buttons: installed Segoe Fluent Icons, or off Windows the bundled icons when it is missing.</summary>
 	private static readonly FontSource IconFont = BuildFont( "Lokn Icons", "SegoeIcons.ttf", RegularWeight, italic: false );
 
-	/// <summary>Retains the macOS faces for Chinese, Japanese and Korean text, which San Francisco and SF Mono lack; none on other systems.</summary>
+	/// <summary>Retains the macOS and iOS faces for Chinese, Japanese and Korean text, which San Francisco and SF Mono lack; none on other systems. On iOS,
+	/// PingFang draws Chinese and Hiragino the kana and the kanji PingFang lacks.</summary>
 	private static readonly FontSource[] CjkFonts = OperatingSystem.IsMacOS()
-		? [SystemFonts.RegisterMacSystemFont( "Lokn CJK", "Hiragino Sans GB.ttc" ), SystemFonts.RegisterMacSystemFont( "Lokn Hangul", "AppleSDGothicNeo.ttc" )]
-		: [];
+		? [SystemFonts.RegisterAppleSystemFont( "Lokn CJK", "Hiragino Sans GB.ttc" ), SystemFonts.RegisterAppleSystemFont( "Lokn Hangul", "AppleSDGothicNeo.ttc" )]
+		: OperatingSystem.IsIOS()
+			? [SystemFonts.RegisterAppleSystemFont( "Lokn CJK", "PingFangUI.ttc" ), SystemFonts.RegisterAppleSystemFont( "Lokn Kana", "HiraginoKakuGothic.ttc" ),
+				SystemFonts.RegisterAppleSystemFont( "Lokn Hangul", "AppleSDGothicNeo.ttc" )]
+			: [];
 
 	/// <summary>Gets the CJK fallback families to append to a family list, each after a comma; empty off macOS.</summary>
 	private static string CjkFamilies => string.Concat( CjkFonts.Select( font => ", " + font.Family ) );
@@ -88,6 +92,10 @@ public static class ViewStyle
 
 	/// <summary>Gets the icon family for the glyphs of icon buttons: installed Segoe Fluent Icons, or off Windows the bundled icons when it is missing.</summary>
 	internal static string IconFontFamily => IconFont.Family;
+
+	/// <summary>Gets whether this process draws for a compact touch screen (<see cref="LoknApplication.IsCompact"/>), for shared controls such as menus that
+	/// have no application to ask.</summary>
+	public static bool IsCompact { get; internal set; }
 
 	/// <summary>Registers an installed font file, named as in the Windows Fonts folder, under a family name.</summary>
 	private static FontSource BuildFont( string family, string filename, int weight, bool italic ) => SystemFonts.Register( family, weight, italic, filename );

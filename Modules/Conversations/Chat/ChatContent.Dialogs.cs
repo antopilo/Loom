@@ -98,8 +98,8 @@ public sealed partial class ChatContent
 			? theme.BuildButton( "Dismiss", () => context.Run( () => session.DismissDialog( id ) ) )
 			: theme.BuildButton( "Cancel", () => UpdateDialogAnswer( id, new { type = "extension_ui_response", id, cancelled = true } ) );
 		close.Key = "dialog-close";
-		close.Width = CloseSize;
-		close.Height = CloseSize;
+		close.Width = IsCompact ? CompactMetrics.TouchTarget : CloseSize;
+		close.Height = IsCompact ? CompactMetrics.TouchTarget : CloseSize;
 		close.Padding = 0;
 		close.FlexShrink = 0;
 		close.Children = [ChatIcons.BuildIcon( CloseGlyph )];
@@ -273,11 +273,12 @@ public sealed partial class ChatContent
 	private static JsonElement? ReadQuickQuestion( JsonElement dialog ) =>
 		ReadLoneQuestion( dialog ) is { } question && ReadText( question, "multi" ) is not ("True" or "true") ? question : null;
 
-	/// <summary>Lays answer buttons out in a wrapping row, or one under another when any has a description, so descriptions stay readable.</summary>
+	/// <summary>Lays answer buttons out in a wrapping row, or one under another when any has a description, so descriptions stay readable; on a phone
+	/// always one under another across the card, each a finger's height, as an action sheet lists them.</summary>
 	private static Blob BuildChoices( string key, IReadOnlyList<DialogChoice> choices )
 	{
 		var buttons = choices.Select( choice => (Blob)BuildChoice( choice ) ).ToList();
-		return choices.Any( choice => choice.Description.Length > 0 )
+		return ViewStyle.IsCompact || choices.Any( choice => choice.Description.Length > 0 )
 			? new Container { Key = key, Gap = Theme.Current.Spacing * 0.75, Children = buttons }
 			: new Row { Key = key, FlexWrap = FlexWrap.Wrap, Gap = Theme.Current.Spacing, Children = buttons };
 	}
@@ -295,7 +296,8 @@ public sealed partial class ChatContent
 		if ( choice.Marker.Length > 0 )
 			row.Add( MarkdownView.BuildMarker( choice.Marker ) );
 		row.Add( new Container { FlexGrow = 1, FlexShrink = 1, MinWidth = 0, Gap = 2, Children = text } );
-		if ( choice.IsPrimary )
+		// A phone has no Ctrl key, so its primary answer shows no shortcut.
+		if ( choice.IsPrimary && !ViewStyle.IsCompact )
 			row.Add( BuildShortcut( theme.Canvas ) );
 		return new Button
 		{
@@ -304,7 +306,7 @@ public sealed partial class ChatContent
 			FlexDirection = FlexDirection.Row,
 			AlignItems = AlignItems.Center,
 			Gap = theme.Spacing,
-			MinHeight = theme.ControlHeight + 2,
+			MinHeight = ViewStyle.IsCompact ? CompactMetrics.TouchTarget : theme.ControlHeight + 2,
 			Padding = new Edges( theme.Spacing * 0.5, theme.Spacing * 1.25 ),
 			BorderRadius = theme.Radius + 1,
 			BorderWidth = theme.BorderWidth,

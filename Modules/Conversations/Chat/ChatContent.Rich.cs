@@ -125,7 +125,10 @@ public sealed partial class ChatContent
 			MaxWidth = Length.Percent( 100 ),
 			Gap = isUser ? Theme.Current.Spacing : ActionGap,
 			BorderRadius = ChatStyle.BubbleRadius,
-			OnPointerDown = BuildMessageMenuOpener( part ),
+			// A right click opens the menu on a desktop; a phone has none and opens it with a long press, and a pointer handler here would run, and
+			// rebuild the whole chat, on every touch of a message.
+			OnPointerDown = IsCompact ? null : BuildMessageMenuOpener( part ),
+			Gestures = GetMessageGestures( part ),
 			Children = body,
 		};
 		if ( !isUser )

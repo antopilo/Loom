@@ -8,7 +8,8 @@ namespace Lokn.Modules.Chat;
 public sealed partial class ChatContent
 {
 	/// <summary>Builds the meter, or null until Omp reports the model's window.</summary>
-	private Blob? BuildContextMeter()
+	/// <param name="isInline">Whether the meter is a chip in the line under the prompt, as on a phone, rather than the prompt's top border.</param>
+	private Blob? BuildContextMeter( bool isInline )
 	{
 		var window = session.ContextWindow;
 		if ( window <= 0 )
@@ -29,6 +30,7 @@ public sealed partial class ChatContent
 			info?.OutputCost,
 			session.CompactionCount,
 			session.AuxiliaryCallCount,
-			context.App.Settings.Get( OmpModule.Economy, ComputeScope( conversation.Profile ) ) ) );
+			context.App.Settings.Get( OmpModule.Economy, ComputeScope( conversation.Profile ) ),
+			isInline ) );
 	}
 }

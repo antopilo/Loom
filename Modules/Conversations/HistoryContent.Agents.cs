@@ -13,15 +13,16 @@ internal sealed partial class HistoryContent
 	private const int AgentMarkWidth = 12;
 
 	/// <summary>Adds a task's row and, under it, a row per subagent its chat's agent lists.</summary>
-	/// <param name="conversation">The task.</param>
+	/// <param name="item">The task's row.</param>
 	/// <param name="index">The task's place in the list it shows in, top first.</param>
 	/// <param name="list">The list it shows in among its project's, such as a worktree's; empty for the only one.</param>
 	/// <param name="indent">How far the task's row is inset.</param>
 	/// <param name="rows">The rows to add to.</param>
-	private void AddConversation( ConversationInfo conversation, int index, string list, int indent, List<SidebarRow> rows )
+	private void AddConversation( ChatListRow item, int index, string list, int indent, List<SidebarRow> rows )
 	{
-		rows.Add( new( "chat:" + conversation.Id, SidebarRows.RowGap, () => BuildConversation( conversation, index, list, indent ) ) );
-		foreach ( var agent in Host.Store.GetAgents( conversation.Id ) )
+		var conversation = item.Conversation;
+		rows.Add( new( "chat:" + conversation.Id, SidebarRows.RowGap, () => BuildConversation( item, index, list, indent ) ) );
+		foreach ( var agent in item.Agents )
 			rows.Add( new( $"agent:{conversation.Id:N}:{agent.Id}", SidebarRows.RowGap, () => BuildAgent( conversation, agent, indent ) ) );
 	}
 
@@ -40,7 +41,7 @@ internal sealed partial class HistoryContent
 		button.AlignItems = AlignItems.Center;
 		button.Gap = theme.Spacing;
 		button.MinWidth = 0;
-		button.Margin = new Edges( 0, 0, 0, indent + SidebarRows.ChevronColumn );
+		button.Margin = new Edges( 0, 0, 0, indent + SidebarRows.ChildIndent );
 		button.BackgroundColor = isShown ? theme.Raised : Color.Transparent;
 		button.Children =
 		[

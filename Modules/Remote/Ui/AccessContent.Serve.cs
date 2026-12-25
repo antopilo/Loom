@@ -74,7 +74,7 @@ internal sealed partial class AccessContent
 	};
 
 	/// <summary>Builds the switch of <see cref="RemoteModule.AgentWindows"/>: whether agents of chats on this PC may see and use its windows.</summary>
-	private Row BuildAgentWindows( Theme theme )
+	private Blob BuildAgentWindows( Theme theme )
 	{
 		var settings = _module.Context.App.Settings;
 		var isOn = settings.Get( RemoteModule.AgentWindows, SettingsScope.Global );

@@ -32,8 +32,7 @@ empty one on screen, else any on screen. A panel whose agent is still working is
 switched away from; the conversation opens in a new panel in its pane, and the working
 one keeps running, hidden, until you open it again.
 
-Each project is also a session with its own saved workspaces and layout. Its first
-opening shows its latest chat; after that, it reopens exactly as you
+Clicking a project opens its coordinator (below) in a workspace of its own, which reopens exactly as you
 left it. Leaving a session hides its panels instead of closing them, so an agent working
 in one conversation or project keeps working while you are in another. Projects are
 their own module: with Conversations disabled, the sidebar (or tab strip) lists the
@@ -45,8 +44,9 @@ switching profile returns to where that profile was, or Home the first time. **A
 switches to Work and **Alt+2** to Personal; the sidebar swipes in from that profile's side.
 
 The sidebar writes project names in Fraunces (under the SIL Open Font License, in
-`Modules/Workspaces/Fonts`); its other lines keep the app's font. A project's fold arrow sits in the left margin
-and shows while you point at the project, and always while it is folded. A row's small buttons
+`Modules/Workspaces/Fonts`); its other lines keep the app's font. A project's name starts where its chats'
+icons do; point at the project and its fold arrow takes that place while the name slides over to line up with the chats' titles. A folded
+project keeps its arrow. A row's small buttons
 (a project's tools and pull requests, and **…**) appear over the row's right end while you point
 at it; they take no space otherwise, so titles keep the full width and nothing moves.
 
@@ -63,52 +63,28 @@ Everything in the sidebar is a view you can click, drag and move:
   name, which outlines the project whose place it takes. The project order is saved; new projects
   go last. Until you move one, projects list by name.
 
-### Project overview
+### Coordinator and threads
 
-Hover a project's heading in the sidebar and click its overview button (four squares), or
-choose **Overview** in its **…** menu, to open one page for the whole project. The page is
-its own session, like a chat's: it fills the window, and the layout you leave it in comes back
-next time. The palette's **Project overview** opens the page of the project you are in, or a
-list of projects to choose from.
+A project is one chat: click its name in the sidebar, on Home or in Search to open its **coordinator**. Give it the
+project's work, one task or ten at once. It answers quick questions itself and starts a **thread** for each piece of work: a
+chat of its own, with its own agent, listed under the project. Threads run in parallel, up to 8 at a time, and report back when they
+finish, fail or ask you something; the coordinator then tells you what is done and what needs you. The project's row shows when its
+coordinator works or waits for you; the arrow beside it folds the threads.
 
-The page reads like a morning paper, printed in the paper and ink of your theme, with its accent
-for the title and the sticker:
+- **Threads are chats.** Open one to read it, answer its question or write to it directly.
+- **Worktrees.** The coordinator gives a thread its own git worktree when it edits code next to another thread. Ask it
+  to always or never do so.
+- **Older chats** of the project keep working. The coordinator can read them, and one it writes to becomes its thread.
+- **They run where Loom's agents run.** With the background service on, threads keep going after you close the window.
+- **Fewer notifications.** A thread that simply finished only gets a dot; you are notified when the coordinator answers,
+  and when a thread asks something or fails.
 
-- **Top**: the project's name, folder and branch, then the day's painting under **The
-  &lt;day&gt; Brief**, with the date and the time along the side margins when the window is wide.
-  Each weekday has its own painting, a public domain landscape from the National Gallery of
-  Denmark (SMK); its credit is under it. The fonts are Fraunces, roman and italic.
-- **The line under the painting**: one or two sentences on what matters in the project now,
-  written by the profile's small model from the project's chats, designs, reports and the cards
-  modules add. Loom asks again after an hour, or after 10 minutes when what waits on you changed.
-  Until it comes, or without a model, the line states the plain facts.
-- **Prompt bar**: type and press Enter to start a chat in the project with what you typed, or
-  Ctrl+Enter to make a task named after it.
+**Project instructions…** and **Project memory…** in the project's **…** menu open two files every chat of the project
+starts with: your rules, and notes the agents keep when you ask them to remember something. They are in Loom's data
+folder (`projects/<id>/`), not in your repository. A change reaches a chat the next time its agent starts.
 
-Under them, each section has its title in italic on the left. Items
-from every source mix: the project's chats, designs and reports, and what other modules add, such
-as **Pull requests** from GitHub when the project's `origin` remote is on GitHub. Each item shows a
-bold headline, its source's icon, its source and state in italic, and a line under it (a chat's
-last answer, a pull request's failing checks). Click an item to open it.
-
-- **Top to-dos**: what waits on you: chats that wait for your answer, and module items that need
-  you, such as a review request, failing checks, requested changes or an approval to merge. Click
-  the circle to check one off for today.
-- **New updates**, numbered: what changed in the last day, newest first (3 to 5 items): chats that
-  finished, designs, reports, and module items such as merged pull requests. Module notes (such as a
-  GitHub sign-in hint) and links (such as **Open pull requests**) follow.
-- **Your day**: today's chats in time order on the left, the one at work or the latest picked. The
-  right side shows what its agent said last and a yellow sticker, **Pick it up** or **Look in**, that
-  opens it.
-- **Designs and reports**: the designs in the project's `.lokn\design` folder,
-  which open in the Design studio, and the html reports its agents showed with `browser_report`,
-  which open in the browser. Reports show from Loom 0.4.13 on; earlier ones do not.
-
-A module of your own can add tickets or anything else the same way
-([modules](modules.md#extending-the-window-and-other-modules)).
-
-A paired host's project shows its chats, tasks and designs. Its designs do not open, and its
-reports stay on that PC.
+Anything you type while you are in a project goes to its coordinator. To start a chat yourself, use **New
+chat** in a worktree's menu, or **Chat** in an empty task.
 
 ## Workspace
 
@@ -248,7 +224,7 @@ picks it for the scope being edited, so Work and Personal can each have their ow
 Tokens in `%LOCALAPPDATA%\Lokn\theme.json` still override the picked theme; **Theme:
 edit theme file** creates it with every token commented out.
 
-`Shell/Theming/TernThemes.json` is Tern's theme catalog, copied unchanged from the
+`Core/Theming/TernThemes.json` is Tern's theme catalog, copied unchanged from the
 JSON embedded in `tern.exe`; replace it to pick up new Tern themes.
 
 On a Mac Loom looks and moves like a native app: long titles end in an ellipsis, the prompt's edge turns to the accent colour while an
@@ -389,7 +365,7 @@ the notification feed or a browser, and they come back each time you open the ta
 palette does the same in the current project, and the task's **…** menu offers
 **Start a chat here**, which adds the chat beside its panels. Typing into an empty
 Conversation panel inside a task does the same; in a task that already has its chat, it
-starts a new task in the same project.
+goes to the project's coordinator.
 
 A dot after a chat's title shows its agent's state: a pulsing dot in the accent color
 while it works, and a steady dot in the attention color once it finished or asked

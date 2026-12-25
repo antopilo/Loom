@@ -227,7 +227,7 @@ internal sealed class AccountService : IArtifactSharing
 			var state = ComputeBase64Url( RandomNumberGenerator.GetBytes( 16 ) );
 			using var callback = new SignInCallback();
 			var query = string.Create( CultureInfo.InvariantCulture,
-				$"desktop/sign-in?state={state}&challenge={ComputeChallenge( verifier )}&device={Uri.EscapeDataString( Environment.MachineName )}&port={callback.Port}" );
+				$"desktop/sign-in?state={state}&challenge={ComputeChallenge( verifier )}&device={Uri.EscapeDataString( DeviceName.Current )}&port={callback.Port}" );
 			Process.Start( new ProcessStartInfo( new Uri( _service, query ).AbsoluteUri ) { UseShellExecute = true } )?.Dispose();
 
 			var code = await callback.WaitAsync( state, cancellationToken ).ConfigureAwait( false );

@@ -8,14 +8,14 @@ namespace Lokn.Modules.Markdown;
 /// <summary>Maps Markdown blocks and inline emphasis to selectable native Goo text; the Markdown module publishes it as <see cref="IMarkdownRenderer"/>.</summary>
 public static partial class MarkdownView
 {
-	/// <summary>Defines body text size in logical pixels.</summary>
-	public const int BodySize = 14;
+	/// <summary>Gets body text size in logical pixels; on a phone the theme's 13, which reads at iOS's 17-point body size.</summary>
+	public static int BodySize => ViewStyle.IsCompact ? Theme.Current.FontSize : 14;
 
-	/// <summary>Defines body line height as a multiple of its font size.</summary>
-	public const double BodyLineHeight = 1.65;
+	/// <summary>Gets body line height as a multiple of its font size; on a phone closer to iOS's body leading, as its lines are shorter.</summary>
+	public static double BodyLineHeight => ViewStyle.IsCompact ? 1.45 : 1.65;
 
-	/// <summary>Defines code block text size in logical pixels.</summary>
-	private const int CodeSize = 13;
+	/// <summary>Gets code block text size in logical pixels; smaller on a phone, where a code line has a third of a desktop's width before it scrolls.</summary>
+	private static int CodeSize => ViewStyle.IsCompact ? 11 : 13;
 
 	/// <summary>Defines the code block scroll height in logical pixels.</summary>
 	private const int CodeHeight = 300;
@@ -80,6 +80,10 @@ public static partial class MarkdownView
 	/// <summary>Defines the longest word, in characters, a table column keeps unbroken before the table scrolls.</summary>
 	private const int MaxUnbrokenCharacters = 16;
 
+	/// <summary>Defines the longest word, in characters, a table column keeps unbroken on a phone, where a narrow screen would break most names and
+	/// paths: the table scrolls sideways instead.</summary>
+	private const int CompactMaxUnbrokenCharacters = 28;
+
 	/// <summary>Defines the vertical table cell inset in logical pixels.</summary>
 	private const int CellInsetY = 6;
 
@@ -94,6 +98,9 @@ public static partial class MarkdownView
 
 	/// <summary>Defines heading sizes for levels one through three in logical pixels; deeper levels use body size.</summary>
 	private static readonly int[] HeadingSizes = [19, 16, 15];
+
+	/// <summary>Defines heading sizes on a phone, iOS's title 3, headline and body sizes over its 17-point body: the desktop's would crowd a line.</summary>
+	private static readonly int[] CompactHeadingSizes = [16, 14, 13];
 
 	/// <summary>Defines unordered list bullets by nesting depth.</summary>
 	private static readonly string[] Bullets = ["•", "◦", "▪"];
@@ -319,7 +326,8 @@ public static partial class MarkdownView
 			text.FontWeight = EmphasisWeight;
 			// Headings stand out in the theme's yellow, as Tern draws them.
 			text.Color = Theme.Current.AnsiYellow;
-			text.FontSize = level <= HeadingSizes.Length ? HeadingSizes[level - 1] : BodySize;
+			var sizes = ViewStyle.IsCompact ? CompactHeadingSizes : HeadingSizes;
+			text.FontSize = level <= sizes.Length ? sizes[level - 1] : BodySize;
 			text.LineHeight = HeadingLineHeight;
 		}
 
@@ -641,14 +649,13 @@ public static partial class MarkdownView
 		var lines = code.Replace( "\r\n", "\n" ).Replace( "\t", "    " ).Split( '\n' );
 		var children = new List<Blob>();
 		// The language, a Run button for shell snippets and a Copy button, which copies every line, also those not shown, float over the block's
-		// corner while the pointer is over it, so they take no row of their own.
-		var header = new List<Blob>();
-		if ( showLanguage && language.Length > 0 && language != "text" )
-			header.Add( BuildBadge( language ) );
+		// corner while the pointer is over it, so they take no row of their own; on a phone they head the block, named rather than drawn as icons.
+		var badge = showLanguage && language.Length > 0 && language != "text" ? BuildBadge( language ) : null;
+		var actions = new List<Blob>();
 		if ( isRunnable && RunCode is { } run && CanRunCode?.Invoke( language ) == true && code.Trim().Length > 0 )
-			header.Add( BuildCodeIcon( "\uE768", "Run in terminal", () => run( code, language ) ) );
+			actions.Add( ViewStyle.IsCompact ? BuildCodeButton( "Run", "Run in terminal", () => run( code, language ) ) : BuildCodeIcon( "\uE768", "Run in terminal", () => run( code, language ) ) );
 		if ( CopyText is { } copy && code.Length > 0 )
-			header.Add( BuildCodeIcon( "\uE8C8", "Copy code", () => copy( code ) ) );
+			actions.Add( ViewStyle.IsCompact ? BuildCodeButton( "Copy", "Copy code", () => copy( code ) ) : BuildCodeIcon( "\uE8C8", "Copy code", () => copy( code ) ) );
 		var grammar = CodeHighlighter.Find( language );
 		var isInComment = false;
 		var shown = Math.Min( lines.Length, MaxCodeLines );
@@ -670,7 +677,19 @@ public static partial class MarkdownView
 			if ( index < shown - 1 )
 				spans.Add( new TextSpan( "\n", null! ) );
 		}
-		var text = new Text( [.. spans] ) { Selectable = true, FontFamily = ViewStyle.CodeFontFamily, FontSize = CodeSize, LineHeight = CodeLineHeight, Color = Theme.Current.Text, FlexShrink = 1, MinWidth = 0 };
+		// On a phone a line keeps its shape and the block scrolls sideways, as a narrow screen would wrap most lines of code into several.
+		var isCompact = ViewStyle.IsCompact;
+		var text = new Text( [.. spans] )
+		{
+			Selectable = true,
+			FontFamily = ViewStyle.CodeFontFamily,
+			FontSize = CodeSize,
+			LineHeight = CodeLineHeight,
+			Color = Theme.Current.Text,
+			FlexShrink = isCompact ? 0 : 1,
+			MinWidth = 0,
+			TextWrap = isCompact ? TextWrap.NoWrap : TextWrap.Wrap,
+		};
 		children.Add( !lineNumbers ? text : new Row
 		{
 			Gap = Theme.Current.Spacing * 1.5,
@@ -695,7 +714,8 @@ public static partial class MarkdownView
 
 		// Goo draws a clipping viewport with rounded corners into a layer of its own, and every layer adds to every later frame's work, so a block
 		// short enough never to reach the scroll height neither scrolls nor clips: tool previews and most snippets. Lines may wrap, so the test
-		// counts characters as well as lines.
+		// counts characters as well as lines. On a phone every block scrolls, sideways, on both axes as tables do: Goo draws no horizontal-only
+		// viewport that scrolls into view inside a vertical one.
 		var isShort = shown <= ShortCodeLines && lines.Take( shown ).Sum( line => line.Length + 1 ) <= ShortCodeCharacters;
 		var block = new Container
 		{
@@ -709,11 +729,63 @@ public static partial class MarkdownView
 			BorderRadius = framed ? Theme.Current.Radius : 0,
 			Children = children,
 		};
+		if ( isCompact )
+		{
+			// As a table does, a row scrolls a column sized to its longest line: a column's own children are never wider than it.
+			block.Overflow = Overflow.Scroll;
+			block.FlexDirection = FlexDirection.Row;
+			block.AlignItems = AlignItems.FlexStart;
+			block.MinWidth = 0;
+			block.Children = [new Container { FlexShrink = 0, Gap = CodeGap, Children = children }];
+		}
 		if ( !isShort )
 			block.MaxHeight = CodeHeight;
+		if ( badge is null && actions.Count == 0 )
+			return block;
+		if ( isCompact )
+			return BuildCodeHeader( block, badge, actions, framed );
 		// A container holds the cell, since a mounted cell drops the margin blocks are spaced with.
-		return header.Count == 0 ? block
-			: new Container { MinWidth = 0, Children = [Cell.Mount<HoverActionsInput, HoverActions>( "code-actions", new( block, [.. header] ) )] };
+		return new Container { MinWidth = 0, Children = [Cell.Mount<HoverActionsInput, HoverActions>( "code-actions", new( block, badge is null ? [.. actions] : [badge, .. actions] ) )] };
+	}
+
+	/// <summary>Puts a framed code block under a header row on a phone, where nothing hovers: the language at the left and the actions at the right,
+	/// always shown and a finger's size, outside the part that scrolls sideways. A block a card frames, such as a tool's command or output, stays as it
+	/// is: the card offers what to copy, as an overlay would hide the block's first line.</summary>
+	/// <param name="block">The code block, whose raised background and corners move to the whole card.</param>
+	/// <param name="badge">The language badge, or null.</param>
+	/// <param name="actions">The action buttons.</param>
+	/// <param name="framed">Whether the block draws its own raised background.</param>
+	private static Container BuildCodeHeader( Container block, Container? badge, List<Blob> actions, bool framed )
+	{
+		if ( !framed )
+			return block;
+
+		block.BackgroundColor = Color.Transparent;
+		block.BorderRadius = 0;
+		block.Padding = new Edges( 0, BlockInset, BlockInset, BlockInset );
+		var row = new List<Blob>();
+		if ( badge is not null )
+			row.Add( badge );
+		row.Add( new Container { FlexGrow = 1 } );
+		row.AddRange( actions );
+		return new Container
+		{
+			MinWidth = 0,
+			BackgroundColor = Theme.Current.Raised,
+			BorderRadius = Theme.Current.Radius,
+			Children =
+			[
+				new Row
+				{
+					Key = "code-header",
+					Height = CompactMetrics.TouchTarget,
+					AlignItems = AlignItems.Center,
+					Padding = new Edges( 0, 0, 0, BlockInset ),
+					Children = row,
+				},
+				block,
+			],
+		};
 	}
 
 	/// <summary>Builds one icon button of a code block's hover actions.</summary>
@@ -807,7 +879,7 @@ public static partial class MarkdownView
 				var visible = string.Concat( ParseInline( row[column] ).Select( span => span.Text ) );
 				var longestWord = visible.Split( ' ' ).Max( word => word.Length );
 				preferred[column] = Math.Max( preferred[column], Math.Min( visible.Length, MaxColumnCharacters ) );
-				minimum[column] = Math.Max( minimum[column], Math.Min( longestWord, MaxUnbrokenCharacters ) );
+				minimum[column] = Math.Max( minimum[column], Math.Min( longestWord, ViewStyle.IsCompact ? CompactMaxUnbrokenCharacters : MaxUnbrokenCharacters ) );
 			}
 		}
 

@@ -180,7 +180,7 @@ public sealed partial class ChatService : IHostService, IDisposable
 		{
 			["projects"] = WireJson.BuildNode( projects ),
 			["conversations"] = WireJson.BuildNode( conversations ),
-			["hostName"] = Environment.MachineName,
+			["hostName"] = DeviceName.Current,
 			["os"] = HostPlatforms.ToWire( HostPlatforms.Current ),
 			["home"] = ConversationStore.DefaultDirectory,
 			["role"] = RemoteModule.HostRole,
@@ -661,7 +661,12 @@ public sealed partial class ChatService : IHostService, IDisposable
 		if ( _push is null || _watched.ContainsKey( session ) )
 			return session;
 
-		Action<string, string> handler = ( title, message ) => UpdateAttention( id, title, message );
+		Action<string, string> handler = ( title, message ) =>
+		{
+			// A thread that finished is its coordinator's news, which tells the user itself.
+			if ( !ConversationsModule.IsRoutineEnd( _store, session ) )
+				UpdateAttention( id, title, message );
+		};
 		session.AttentionRequested += handler;
 		_watched.Add( session, (id, handler) );
 		return session;

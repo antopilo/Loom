@@ -135,7 +135,7 @@ internal sealed partial class TerminalContent : PanelContent
 
 		_session?.Dispose();
 		_session = null;
-		_profile = launch.Profile;
+		_profile = launch.Profile ?? _profile;
 		_directories = [.. new[] { launch.Directory, _context.WorkingFolder }.OfType<string>()];
 		_directory = _directories.FirstOrDefault() ?? Home;
 		_startsIdle = !launch.HasCommand;
@@ -155,7 +155,8 @@ internal sealed partial class TerminalContent : PanelContent
 	{
 		_hasExited = false;
 		_isIdle = _startsIdle;
-		_grid.Focus();
+		if ( !_context.App.IsCompact )
+			_grid.Focus();
 		var workspace = _context.Workspace;
 		var run = _run;
 		FindDirectoryAsync( workspace, _directories, _context.Lifetime ).WhenDone( _context.Post, found =>

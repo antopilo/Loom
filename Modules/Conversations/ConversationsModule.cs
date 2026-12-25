@@ -47,6 +47,9 @@ public sealed partial class ConversationsModule(
 	/// <summary>Stores every host's chats while this module runs.</summary>
 	private ChatHosts? _hosts;
 
+	/// <summary>Stores what keeps the system's Live Activity showing the chats that run, while this module runs where the system shows one.</summary>
+	private RunningChatsFeed? _running;
+
 	/// <summary>Stores the Workspaces module whose session changes this module follows, while it runs.</summary>
 	private WorkspacesModule? _workspaces;
 
@@ -113,6 +116,7 @@ public sealed partial class ConversationsModule(
 			// lokn://conversations/open/<chat> opens a chat in its own workspace, such as from the notification of a chat no panel showed.
 			.Route( OpenRoute, request => ShowConversation( request.App, request.Path ) );
 		RegisterSearch( builder );
+		RegisterThreads( builder );
 	}
 
 	/// <summary>Finds the chat of the active panel, or null when another kind of panel, or Home, is active.</summary>
@@ -179,6 +183,9 @@ public sealed partial class ConversationsModule(
 		_hosts.Added += UpdateHostAdded;
 		_hosts.Removed += UpdateHostRemoved;
 		Follow( local );
+		// Loom for iPhone shows the chats that run in a Live Activity; the desktop shows none, and follows nothing for it.
+		if ( app.LiveActivity.IsSupported )
+			_running = new RunningChatsFeed( app.LiveActivity, _hosts, context.Post, chat => LoknLinks.Create( Id, OpenRoute, chat.ToString() ) );
 
 		_profile = app.Settings.ActiveProfile;
 		app.Settings.Changed += UpdateProfile;
@@ -208,6 +215,8 @@ public sealed partial class ConversationsModule(
 		// Sessions stop their agents and save streaming history first; a replacing module reads history when it starts, after this.
 		if ( _hosts is { } hosts )
 		{
+			_running?.Dispose();
+			_running = null;
 			hosts.Added -= UpdateHostAdded;
 			hosts.Removed -= UpdateHostRemoved;
 			foreach ( var host in _followed.Keys.ToArray() )
@@ -224,6 +233,9 @@ public sealed partial class ConversationsModule(
 		_context?.App.Settings.Changed -= UpdateProfile;
 		_panels.Clear();
 		_background.Value = new Dictionary<ChatRef, Guid>();
+		_outbox.Clear();
+		_stoppedThreads.Clear();
+		_reportedMessages.Clear();
 		_context = null;
 	}
 
@@ -231,17 +243,23 @@ public sealed partial class ConversationsModule(
 	private void Follow( ChatHost host )
 	{
 		var handlers = new HostHandlers(
-			( session, title, message ) => UpdateBackgroundAttention( host, session, title, message ),
+			( session, title, message ) =>
+			{
+				UpdateThreadReport( host, session, message );
+				UpdateBackgroundAttention( host, session, title, message );
+			},
 			session => UpdateBackgroundCleared( host, session ),
 			() => UpdateSessionSource( host ),
 			id => UpdateDeleted( host, id ),
-			() => UpdateWaiting( host ) );
+			() => UpdateWaiting( host ),
+			( id, isWorking ) => UpdateOutbox( host.Ref( id ), isWorking ) );
 		_followed[host] = handlers;
 		host.Sessions.AttentionRequested += handlers.Requested;
 		host.Sessions.AttentionCleared += handlers.Cleared;
 		host.Sessions.SourceChanged += handlers.SourceChanged;
 		host.Store.Deleted += handlers.Deleted;
 		host.Synced += handlers.Synced;
+		host.Store.WorkingChanged += handlers.WorkingChanged;
 	}
 
 	/// <summary>Stops following a host's chats.</summary>
@@ -255,6 +273,7 @@ public sealed partial class ConversationsModule(
 		host.Sessions.SourceChanged -= handlers.SourceChanged;
 		host.Store.Deleted -= handlers.Deleted;
 		host.Synced -= handlers.Synced;
+		host.Store.WorkingChanged -= handlers.WorkingChanged;
 	}
 
 	/// <summary>Follows a paired host's chats once added, and loads the panels that waited for it, such as restored ones.</summary>
@@ -322,6 +341,7 @@ public sealed partial class ConversationsModule(
 	}
 
 	/// <summary>Creates a conversation in the active profile and opens it in its own workspace, as <see cref="SelectConversation"/> does; for the sidebar and the New chat command.</summary>
+	/// <remarks>A project's chats are its coordinator's threads, so in a project it opens the coordinator, except in a worktree the user chose.</remarks>
 	/// <param name="app">The application.</param>
 	/// <param name="host">The host the chat lives on, or null for the host the user is on.</param>
 	/// <param name="projectId">The project the chat belongs to, or null for one outside projects.</param>
@@ -329,6 +349,9 @@ public sealed partial class ConversationsModule(
 	public ChatRef NewConversation( LoknApplication app, ChatHost? host = null, Guid? projectId = null, string? worktree = null )
 	{
 		host ??= Hosts.Current;
+		if ( projectId is { } project && worktree is null )
+			return OpenCoordinator( app, host, project );
+
 		var conversation = host.Store.CreateConversation( app.Settings.ActiveProfile, projectId );
 		if ( worktree is not null && projectId is not null )
 			host.Store.SetWorktree( conversation.Id, worktree );
@@ -382,29 +405,19 @@ public sealed partial class ConversationsModule(
 			? selected.Conversation.ProjectId : null);
 
 	/// <summary>Starts a conversation on a host that sends <paramref name="prompt"/> at once, in <paramref name="panelId"/> when given, otherwise where <see cref="OpenConversation"/> would show it.</summary>
-	/// <remarks>Inside the workspace of a task without a chat on that host, the chat is that task's; otherwise it is a new task in <paramref name="projectId"/>.</remarks>
+	/// <remarks>Inside the workspace of a task without a chat on that host, the chat is that task's; otherwise a prompt in a project goes to the project's
+	/// coordinator (<see cref="SendToCoordinator"/>), and one outside projects to a new chat.</remarks>
 	/// <returns>The chat.</returns>
 	public ChatRef StartConversation( LoknApplication app, ChatHost host, string prompt, Guid? projectId = null, Guid? panelId = null )
 	{
-		var conversation = FindSessionTask( app ) is { Conversation.HasChat: false } task && task.Host == host
-			? task.Conversation
-			: host.Store.CreateConversation( app.Settings.ActiveProfile, projectId );
+		var task = FindSessionTask( app ) is { Conversation.HasChat: false } open && open.Host == host ? open.Conversation : null;
+		if ( task is null && projectId is { } project )
+			return SendToCoordinator( app, host, prompt, project, panelId );
+
+		var conversation = task ?? host.Store.CreateConversation( app.Settings.ActiveProfile );
 		var chat = host.Ref( conversation.Id );
 		UpdateStart( app, chat, prompt, panelId );
 		return chat;
-	}
-
-	/// <summary>Starts a chat in a new task of a project, in that task's own workspace, and sends <paramref name="prompt"/>; for places that are not a
-	/// task's workspace, such as a project's overview, where a chat opened in place would land beside it.</summary>
-	/// <returns>The chat.</returns>
-	public ChatRef StartConversationInNewTask( LoknApplication app, ChatHost host, string prompt, Guid? projectId )
-	{
-		var task = NewTask( app, host, projectId, "New chat" );
-		// Named like any new chat, so its first prompt names it; the task's workspace is current now, so the chat opens there.
-		host.Store.SetAutomaticTitle( task.ConversationId, "New chat", isGenerated: false );
-		host.Store.AddChat( task.ConversationId );
-		UpdateStart( app, task, prompt, null );
-		return task;
 	}
 
 	/// <summary>Opens a new conversation and sends its first prompt once its chat is in place.</summary>
@@ -701,8 +714,15 @@ public sealed partial class ConversationsModule(
 			ShowConversation( app, chat );
 	}
 
+	/// <summary>Reports whether a session that asks for the user is a thread that simply finished: its coordinator hears that and tells the user, so
+	/// it is no news of its own.</summary>
+	public static bool IsRoutineEnd( ConversationStore store, IChatSession session ) =>
+		session is { PendingDialog: null, Status: "Ready" } && store.Find( session.ConversationId ) is { } conversation
+		&& store.FindCoordinatorOf( conversation ) is { IsArchived: false };
+
 	/// <summary>Tells the user about a chat no panel shows whose agent finished or asked something: a notification whose link opens the chat, and the sidebar's waiting mark.</summary>
-	/// <remarks>A chat a panel shows, even hidden, asks through its panel; a daemon has no window, and tells devices by web push instead.</remarks>
+	/// <remarks>A chat a panel shows, even hidden, asks through its panel; a daemon has no window, and tells devices by web push instead. A thread that
+	/// finished gets the mark only, since its coordinator tells the user.</remarks>
 	private void UpdateBackgroundAttention( ChatHost host, IChatSession session, string title, string message )
 	{
 		var chat = host.Ref( session.ConversationId );
@@ -713,6 +733,12 @@ public sealed partial class ConversationsModule(
 		var notifications = context.App.Notifications;
 		if ( _background.Value.TryGetValue( chat, out var previous ) )
 			notifications.MarkRead( previous );
+		if ( IsRoutineEnd( host.Store, session ) )
+		{
+			_background.Value = new Dictionary<ChatRef, Guid>( _background.Value ) { [chat] = Guid.Empty };
+			return;
+		}
+
 		var posted = notifications.Post( new( FormatTitle( title, host ), message )
 		{
 			Source = ChatPanelType,
@@ -826,5 +852,7 @@ public sealed partial class ConversationsModule(
 	/// <param name="SourceChanged">Handles <see cref="ChatSessionService.SourceChanged"/>.</param>
 	/// <param name="Deleted">Handles <see cref="ConversationStore.Deleted"/>.</param>
 	/// <param name="Synced">Handles <see cref="ChatHost.Synced"/>.</param>
-	private sealed record HostHandlers( Action<IChatSession, string, string> Requested, Action<IChatSession> Cleared, Action SourceChanged, Action<Guid> Deleted, Action Synced );
+	/// <param name="WorkingChanged">Handles <see cref="ConversationStore.WorkingChanged"/>.</param>
+	private sealed record HostHandlers( Action<IChatSession, string, string> Requested, Action<IChatSession> Cleared, Action SourceChanged, Action<Guid> Deleted, Action Synced,
+		Action<Guid, bool> WorkingChanged );
 }

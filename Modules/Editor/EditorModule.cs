@@ -113,8 +113,16 @@ public sealed class EditorModule : ILoknModule
 	internal void Forget( EditorContent editor ) => _editors.Remove( editor );
 
 	/// <summary>Asks for a file on this PC and opens it in a new editor panel on this PC.</summary>
+	/// <remarks>A device that only shows paired hosts (<see cref="LoknApplication.IsClientOnly"/>) has no files of its own to open, so it says where a
+	/// paired host's files open instead.</remarks>
 	private static async Task OpenFile( LoknApplication app )
 	{
+		if ( app.IsClientOnly )
+		{
+			app.ReportError( "Editor", new InvalidOperationException( "Open a computer's files from Files in the sidebar." ) );
+			return;
+		}
+
 		if ( app.Window is not { } window )
 			return;
 

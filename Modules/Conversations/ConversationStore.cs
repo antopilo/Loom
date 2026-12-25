@@ -45,6 +45,10 @@ public sealed partial class ConversationStore
 	/// <summary>Tracks changes to the conversations' subagents apart from history, so a subagent's progress rebuilds only their readers.</summary>
 	private readonly State<int> _agentsVersion = new( 0 );
 
+	/// <summary>Stores the conversations whose session the host reports waiting for the user's answer: only a mirror's, since a host's own are its
+	/// sessions' (<see cref="Lokn.Modules.Chat.ChatSessionService.Waiting"/>).</summary>
+	private readonly HashSet<Guid> _asking = [];
+
 	/// <summary>Reports a failed local history read or write; a write failure is reported on the thread that wrote.</summary>
 	public event Action<string>? Failed;
 
@@ -184,7 +188,8 @@ public sealed partial class ConversationStore
 		return version;
 	}
 
-	/// <summary>Takes a deleted project's chats out of it, keeping them and their messages in the profile's ungrouped history.</summary>
+	/// <summary>Takes a deleted project's chats out of it, keeping them and their messages in the profile's ungrouped history; a coordinator and its threads
+	/// become plain chats.</summary>
 	private void DetachProject( ProjectInfo project )
 	{
 		EnsureLoaded();
@@ -195,6 +200,8 @@ public sealed partial class ConversationStore
 				ProjectId = null,
 				Worktree = null,
 				Position = null,
+				IsCoordinator = false,
+				CoordinatorId = null,
 			};
 
 		if ( chats.Length > 0 )
@@ -204,10 +211,63 @@ public sealed partial class ConversationStore
 	/// <summary>Creates an empty conversation pinned to its account profile; without a chat, it is a task of other panels only.</summary>
 	/// <remarks>A mirror adds it at once, so its caller can open it, and sends it to the host, which creates it under the same identifier and time.</remarks>
 	public ConversationInfo CreateConversation( SettingsProfile profile, Guid? projectId = null, string title = "New chat", bool hasChat = true ) =>
-		CreateConversation( Guid.NewGuid(), DateTimeOffset.UtcNow, profile, projectId, title, hasChat );
+		CreateConversation( Guid.NewGuid(), DateTimeOffset.UtcNow, profile, projectId, title, hasChat, isCoordinator: false, coordinatorId: null );
+
+	/// <summary>Creates a project's coordinator chat, named as given and never renamed or checked for new tasks, since every new task is its business.</summary>
+	/// <exception cref="InvalidOperationException">The project already has a coordinator.</exception>
+	public ConversationInfo CreateCoordinator( SettingsProfile profile, Guid projectId, string title )
+	{
+		if ( FindCoordinator( profile, projectId ) is not null )
+			throw new InvalidOperationException( "The project already has a coordinator." );
+
+		return CreateConversation( Guid.NewGuid(), DateTimeOffset.UtcNow, profile, projectId, title, hasChat: true, isCoordinator: true, coordinatorId: null );
+	}
+
+	/// <summary>Creates a thread of a project's coordinator: a chat of the coordinator's project, named as the coordinator chose.</summary>
+	/// <exception cref="ArgumentException">The coordinator is not one.</exception>
+	public ConversationInfo CreateThread( Guid coordinatorId, string title )
+	{
+		var coordinator = Get( coordinatorId );
+		if ( !coordinator.IsCoordinator || coordinator.ProjectId is not { } projectId )
+			throw new ArgumentException( "Only a project's coordinator starts threads." );
+
+		return CreateConversation( Guid.NewGuid(), DateTimeOffset.UtcNow, coordinator.Profile, projectId, title, hasChat: true, isCoordinator: false, coordinatorId );
+	}
+
+	/// <summary>Gets a project's coordinator chat, archived or not, or null before it has one; the oldest, should two devices have created one at once.</summary>
+	public ConversationInfo? FindCoordinator( SettingsProfile profile, Guid projectId )
+	{
+		EnsureLoaded();
+		_ = _version.Value;
+		return _conversations.Values
+			.Where( conversation => conversation.IsCoordinator && conversation.Profile == profile && conversation.ProjectId == projectId )
+			.MinBy( conversation => (conversation.CreatedAt, conversation.Id) );
+	}
+
+	/// <summary>Gets the coordinator a chat is a thread of, or null for a chat the user started, or while its project has none.</summary>
+	/// <remarks>It is the project's coordinator now, so threads of a deleted one report to the next.</remarks>
+	public ConversationInfo? FindCoordinatorOf( ConversationInfo thread ) =>
+		thread is { CoordinatorId: not null, ProjectId: { } projectId } ? FindCoordinator( thread.Profile, projectId ) : null;
+
+	/// <summary>Makes a chat of the coordinator's project its thread, such as one the user started before, once the coordinator writes to it.</summary>
+	/// <exception cref="ArgumentException">The coordinator is not one of the chat's project.</exception>
+	public void SetCoordinator( Guid id, Guid coordinatorId )
+	{
+		var conversation = Get( id );
+		if ( conversation.CoordinatorId == coordinatorId )
+			return;
+		if ( id == coordinatorId || Get( coordinatorId ) is not { IsCoordinator: true } coordinator || coordinator.ProjectId != conversation.ProjectId )
+			throw new ArgumentException( "Only a coordinator of the chat's own project takes it as a thread." );
+
+		_conversations[id] = conversation with { CoordinatorId = coordinatorId };
+		MarkChanged();
+		MarkMutated( nameof( SetCoordinator ), new { id, coordinatorId } );
+	}
 
 	/// <summary>Creates an empty conversation with a given identifier and start, unless one with the identifier exists, such as a mirror's own creation coming back from the host.</summary>
-	private ConversationInfo CreateConversation( Guid id, DateTimeOffset createdAt, SettingsProfile profile, Guid? projectId, string title, bool hasChat )
+	/// <remarks>A coordinator's or a thread's title is chosen, so no generated title replaces it, and a coordinator never offers a prompt a new chat.</remarks>
+	private ConversationInfo CreateConversation( Guid id, DateTimeOffset createdAt, SettingsProfile profile, Guid? projectId, string title, bool hasChat,
+		bool isCoordinator, Guid? coordinatorId )
 	{
 		EnsureLoaded();
 		ArgumentException.ThrowIfNullOrWhiteSpace( title );
@@ -215,8 +275,9 @@ public sealed partial class ConversationStore
 			return known;
 
 		EnsureProjectProfile( profile, projectId );
-		var args = new { id, createdAt, profile, projectId, title, hasChat };
-		var conversation = new ConversationInfo( id, profile, projectId, title.Trim(), createdAt, CreatedAt: createdAt, HasChat: hasChat );
+		var args = new { id, createdAt, profile, projectId, title, hasChat, isCoordinator, coordinatorId };
+		var conversation = new ConversationInfo( id, profile, projectId, title.Trim(), createdAt, CreatedAt: createdAt, HasChat: hasChat,
+			IsTitleChosen: isCoordinator || coordinatorId is not null, IsTaskCheckOff: isCoordinator, IsCoordinator: isCoordinator, CoordinatorId: coordinatorId );
 		_conversations.Add( conversation.Id, conversation );
 		_messages.Add( conversation.Id, [] );
 		MarkChanged();
@@ -257,19 +318,23 @@ public sealed partial class ConversationStore
 		MarkMutated( nameof( RenameConversation ), new { id, title } );
 	}
 
-	/// <summary>Updates a conversation title and project as the user chose them; a changed title is never replaced by a generated one.</summary>
+	/// <summary>Updates a conversation title and project as the user chose them; a changed title is never replaced by a generated one. A chat moved to
+	/// another project leaves its coordinator role or its coordinator behind.</summary>
 	public void UpdateConversation( Guid id, string title, Guid? projectId )
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace( title );
 		var conversation = Get( id );
 		EnsureProjectProfile( conversation.Profile, projectId );
+		var isSameProject = projectId == conversation.ProjectId;
 		var updated = conversation with
 		{
 			Title = title.Trim(),
 			ProjectId = projectId,
-			Worktree = projectId == conversation.ProjectId ? conversation.Worktree : null,
-			Position = projectId == conversation.ProjectId ? conversation.Position : null,
+			Worktree = isSameProject ? conversation.Worktree : null,
+			Position = isSameProject ? conversation.Position : null,
 			IsTitleChosen = conversation.IsTitleChosen || title.Trim() != conversation.Title,
+			IsCoordinator = isSameProject && conversation.IsCoordinator,
+			CoordinatorId = isSameProject ? conversation.CoordinatorId : null,
 		};
 		// The host's echo of a mirror's own change finds it applied already.
 		if ( updated == conversation )
@@ -648,6 +713,26 @@ public sealed partial class ConversationStore
 
 		_workingVersion.Value++;
 		WorkingChanged?.Invoke( conversationId, isWorking );
+	}
+
+	/// <summary>Gets the conversations whose agent works now; reading it does not rebuild the reader, unlike <see cref="IsWorking"/>.</summary>
+	public IEnumerable<Guid> WorkingConversations => _working;
+
+	/// <summary>Gets the conversations the host reports waiting for the user's answer, a question or an approval, whether or not this process follows
+	/// their session; only a mirror knows them, from its host.</summary>
+	public IEnumerable<Guid> AskingConversations => _asking;
+
+	/// <summary>Replaces the conversations the host reports waiting for the user's answer, as its <c>sync</c> answer and <c>waiting</c> pushes give them.
+	/// Mirror-only, as the host's own come from its sessions.</summary>
+	/// <param name="conversationIds">The whole set.</param>
+	public void SetAsking( IReadOnlyCollection<Guid> conversationIds )
+	{
+		if ( _asking.SetEquals( conversationIds ) )
+			return;
+
+		_asking.Clear();
+		_asking.UnionWith( conversationIds );
+		AskingChanged?.Invoke();
 	}
 
 	/// <summary>Gets the subagents a conversation's agent runs or ran in its current turn, in the order they started; reading it rebuilds the reader only

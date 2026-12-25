@@ -16,6 +16,8 @@ namespace Lokn.Modules.Chat;
 /// <param name="Compactions">The compactions observed while the panel is open.</param>
 /// <param name="AuxiliaryCalls">The isolated auxiliary model calls started while the panel is open.</param>
 /// <param name="Economy">Whether economy mode is active for this chat.</param>
+/// <param name="IsInline">Whether the meter is a chip in the line under the prompt, as on a phone, whose tap opens the details, rather than the prompt's top
+/// border.</param>
 internal sealed record ContextMeterInput(
 	long? Tokens,
 	long Window,
@@ -27,7 +29,8 @@ internal sealed record ContextMeterInput(
 	double? OutputCost = null,
 	int Compactions = 0,
 	int AuxiliaryCalls = 0,
-	bool Economy = false );
+	bool Economy = false,
+	bool IsInline = false );
 
 /// <summary>Describes one row of the token and cost details.</summary>
 /// <param name="Section">The group the row belongs to, such as Context or Model.</param>
@@ -61,6 +64,9 @@ internal sealed class ContextMeter : GuardedCell<ContextMeterInput>
 	/// <summary>Defines the details' context bar thickness in logical pixels.</summary>
 	private const int BarThickness = 4;
 
+	/// <summary>Defines the width of the inline chip's bar, in logical pixels.</summary>
+	private const int ChipBarWidth = 22;
+
 	/// <summary>Anchors the details shown while pointing at the meter.</summary>
 	private readonly ElementHandle _handle = new();
 
@@ -70,13 +76,16 @@ internal sealed class ContextMeter : GuardedCell<ContextMeterInput>
 	/// <summary>Tracks whether the keyboard opened the token and cost panel; pointing away or Escape closes it.</summary>
 	private readonly State<bool> _isOpen = new( false );
 
-	/// <summary>Builds the fill over the border, the compaction tick, the legend, and the details while hovered.</summary>
+	/// <summary>Builds the fill over the border, the compaction tick, the legend, and the details while hovered; or the inline chip.</summary>
 	protected override Blob BuildView( ContextMeterInput input )
 	{
 		var theme = Theme.Current;
 		var used = input.Tokens is { } tokens ? Math.Clamp( (double)tokens / input.Window, 0, 1 ) : 0;
 		var compactAt = input.CompactAt is { } at ? Math.Clamp( (double)at / input.Window, 0, 1 ) : (double?)null;
 		var isDue = compactAt is { } due && used >= due;
+		if ( input.IsInline )
+			return BuildChip( input, used, compactAt, isDue );
+
 		var fill = input.IsCompacting || isDue ? theme.Attention : theme.Muted;
 		const double lineTop = (MeterHeight - LineThickness) / 2.0;
 		// The unfilled part is the frame's own border showing through, so it keeps the frame's color, such as on a file drag.
@@ -145,64 +154,7 @@ internal sealed class ContextMeter : GuardedCell<ContextMeterInput>
 		} );
 
 		if ( _isHovered.Value || _isOpen.Value )
-		{
-			// The bar repeats the meter at a readable size: the used share filled, the auto-compact point marked.
-			var bar = new List<Blob>
-			{
-				new Container
-				{
-					Height = BarThickness,
-					BorderRadius = BarThickness / 2.0,
-					BackgroundColor = theme.Border,
-					Overflow = Overflow.Hidden,
-					Children = [new Container { Width = Length.Percent( used * 100 ), Height = Length.Percent( 100 ), BackgroundColor = input.IsCompacting || isDue ? theme.Attention : theme.Accent }],
-				},
-			};
-			if ( compactAt is { } point )
-			{
-				bar.Add( new Row
-				{
-					Position = PositionType.Absolute,
-					Left = 0,
-					Top = 0,
-					Width = Length.Percent( point * 100 ),
-					JustifyContent = JustifyContent.FlexEnd,
-					Children = [new Container { Width = LineThickness, Height = TickHeight, BorderRadius = LineThickness / 2.0, BackgroundColor = theme.Text }],
-				} );
-			}
-
-			var lines = new List<Blob> { new Text { Content = "Token and cost", FontSize = theme.FontSize, FontWeight = 600 } };
-			var section = "";
-			foreach ( var row in Describe( input ) )
-			{
-				// Each group opens with its name; the bar sits under the first, the context.
-				if ( row.Section != section )
-				{
-					lines.Add( new Text { Content = row.Section, Color = theme.Muted, FontWeight = 600, Margin = new Edges( theme.Spacing, 0, 0, 0 ) } );
-					if ( section.Length == 0 )
-						lines.Add( new Container { Height = TickHeight, JustifyContent = JustifyContent.Center, Margin = new Edges( 2, 0 ), Accessibility = new Accessibility { Hidden = true }, Children = bar } );
-					section = row.Section;
-				}
-
-				lines.Add( row.Label.Length == 0
-					? new Row
-					{
-						Gap = theme.Spacing,
-						Margin = new Edges( theme.Spacing, 0, 0, 0 ),
-						Children = [new Container { Width = LineThickness, BorderRadius = LineThickness / 2.0, BackgroundColor = theme.Attention }, new Text { Content = row.Value, FlexShrink = 1, MinWidth = 0 }],
-					}
-					: new Row
-					{
-						Gap = theme.Spacing,
-						Children = [new Text { Content = row.Label, Color = theme.Muted, FlexShrink = 0 }, new Text { Content = row.Value, FlexGrow = 1, FlexShrink = 1, MinWidth = 0, TextAlign = TextAlign.End }],
-					} );
-			}
-
-			// The shared tooltip card pads by the spacing and draws a border on each side; the column fills the rest of the details' width.
-			var column = new Container { Width = DetailsWidth - 2 * (theme.Spacing + theme.BorderWidth), Gap = 2, Children = lines };
-			children.Add( NativePopup.BuildTooltip( _handle, "Token and cost details", [column], PortalPlacement.TopEnd, new LayoutSize( DetailsWidth, Host.Size.Height ),
-				_isOpen.Value ? AccessibilityRole.Dialog : AccessibilityRole.Tooltip ) );
-		}
+			children.Add( BuildDetails( input, used, compactAt, isDue, DetailsWidth ) );
 
 		return new Container
 		{
@@ -218,6 +170,148 @@ internal sealed class ContextMeter : GuardedCell<ContextMeterInput>
 			Children = children,
 		};
 	}
+
+	/// <summary>Builds the meter as a chip a finger taps for the details, a tap away closing them: a small bar filled by the share used, and the share.</summary>
+	private Container BuildChip( ContextMeterInput input, double used, double? compactAt, bool isDue )
+	{
+		var theme = Theme.Current;
+		var children = new List<Blob>
+		{
+			// The fill rounds its own ends: a track that clipped it would draw the meter into a layer of its own on every frame.
+			new Container
+			{
+				Key = "bar",
+				Width = ChipBarWidth,
+				Height = BarThickness,
+				FlexShrink = 0,
+				BorderRadius = BarThickness / 2.0,
+				BackgroundColor = theme.Border,
+				Children = [BuildFill( used, input.IsCompacting || isDue ? theme.Attention : theme.Muted )],
+			},
+		};
+		if ( input.Tokens is not null )
+			children.Add( Cell.Mount<RollingTextInput, RollingText>( "used-share", new( $"{Math.Round( used * 100 )}%", ViewStyle.SmallSize, isDue ? theme.Attention : theme.Muted ) { FontFamily = ViewStyle.FontFamily, Shrink = false } ) );
+		var button = new Button
+		{
+			Key = "context-chip",
+			Handle = _handle,
+			MinHeight = CompactMetrics.TouchTarget,
+			FlexShrink = 0,
+			FlexDirection = FlexDirection.Row,
+			AlignItems = AlignItems.Center,
+			Gap = theme.Spacing / 2,
+			Padding = new Edges( 0, theme.Spacing / 2 ),
+			BorderRadius = theme.Radius,
+			AccessibilityName = $"Context {Math.Round( used * 100 )}% of {FormatTokens( input.Window )} used. " + (_isOpen.Value ? "Close details" : "Open details"),
+			Focusable = true,
+			OnClick = () => _isOpen.Value = !_isOpen.Value,
+			ActiveStyle = new Style { BackgroundColor = theme.Hover },
+			Children = children,
+		};
+		List<Blob> chip = [button];
+		if ( _isOpen.Value )
+		{
+			// A card as the tooltip draws it, but modal: a tap anywhere else closes it, as a finger never leaves the chip as a pointer does.
+			var width = Math.Min( DetailsWidth, Host.Size.Width - CompactMetrics.Margin * 2 );
+			var card = new Container
+			{
+				Padding = new Edges( theme.Spacing / 2, theme.Spacing ),
+				BackgroundColor = theme.Raised,
+				Color = theme.Text,
+				FontFamily = theme.FontFamily,
+				FontSize = ViewStyle.SmallSize,
+				BorderColor = theme.Border,
+				BorderWidth = theme.BorderWidth,
+				BorderRadius = theme.Radius,
+				Children = [BuildDetailsColumn( input, used, compactAt, isDue, width )],
+			};
+			// It opens above the chip from the screen's left margin, as wide as the screen between its margins allows.
+			chip.Add( Cell.Mount<NativePopupInput, NativePopup>( "details", new( _handle, card, () => _isOpen.Value = false )
+			{
+				AnchorRect = new ElementRect { X = CompactMetrics.Margin - _handle.BorderBox.X },
+				Placement = PortalPlacement.TopStart,
+				Kind = PopupKind.Menu,
+				Maximum = new LayoutSize( width, Host.Size.Height ),
+				Role = AccessibilityRole.Dialog,
+				Name = "Token and cost details",
+			} ) );
+		}
+		return new Container { Key = "context-meter", FlexShrink = 0, Children = chip };
+	}
+
+	/// <summary>Builds the details' card: the token and cost rows under the context bar, shown while pointing at the meter or opened from the keyboard.</summary>
+	private Blob BuildDetails( ContextMeterInput input, double used, double? compactAt, bool isDue, double width ) =>
+		NativePopup.BuildTooltip( _handle, "Token and cost details", [BuildDetailsColumn( input, used, compactAt, isDue, width )], PortalPlacement.TopEnd, new LayoutSize( width, Host.Size.Height ),
+			_isOpen.Value ? AccessibilityRole.Dialog : AccessibilityRole.Tooltip );
+
+	/// <summary>Builds the token and cost rows grouped by section, the context bar under the first, at a fixed width so wrapping never depends on the
+	/// popup's measured size.</summary>
+	private static Container BuildDetailsColumn( ContextMeterInput input, double used, double? compactAt, bool isDue, double width )
+	{
+		var theme = Theme.Current;
+		// The bar repeats the meter at a readable size: the used share filled, the auto-compact point marked.
+		var bar = new List<Blob>
+		{
+			new Container
+			{
+				Height = BarThickness,
+				BorderRadius = BarThickness / 2.0,
+				BackgroundColor = theme.Border,
+				Children = [BuildFill( used, input.IsCompacting || isDue ? theme.Attention : theme.Accent )],
+			},
+		};
+		if ( compactAt is { } point )
+		{
+			bar.Add( new Row
+			{
+				Position = PositionType.Absolute,
+				Left = 0,
+				Top = 0,
+				Width = Length.Percent( point * 100 ),
+				JustifyContent = JustifyContent.FlexEnd,
+				Children = [new Container { Width = LineThickness, Height = TickHeight, BorderRadius = LineThickness / 2.0, BackgroundColor = theme.Text }],
+			} );
+		}
+
+		var lines = new List<Blob> { new Text { Content = "Token and cost", FontSize = theme.FontSize, FontWeight = 600 } };
+		var section = "";
+		foreach ( var row in Describe( input ) )
+		{
+			// Each group opens with its name; the bar sits under the first, the context.
+			if ( row.Section != section )
+			{
+				lines.Add( new Text { Content = row.Section, Color = theme.Muted, FontWeight = 600, Margin = new Edges( theme.Spacing, 0, 0, 0 ) } );
+				if ( section.Length == 0 )
+					lines.Add( new Container { Height = TickHeight, JustifyContent = JustifyContent.Center, Margin = new Edges( 2, 0 ), Accessibility = new Accessibility { Hidden = true }, Children = bar } );
+				section = row.Section;
+			}
+
+			lines.Add( row.Label.Length == 0
+				? new Row
+				{
+					Gap = theme.Spacing,
+					Margin = new Edges( theme.Spacing, 0, 0, 0 ),
+					Children = [new Container { Width = LineThickness, BorderRadius = LineThickness / 2.0, BackgroundColor = theme.Attention }, new Text { Content = row.Value, FlexShrink = 1, MinWidth = 0 }],
+				}
+				: new Row
+				{
+					Gap = theme.Spacing,
+					Children = [new Text { Content = row.Label, Color = theme.Muted, FlexShrink = 0 }, new Text { Content = row.Value, FlexGrow = 1, FlexShrink = 1, MinWidth = 0, TextAlign = TextAlign.End }],
+				} );
+		}
+
+		// The shared tooltip card pads by the spacing and draws a border on each side; the column fills the rest of the details' width.
+		return new Container { Width = width - 2 * (theme.Spacing + theme.BorderWidth), Gap = 2, Children = lines };
+	}
+
+	/// <summary>Builds a bar's fill for the share used, rounding its own ends as the track does, so the track does not have to clip it.</summary>
+	private static Container BuildFill( double used, Color color ) => new()
+	{
+		Width = Length.Percent( used * 100 ),
+		Height = Length.Percent( 100 ),
+		BorderRadius = BarThickness / 2.0,
+		BackgroundColor = color,
+	};
 
 	/// <summary>Lists context use, compaction, the model, list prices, observed auxiliary work, and economy mode as rows grouped by section, context first;
 	/// economy guidance follows as a note when the context runs full.</summary>

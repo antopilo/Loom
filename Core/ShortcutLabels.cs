@@ -6,21 +6,24 @@ namespace Lokn.Core;
 /// primary modifier is Command.</summary>
 public static class ShortcutLabels
 {
-	/// <summary>Gets the name of the primary modifier, the one <see cref="KeyModifiers.Primary"/> holds: Ctrl, or ⌘ on macOS.</summary>
-	public static string Primary => OperatingSystem.IsMacOS() ? "⌘" : "Ctrl";
+	/// <summary>Gets the name of the primary modifier, the one <see cref="KeyModifiers.Primary"/> holds: Ctrl, or ⌘ on macOS and iOS.</summary>
+	public static string Primary => IsApple ? "⌘" : "Ctrl";
 
-	/// <summary>Gets the primary modifier as it starts a shortcut, before its key: <c>Ctrl+</c>, or <c>⌘</c> on macOS.</summary>
-	public static string PrimaryPrefix => OperatingSystem.IsMacOS() ? "⌘" : "Ctrl+";
+	/// <summary>Gets the primary modifier as it starts a shortcut, before its key: <c>Ctrl+</c>, or <c>⌘</c> on macOS and iOS.</summary>
+	public static string PrimaryPrefix => IsApple ? "⌘" : "Ctrl+";
 
-	/// <summary>Gets the name of the Alt key: Alt, or ⌥ (Option) on macOS.</summary>
-	public static string Alt => OperatingSystem.IsMacOS() ? "⌥" : "Alt";
+	/// <summary>Gets the name of the Alt key: Alt, or ⌥ (Option) on macOS and iOS.</summary>
+	public static string Alt => IsApple ? "⌥" : "Alt";
+
+	/// <summary>Gets whether shortcuts read as on Apple's keyboards: on macOS, and on iOS with a hardware keyboard.</summary>
+	private static bool IsApple => OperatingSystem.IsMacOS() || OperatingSystem.IsIOS();
 
 	/// <summary>Converts a shortcut written as on Windows, such as <c>Ctrl+Shift+P</c>, to this platform's form. Ctrl names the primary modifier,
-	/// so it becomes ⌘ on macOS.</summary>
+	/// so it becomes ⌘ on macOS and iOS.</summary>
 	/// <param name="shortcut">The shortcut: modifiers and a key joined by <c>+</c>.</param>
 	public static string Format( string shortcut )
 	{
-		if ( !OperatingSystem.IsMacOS() )
+		if ( !IsApple )
 			return shortcut;
 
 		var parts = shortcut.Split( '+' );
@@ -34,7 +37,7 @@ public static class ShortcutLabels
 	public static string Format( Key key, KeyModifiers modifiers )
 	{
 		var name = key == Key.BackSlash ? "\\" : key.ToString();
-		if ( OperatingSystem.IsMacOS() )
+		if ( IsApple )
 			return FormatMac( modifiers.Ctrl, modifiers.Alt, modifiers.Shift, modifiers.Super, name );
 
 		return (modifiers.Ctrl ? "Ctrl+" : "") + (modifiers.Shift ? "Shift+" : "") + (modifiers.Alt ? "Alt+" : "") + name;

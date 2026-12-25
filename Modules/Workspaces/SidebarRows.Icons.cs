@@ -97,6 +97,14 @@ public sealed partial class SidebarRows
 		button.HoverStyle = new Style { Opacity = 1, BackgroundColor = hover };
 		button.FocusStyle = new Style { Opacity = 1, BackgroundColor = hover };
 		button.Children = [BuildIcon( glyph )];
+		// On a phone nothing hovers: the button is a square touch target lit only while pressed.
+		if ( context.App.IsCompact )
+		{
+			button.Width = CompactMetrics.TouchTarget;
+			button.HoverStyle = null;
+			button.FocusStyle = null;
+			button.ActiveStyle = new Style { Opacity = 1, BackgroundColor = hover };
+		}
 		return button;
 	}
 

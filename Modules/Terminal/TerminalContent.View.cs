@@ -1,5 +1,6 @@
 using System.Text;
 using Goo;
+using Goo.Gestures;
 using Lokn.Core;
 
 namespace Lokn.Modules.Terminal;
@@ -69,10 +70,12 @@ internal sealed partial class TerminalContent
 	/// <summary>Stores how many lines the view is scrolled back from the bottom.</summary>
 	private int _scrollOffset;
 
-	/// <summary>Builds the focusable grid, which sizes the terminal to the panel.</summary>
+	/// <summary>Builds the focusable grid, which sizes the terminal to the panel. On a phone (<see cref="LoknApplication.IsCompact"/>) the key row runs
+	/// along its bottom inside the focusable element, so tapping a key keeps the focus, and with it the keyboard, on the terminal; the grid takes the
+	/// focus only when tapped, so a terminal that opens out of view raises no keyboard.</summary>
 	public override Blob Build()
 	{
-		var theme = Theme.Current;
+		var isCompact = _context.App.IsCompact;
 		var grid = Blob.Sized( BuildGrid );
 		grid.FlexGrow = 1;
 		grid.MinHeight = 0;
@@ -80,7 +83,7 @@ internal sealed partial class TerminalContent
 		{
 			FlexGrow = 1,
 			MinHeight = 0,
-			Padding = GridPadding,
+			Padding = isCompact ? 0 : GridPadding,
 			Children =
 			[
 				new Container
@@ -91,7 +94,7 @@ internal sealed partial class TerminalContent
 					MinWidth = 0,
 					Overflow = Overflow.Hidden,
 					Focusable = true,
-					AutoFocus = true,
+					AutoFocus = !isCompact,
 					Cursor = Cursor.Text,
 					AccessibilityRole = AccessibilityRole.Group,
 					AccessibilityName = $"Terminal: {_profile.Name}",
@@ -103,12 +106,20 @@ internal sealed partial class TerminalContent
 					OnPointerDown = e => _context.Run( () => UpdatePointerDown( e ) ),
 					OnPointerMove = e => _context.Run( () => UpdatePointerMove( e ) ),
 					OnPointerUp = e => _context.Run( () => UpdatePointerUp( e ) ),
+					OnPointerCancel = _ => _context.Run( () => _isTouchTap = false ),
 					OnWheel = e => _context.Run( () => UpdateWheel( e ) ),
-					Children = [grid],
+					Gestures = _gestures ??= [new PanGesture( pan => _context.Run( () => UpdatePan( pan ) ), PanAxis.Vertical )],
+					Children = isCompact
+						? [new Container { Key = "screen", FlexGrow = 1, MinHeight = 0, Padding = GridPadding, Children = [grid] }, BuildKeyRow()]
+						: [grid],
 				},
 			],
 		};
 	}
+
+	/// <summary>Gets where the grid starts inside the focusable element, whose coordinates pointer events use: on a phone its padding is inside it, above
+	/// the key row.</summary>
+	private double GridInset => _context.App.IsCompact ? GridPadding : 0;
 
 	/// <summary>Sizes the terminal to the space given and draws the visible lines.</summary>
 	private Blob BuildGrid( LayoutSize size )

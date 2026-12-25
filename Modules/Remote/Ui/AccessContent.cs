@@ -49,8 +49,9 @@ internal sealed partial class AccessContent : GuardedCell<RemoteModule>
 		_module = module;
 		_context ??= new ViewContext( module.Context.App, Lifetime, action => Post( action ) );
 		_ = _version.Value;
+		// A cell may not post while it builds; the module's queue runs the request once this build is done.
 		if ( module.AccessRequest is { Length: > 0 } request )
-			Post( () => TakeRequest( request ) );
+			module.Context.Post( () => TakeRequest( request ) );
 
 		var theme = Theme.Current;
 		var children = new List<Blob>();
@@ -122,14 +123,16 @@ internal sealed partial class AccessContent : GuardedCell<RemoteModule>
 		Margin = new Edges( theme.Spacing * 2, 0, 0, theme.Spacing / 2 ),
 	};
 
-	/// <summary>Builds a row of a group: a bold title over a muted description on the left, and its control on the right.</summary>
-	private static Row BuildSettingRow( string key, string title, string description, Blob? control, Theme theme )
+	/// <summary>Builds a row of a group: a bold title over a muted description on the left, and its control on the right; on a compact screen the control
+	/// goes under the text, which then keeps the row's whole width.</summary>
+	private static Blob BuildSettingRow( string key, string title, string description, Blob? control, Theme theme )
 	{
 		var text = new Container
 		{
 			FlexGrow = 1,
 			FlexShrink = 1,
 			MinWidth = 0,
+			AlignSelf = ViewStyle.IsCompact ? AlignSelf.Stretch : AlignSelf.Auto,
 			Gap = 2,
 			Children =
 			[
@@ -137,7 +140,19 @@ internal sealed partial class AccessContent : GuardedCell<RemoteModule>
 				new Text { Content = description, Color = theme.Muted, FontSize = ViewStyle.SmallSize, TextWrap = TextWrap.Wrap },
 			],
 		};
-		return control is null ? BuildGroupRow( key, theme, text ) : BuildGroupRow( key, theme, text, control );
+		if ( control is null )
+			return BuildGroupRow( key, theme, text );
+		if ( !ViewStyle.IsCompact )
+			return BuildGroupRow( key, theme, text, control );
+
+		return new Container
+		{
+			Key = key,
+			AlignItems = AlignItems.FlexStart,
+			Gap = theme.Spacing,
+			Padding = new Edges( theme.Spacing, theme.Spacing * 1.5 ),
+			Children = [text, control],
+		};
 	}
 
 	/// <summary>Builds a raised card that groups rows, with a divider between rows.</summary>
@@ -155,21 +170,29 @@ internal sealed partial class AccessContent : GuardedCell<RemoteModule>
 			BackgroundColor = theme.Raised,
 			BorderColor = theme.Border,
 			BorderWidth = theme.BorderWidth,
-			BorderRadius = theme.Radius * 2,
+			BorderRadius = ViewStyle.IsCompact ? CompactMetrics.GroupRadius : theme.Radius * 2,
 			Overflow = Overflow.Hidden,
 			Children = children,
 		};
 	}
 
-	/// <summary>Builds a row inside a group, with the group's inner padding.</summary>
-	private static Row BuildGroupRow( string key, Theme theme, params Blob[] children ) => new()
+	/// <summary>Builds a row inside a group, with the group's inner padding; its buttons keep their width and its text takes what is left.</summary>
+	private static Row BuildGroupRow( string key, Theme theme, params Blob[] children )
 	{
-		Key = key,
-		AlignItems = AlignItems.Center,
-		Gap = theme.Spacing,
-		Padding = new Edges( theme.Spacing, theme.Spacing * 1.5 ),
-		Children = [.. children],
-	};
+		foreach ( var child in children )
+		{
+			if ( child is Button button )
+				button.FlexShrink = 0;
+		}
+		return new Row
+		{
+			Key = key,
+			AlignItems = AlignItems.Center,
+			Gap = theme.Spacing,
+			Padding = new Edges( theme.Spacing, theme.Spacing * 1.5 ),
+			Children = [.. children],
+		};
+	}
 
 	/// <summary>Builds a small rounded label, such as a device's access.</summary>
 	private static Container BuildBadge( string text, Color color, Theme theme ) => new()
@@ -201,13 +224,15 @@ internal sealed partial class AccessContent : GuardedCell<RemoteModule>
 		BackgroundColor = color,
 	};
 
-	/// <summary>Builds a labelled text entry, focused when it first shows if <paramref name="autoFocus"/> is set.</summary>
+	/// <summary>Builds a labelled text entry, focused when it first shows if <paramref name="autoFocus"/> is set; on a compact screen the field wraps
+	/// under its label.</summary>
 	private Row BuildEntry( string key, string label, string value, string placeholder, Action<string> change, Action<string>? submit = null, bool autoFocus = false )
 	{
 		var theme = Theme.Current;
 		return new Row
 		{
 			AlignItems = AlignItems.Center,
+			FlexWrap = ViewStyle.IsCompact ? FlexWrap.Wrap : FlexWrap.NoWrap,
 			Gap = theme.Spacing,
 			Children =
 			[

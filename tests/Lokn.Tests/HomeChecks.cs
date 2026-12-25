@@ -48,16 +48,16 @@ internal static class HomeChecks
 		conversations.DeleteConversation( app, ChatRef.Local( started!.Value ) );
 		CoreChecks.Check( Shown( app, home )?.IsEmpty == true && app.Panels.Panels.Any( panel => panel.Id == home ), "Deleting the shown conversation brings Home back in its panel." );
 
-		conversations.OpenProject( app, local, project );
+		conversations.OpenCoordinator( app, local, project.Id );
 		var projectChat = app.Panels.ActivePanelId!.Value;
-		CoreChecks.Check( Shown( app, projectChat )?.ConversationId is { } first && store.Get( first ).ProjectId == project.Id && app.Panels.Panes.Count == 1,
-			"A project's first opening shows a new chat in the project." );
+		CoreChecks.Check( Shown( app, projectChat )?.ConversationId is { } first && store.Get( first ) is { IsCoordinator: true } shownFirst && shownFirst.ProjectId == project.Id && app.Panels.Panes.Count == 1,
+			"A project's first opening shows its coordinator." );
 		conversations.StartConversation( app, local, "In the project", conversations.ComputeSessionProject( app ), projectChat );
-		CoreChecks.Check( store.Conversations( profile, project.Id ).Count == 2, "A chat started in a project's session belongs to the project." );
+		CoreChecks.Check( store.Conversations( profile, project.Id ) is [{ IsCoordinator: true, Draft: "In the project" }], "A prompt written in a project's session goes to its coordinator." );
 
 		conversations.OpenHome( app );
 		CoreChecks.Check( IsHomeAlone( app ) && app.Panels.Panels.Any( panel => panel.Id == projectChat ), "Going home keeps the project's chat running, hidden." );
-		conversations.OpenProject( app, local, project );
+		conversations.OpenCoordinator( app, local, project.Id );
 		CoreChecks.Check( app.Panels.IsShown( projectChat ) && app.Panels.Panes.Count == 1, "Opening the project again restores its layout with the same panel." );
 
 		var entries = conversations.ComputeEntries( app, local );

@@ -143,8 +143,8 @@ internal static class MultiHostChatChecks
 			"A paired host's task and project sessions work in its project's folder; a host whose chats are not here gives none." );
 		module.SelectConversation( app, rigTask );
 		CoreChecks.Check( app.Services.Get<IWorkingFolder>()?.Current == rig.Directory, "The working folder of a paired host's task is its project's folder." );
-		module.OpenProject( app, chats, rig );
-		CoreChecks.Check( workspaces.CurrentSession == ConversationsModule.ProjectSession( chats, rig.Id ) && app.Hosts.Current.Id == "h1", "A paired host's project opens its own session on that host." );
+		var rigCoordinator = module.OpenCoordinator( app, chats, rig.Id );
+		CoreChecks.Check( workspaces.CurrentSession == ConversationsModule.ConversationSession( rigCoordinator ) && app.Hosts.Current.Id == "h1", "A paired host's project opens its own session on that host." );
 
 		// The same conversation identifier on two hosts is two chats: waiting and notifications keep them apart.
 		module.SwitchHost( app, LoknHost.LocalId );

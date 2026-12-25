@@ -40,6 +40,9 @@ public sealed partial class ConversationStore
 	/// <summary>Raised on the UI thread after <see cref="SetAgents"/> changed a conversation's subagents, with the conversation and its new list.</summary>
 	public event Action<Guid, IReadOnlyList<ChatSubagent>>? AgentsChanged;
 
+	/// <summary>Raised on the UI thread after <see cref="SetAsking"/> changed the conversations the host reports waiting for the user's answer.</summary>
+	public event Action? AskingChanged;
+
 	/// <summary>Raised on the UI thread after a conversation was deleted, by a mutator, an applied operation or a <see cref="Load"/> without it, with its identifier.</summary>
 	public event Action<Guid>? Deleted;
 
@@ -81,6 +84,7 @@ public sealed partial class ConversationStore
 			SetWorking( id, false );
 		foreach ( var id in _agents.Keys.ToArray() )
 			SetAgents( id, [] );
+		SetAsking( [] );
 		Reload();
 	}
 
@@ -119,7 +123,11 @@ public sealed partial class ConversationStore
 			{
 				case nameof( CreateConversation ):
 					CreateConversation( op.Require<Guid>( "id" ), op.Read<DateTimeOffset?>( "createdAt" ) ?? DateTimeOffset.UtcNow, op.Require<SettingsProfile>( "profile" ),
-						op.Read<Guid?>( "projectId" ), op.Read<string>( "title" ) ?? "New chat", op.Read<bool?>( "hasChat" ) ?? true );
+						op.Read<Guid?>( "projectId" ), op.Read<string>( "title" ) ?? "New chat", op.Read<bool?>( "hasChat" ) ?? true,
+						op.Read<bool?>( "isCoordinator" ) ?? false, op.Read<Guid?>( "coordinatorId" ) );
+					break;
+				case nameof( SetCoordinator ):
+					SetCoordinator( op.Require<Guid>( "id" ), op.Require<Guid>( "coordinatorId" ) );
 					break;
 				case nameof( AddChat ):
 					AddChat( op.Require<Guid>( "id" ) );

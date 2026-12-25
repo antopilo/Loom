@@ -19,6 +19,9 @@ internal sealed class HostSwitcher( PanelContext context, ConversationsModule mo
 	/// <summary>Defines a status dot's diameter in logical pixels.</summary>
 	private const int DotSize = HistoryContent.ActivityOrb.Size;
 
+	/// <summary>Defines the size of the large title's chevron in logical pixels.</summary>
+	private const int LargeChevronSize = 14;
+
 	/// <summary>Defines the width of the hosts menu in logical pixels.</summary>
 	private const int MenuWidth = 260;
 
@@ -67,6 +70,49 @@ internal sealed class HostSwitcher( PanelContext context, ConversationsModule mo
 		return BuildWithMenu( "host-switcher-row", button );
 	}
 
+	/// <summary>Builds a phone's large title: the current host's name in 34-point bold, then its status dot and a chevron, opening the hosts menu below it;
+	/// the name alone while the switcher is hidden.</summary>
+	internal Blob BuildLargeTitle()
+	{
+		var theme = Theme.Current;
+		var host = context.App.Hosts.Current;
+		var name = new Text
+		{
+			Key = "large-title-text",
+			Content = host.Name,
+			FontSize = CompactMetrics.LargeTitleSize,
+			FontWeight = CompactMetrics.LargeTitleWeight,
+			Color = theme.Text,
+			MinWidth = 0,
+			FlexShrink = 1,
+			TextWrap = TextWrap.NoWrap,
+			TextTrimming = TextTrimming.Ellipsis,
+		};
+		if ( !IsShown )
+			return new Container { Key = "large-title", MinHeight = CompactMetrics.TouchTarget, JustifyContent = JustifyContent.Center, Children = [name] };
+
+		var button = new Button
+		{
+			Key = "large-title",
+			Handle = _anchor,
+			FlexDirection = FlexDirection.Row,
+			AlignItems = AlignItems.Center,
+			AlignSelf = AlignSelf.FlexStart,
+			MaxWidth = Length.Percent( 100 ),
+			MinHeight = CompactMetrics.TouchTarget,
+			Gap = theme.Spacing,
+			Focusable = true,
+			Cursor = Cursor.Pointer,
+			AccessibilityName = $"Host: {host.Name}, {FormatState( host )}. Switch host",
+			// The title dims while pressed, as iOS's tappable titles do.
+			ActiveStyle = new Style { Opacity = 0.5 },
+			OnClick = () => context.Run( Toggle ),
+			// A title that opens a menu points down, as iOS's title menus do.
+			Children = [name, BuildDot( host ), theme.BuildChevron( isOpen: true, theme.Accent, LargeChevronSize )],
+		};
+		return BuildWithMenu( "host-title-row", button );
+	}
+
 	/// <summary>Builds the tab strip's leading chip: the current host's dot and name, opening the same menu; null unless more than one host exists.</summary>
 	internal Blob? BuildChip()
 	{
@@ -112,6 +158,15 @@ internal sealed class HostSwitcher( PanelContext context, ConversationsModule mo
 				reconnect.Key = "host-reconnect";
 				reconnect.AlignSelf = AlignSelf.FlexStart;
 				reconnect.AccessibilityName = $"Reconnect to {host.Name}";
+				// On a phone the action reads as a link in the accent color, aligned with the banner's text, as iOS's inline actions do.
+				if ( ViewStyle.IsCompact )
+				{
+					reconnect.Color = theme.Accent;
+					reconnect.Padding = 0;
+					reconnect.HoverStyle = null;
+					reconnect.FocusStyle = null;
+					reconnect.ActiveStyle = new Style { Opacity = 0.5 };
+				}
 				children.Add( reconnect );
 			}
 			return BuildBannerBox( "host-offline", children );
@@ -199,24 +254,32 @@ internal sealed class HostSwitcher( PanelContext context, ConversationsModule mo
 		BorderWidth = isHollow ? 2 : 0,
 	};
 
-	/// <summary>Builds the banner's wrapped line.</summary>
-	private static Text BuildBannerText( string text, Color color ) => new()
+	/// <summary>Builds the banner's wrapped line, at the secondary size on a phone.</summary>
+	private static Text BuildBannerText( string text, Color color )
 	{
-		Key = "host-banner-text",
-		Content = text,
-		Color = color,
-		TextWrap = TextWrap.Wrap,
-	};
+		var line = new Text
+		{
+			Key = "host-banner-text",
+			Content = text,
+			Color = color,
+			TextWrap = TextWrap.Wrap,
+		};
+		if ( ViewStyle.IsCompact )
+			line.FontSize = ViewStyle.SmallSize;
+		return line;
+	}
 
-	/// <summary>Builds the banner's box, inset like the sidebar's rows.</summary>
+	/// <summary>Builds the banner's box, inset like the sidebar's rows; on a phone, a rounded card with the side margin inside, apart from the search field.</summary>
 	private static Container BuildBannerBox( string key, List<Blob> children ) => new()
 	{
 		Key = key,
 		AccessibilityRole = AccessibilityRole.Group,
 		AccessibilityName = "Host status",
-		Gap = Theme.Current.Spacing / 2,
-		Padding = new Edges( Theme.Current.Spacing / 2, Theme.Current.Spacing ),
-		BorderRadius = Theme.Current.Radius,
+		Gap = ViewStyle.IsCompact ? 0 : Theme.Current.Spacing / 2,
+		Margin = ViewStyle.IsCompact ? new Edges( Theme.Current.Spacing, 0, 0, 0 ) : 0,
+		Padding = ViewStyle.IsCompact ? new Edges( Theme.Current.Spacing, CompactMetrics.Margin )
+			: new Edges( Theme.Current.Spacing / 2, Theme.Current.Spacing ),
+		BorderRadius = ViewStyle.IsCompact ? CompactMetrics.GroupRadius : Theme.Current.Radius,
 		BackgroundColor = Theme.Current.Raised,
 		Children = children,
 	};

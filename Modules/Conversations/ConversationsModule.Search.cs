@@ -59,7 +59,7 @@ public sealed partial class ConversationsModule
 	}
 
 	/// <summary>Lists every host's projects of the active profile as Home does, a paired host's with its name after the directory; running one opens its
-	/// session, at first with its latest chat.</summary>
+	/// coordinator.</summary>
 	private IEnumerable<SearchItem> ListProjects( LoknApplication app )
 	{
 		if ( _hosts is not { } hosts )
@@ -70,9 +70,8 @@ public sealed partial class ConversationsModule
 			.Select( entry =>
 			{
 				var project = entry.Project!;
-				var item = ProjectsModule.BuildProjectItem( project, () => OpenProject( app, entry.Host, project ), entry.LastUsed,
+				var item = ProjectsModule.BuildProjectItem( project, () => OpenCoordinator( app, entry.Host, project.Id ), entry.LastUsed,
 				[
-					new MenuAction( "New chat", () => NewConversation( app, entry.Host, project.Id ) ) { AccessKey = Key.N },
 					new MenuAction( "New task", () => NewTask( app, entry.Host, project.Id ) ) { AccessKey = Key.T },
 				] );
 				return entry.Host.IsLocal ? item : item with { Id = entry.Key, Detail = FormatTitle( project.Directory, entry.Host ) };

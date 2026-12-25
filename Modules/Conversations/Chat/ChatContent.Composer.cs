@@ -17,6 +17,9 @@ public sealed partial class ChatContent
 	/// <summary>Defines how many lines the prompt grows to before it scrolls.</summary>
 	private const int PromptMaxLines = 8;
 
+	/// <summary>Defines how many lines the prompt grows to on a phone before it scrolls, so the transcript keeps the screen above the keyboard.</summary>
+	private const int CompactPromptMaxLines = 5;
+
 	/// <summary>Stores the visible prompt line count of the last build, so typing rebuilds only when the editor must grow or shrink.</summary>
 	private int _promptLines = 1;
 
@@ -80,7 +83,8 @@ public sealed partial class ChatContent
 	private int ReadFloatingHeight() => _floatingHeight.Value;
 
 	/// <summary>Builds the prompt and the question above it floating over the transcript's end: a fade, then the transcript blurred and veiled under them.</summary>
-	/// <remarks>Only the controls take the pointer; the wheel and clicks elsewhere reach the transcript beneath.</remarks>
+	/// <remarks>Only the controls take the pointer; the wheel and clicks elsewhere reach the transcript beneath. On a phone the prompt spans the screen
+	/// on the panel's own color, as a bottom bar does, since a veiled transcript under the line beneath the prompt read as clutter.</remarks>
 	private Container BuildFloating( List<Blob> stack )
 	{
 		if ( !_isFloatingWatched )
@@ -89,15 +93,15 @@ public sealed partial class ChatContent
 			_floating.MetricsChanged += metrics => context.Run( () => UpdateFloatingHeight( metrics ) );
 		}
 
-		var veil = Theme.Current.Panel.WithAlpha( FloatingVeil );
+		var veil = IsCompact ? Theme.Current.Panel : Theme.Current.Panel.WithAlpha( FloatingVeil );
 		return new Container
 		{
 			Key = "conversation-floating",
 			Handle = _floating,
 			Position = PositionType.Absolute,
 			// Inset by the scrollbar's track on both sides: the thumb stays uncovered at the end, and the prompt stays centered.
-			Left = ViewStyle.TrackWidth,
-			Right = ViewStyle.TrackWidth,
+			Left = IsCompact ? 0 : ViewStyle.TrackWidth,
+			Right = IsCompact ? 0 : ViewStyle.TrackWidth,
 			Bottom = 0,
 			MaxHeight = Length.Percent( 100 ),
 			HitTestSelf = false,
@@ -106,7 +110,7 @@ public sealed partial class ChatContent
 				new Container
 				{
 					Key = "conversation-floating-fade",
-					Height = FloatingFade,
+					Height = IsCompact ? Theme.Current.Spacing * 2 : FloatingFade,
 					FlexShrink = 0,
 					HitTestSelf = false,
 					BackgroundGradient = new LinearGradient( Theme.Current.Panel.WithAlpha( 0 ), veil ),
@@ -135,7 +139,8 @@ public sealed partial class ChatContent
 			_floatingHeight.Value = height;
 	}
 
-	/// <summary>Builds a floating prompt box with a quiet folder, git, model and status line beneath it, and the pinned todo list above it when given.</summary>
+	/// <summary>Builds a floating prompt box with a quiet folder, git, model and status line beneath it, and the pinned todo list above it when given.
+	/// On a phone the line holds the model and the context alone, the rest in its More menu (<see cref="BuildCompactRail"/>).</summary>
 	private Blob BuildComposer( ConversationInfo conversation, Blob? todo )
 	{
 		if ( session is SubagentSession )
@@ -143,40 +148,48 @@ public sealed partial class ChatContent
 
 		var scope = conversation.Profile == SettingsProfile.Work ? SettingsScope.Work : SettingsScope.Personal;
 		var model = session.ConnectedModel.Length > 0 ? session.ConnectedModel : context.App.Settings.Get( OmpModule.Model, scope );
-		var configure = BuildRailButton( model.Length > 0 ? backend.GetModelName( conversation.Profile, model ) : "Choose model", () => context.Run( () => UpdatePicking( true ) ) );
+		var modelName = model.Length > 0 ? backend.GetModelName( conversation.Profile, model ) : "Choose model";
+		var configure = BuildRailButton( modelName, () => context.Run( () => UpdatePicking( true ) ) );
 		configure.Key = "conversation-model";
 		configure.AccessibilityName = "Switch model";
 		var status = session.Status;
 		var isBusy = session.IsBusy;
 		var isReady = status == "Ready";
 		var working = BuildWorking();
-		// The chat's folder and git state lead the rail; the status takes the free middle and the model stays at the right.
-		var rail = BuildFolderRail( conversation );
 		// The working indicator above the prompt tells the phase while it shows; a new status cross-fades over the last.
-		rail.Add( Cell.Mount<RollingTextInput, RollingText>( "conversation-status", new( isReady || working is not null ? "" : status, ViewStyle.SmallSize, isBusy ? Theme.Current.Accent : Theme.Current.Muted )
+		var statusText = Cell.Mount<RollingTextInput, RollingText>( "conversation-status", new( isReady || working is not null ? "" : status, ViewStyle.SmallSize, isBusy ? Theme.Current.Accent : Theme.Current.Muted )
 		{
 			FontFamily = ViewStyle.FontFamily,
-			MaxLines = 3,
+			MaxLines = IsCompact ? 1 : 3,
 			Grow = true,
-		} ) );
-		rail.Add( BuildUsage( conversation ) );
-		// The Agent Hub opens over the chat's own Omp process, which a chat running in a host keeps there.
-		if ( !session.IsRemote )
+		} );
+		List<Blob> rail;
+		if ( IsCompact )
+			rail = BuildCompactRail( conversation, configure, modelName, statusText );
+		else
 		{
-			var agents = BuildRailButton( "Agents", () => context.Run( UpdateOpenAgents ) );
-			agents.Key = "conversation-agents";
-			agents.AccessibilityName = "Open Omp Agent Hub";
-			rail.Add( agents );
-		}
-		if ( BuildEffort() is { } effort )
-			rail.Add( effort );
-		rail.Add( configure );
-		if ( !session.IsConnected && !isBusy )
-		{
-			var connect = BuildRailButton( "Connect", () => context.Run( session.UpdateConnect ) );
-			connect.Key = "conversation-connect";
-			connect.Color = Theme.Current.Text;
-			rail.Add( connect );
+			// The chat's folder and git state lead the rail; the status takes the free middle and the model stays at the right.
+			rail = BuildFolderRail( conversation );
+			rail.Add( statusText );
+			rail.Add( BuildUsage( conversation ) );
+			// The Agent Hub opens over the chat's own Omp process, which a chat running in a host keeps there.
+			if ( !session.IsRemote )
+			{
+				var agents = BuildRailButton( "Agents", () => context.Run( UpdateOpenAgents ) );
+				agents.Key = "conversation-agents";
+				agents.AccessibilityName = "Open Omp Agent Hub";
+				rail.Add( agents );
+			}
+			if ( BuildEffort() is { } effort )
+				rail.Add( effort );
+			rail.Add( configure );
+			if ( !session.IsConnected && !isBusy )
+			{
+				var connect = BuildRailButton( "Connect", () => context.Run( session.UpdateConnect ) );
+				connect.Key = "conversation-connect";
+				connect.Color = Theme.Current.Text;
+				rail.Add( connect );
+			}
 		}
 
 		var frame = new List<Blob>();
@@ -210,6 +223,8 @@ public sealed partial class ChatContent
 			column.Add( plan );
 		if ( BuildGoalBar() is { } goal )
 			column.Add( goal );
+		// On a phone the field is a capsule around one line, as Messages draws it, flat on the bottom bar.
+		var radius = IsCompact ? (Theme.Current.ControlHeight + Theme.Current.Spacing * 3 / 2) / 2.0 : ChatStyle.BubbleRadius;
 		var frameBox = new List<Blob>
 		{
 			new Container
@@ -219,18 +234,19 @@ public sealed partial class ChatContent
 				Gap = Theme.Current.Spacing / 2,
 				BorderColor = _isFileDragOver ? Theme.Current.Accent : Theme.Current.Border,
 				BorderWidth = Theme.Current.BorderWidth,
-				BorderRadius = ChatStyle.BubbleRadius,
+				BorderRadius = radius,
 				BackgroundColor = Theme.Current.Raised,
 				// A soft shadow lifts the prompt off the transcript it floats over.
-				BoxShadows = VisualEffects.Lift( new BoxShadow { OffsetY = 4, Blur = 16, Color = Color.Black.WithAlpha( 0.25 ) } ),
+				BoxShadows = IsCompact ? [] : VisualEffects.Lift( new BoxShadow { OffsetY = 4, Blur = 16, Color = Color.Black.WithAlpha( 0.25 ) } ),
 				DropTarget = new DropTarget( QueryFileDrop, item => context.Run( () => UpdateFileDrop( item ) ) ),
 				Children = frame,
 			},
 		};
 		// While the agent works, a light runs around the frame's edge.
-		frameBox.Add( PromptGlow.Build( "conversation-prompt-glow", session.IsBusy, ChatStyle.BubbleRadius ) );
-		// The context meter is the frame's top border: it lies over that edge, placed against this unpadded box, and draws last.
-		if ( BuildContextMeter() is { } meter )
+		frameBox.Add( PromptGlow.Build( "conversation-prompt-glow", session.IsBusy, radius ) );
+		// The context meter is the frame's top border: it lies over that edge, placed against this unpadded box, and draws last. A phone shows it in
+		// the line under the prompt, where a finger can tap it.
+		if ( !IsCompact && BuildContextMeter( isInline: false ) is { } meter )
 			frameBox.Add( meter );
 		column.AddRange(
 		[
@@ -243,9 +259,9 @@ public sealed partial class ChatContent
 			{
 				Key = "conversation-model-rail",
 				AlignItems = AlignItems.Center,
-				FlexWrap = FlexWrap.Wrap,
-				Gap = Theme.Current.Spacing,
-				Padding = new Edges( 0, Theme.Current.Spacing ),
+				FlexWrap = IsCompact ? FlexWrap.NoWrap : FlexWrap.Wrap,
+				Gap = IsCompact ? Theme.Current.Spacing / 2 : Theme.Current.Spacing,
+				Padding = new Edges( 0, IsCompact ? 0 : Theme.Current.Spacing ),
 				Children = rail,
 			},
 		] );
@@ -254,7 +270,7 @@ public sealed partial class ChatContent
 			// Stable keys keep conditional rail and attachment children from remounting the editor's controller.
 			Key = "conversation-composer",
 			FlexShrink = 0,
-			Padding = new Edges( 0, ContentPadding, PromptInset, ContentPadding ),
+			Padding = new Edges( IsCompact ? Theme.Current.Spacing / 2 : 0, ContentPadding, IsCompact ? 0 : PromptInset, ContentPadding ),
 			Children = [BuildColumn( "conversation-composer-column", column, Theme.Current.Spacing / 2 )],
 		};
 	}
@@ -379,10 +395,12 @@ public sealed partial class ChatContent
 		if ( _usageReport is null && _usageError.Length == 0 )
 			children.Add( new Text { Content = "Reading provider usage…", Color = theme.Muted } );
 
-		// A native popup draws over native child surfaces, such as browser pages, which a portal cannot; Escape or a press outside closes it.
+		// A native popup draws over native child surfaces, such as browser pages, which a portal cannot; Escape or a press outside closes it. On a phone
+		// it spans the screen between its margins.
+		var width = IsCompact ? Math.Max( 0, _transcriptArea.BorderBox.Width - ContentPadding * 2 ) : 560;
 		var panel = new Container
 		{
-			Width = 560,
+			Width = width,
 			MaxHeight = 420,
 			Padding = theme.Spacing * 1.5,
 			Gap = theme.Spacing,
@@ -401,7 +419,7 @@ public sealed partial class ChatContent
 		{
 			Placement = PortalPlacement.TopEnd,
 			Kind = PopupKind.Menu,
-			Maximum = new LayoutSize( 560, 420 ),
+			Maximum = new LayoutSize( width, 420 ),
 			Role = AccessibilityRole.Dialog,
 			Name = "Usage and resets",
 		} );
@@ -454,12 +472,12 @@ public sealed partial class ChatContent
 		}
 	}
 
-	/// <summary>Builds a small, muted text button for the line under the prompt.</summary>
+	/// <summary>Builds a small, muted text button for the line under the prompt; a finger's height on a phone.</summary>
 	private static Button BuildRailButton( string label, Action action )
 	{
 		var button = Theme.Current.BuildButton( label, action );
 		button.Height = Length.Auto;
-		button.MinHeight = Theme.Current.ControlHeight - Theme.Current.Spacing;
+		button.MinHeight = ViewStyle.IsCompact ? CompactMetrics.TouchTarget : Theme.Current.ControlHeight - Theme.Current.Spacing;
 		button.Padding = new Edges( 0, Theme.Current.Spacing / 2 );
 		button.FlexShrink = 0;
 		button.Color = Theme.Current.Muted;
@@ -494,7 +512,8 @@ public sealed partial class ChatContent
 		Choices = [new( PromptCaret.Off, "Off" ), new( PromptCaret.Blink, "Blink only" ), new( PromptCaret.Glide, "Smooth glide" ), new( PromptCaret.GlideBlink, "Glide and blink" )],
 	};
 
-	/// <summary>Builds the prompt editor, one line tall and growing upward with line breaks and wrapped rows up to <see cref="PromptMaxLines"/>, with the drawn caret over it.</summary>
+	/// <summary>Builds the prompt editor, one line tall and growing upward with line breaks and wrapped rows up to <see cref="PromptMaxLines"/>
+	/// (<see cref="CompactPromptMaxLines"/> on a phone), with the drawn caret over it.</summary>
 	/// <remarks>Goo's own caret is made transparent: it left stale pixels behind while typing, and it cannot glide or blink.</remarks>
 	private Container BuildPrompt()
 	{
@@ -510,11 +529,11 @@ public sealed partial class ChatContent
 			AccessibilityName = "Message",
 			AccessibilityRole = AccessibilityRole.TextEditor,
 			// While the agent works, Enter queues the message for after the turn or steers it, as the switch beside Send says, and Ctrl+Enter does the other; a question that takes typed text takes it from here.
-			// Kept short: the prompt is one line beside its buttons, and a long hint was cut off in narrow chats.
+			// Kept short: the prompt is one line beside its buttons, and a long hint was cut off in narrow chats. A phone has no Ctrl key to name.
 			Placeholder = ComposerAnswerKey() is not null ? "Type your answer…"
 				: session is SubagentSession subagent ? $"Message {subagent.AgentId}…"
-				: session.IsBusy && _isSteerMode ? $"Steer… ({ShortcutLabels.Format( "Ctrl+Enter" )} queues)"
-				: session.IsBusy ? $"Queue a message… ({ShortcutLabels.Format( "Ctrl+Enter" )} steers)" : "Message Omp…",
+				: session.IsBusy && _isSteerMode ? IsCompact ? "Steer…" : $"Steer… ({ShortcutLabels.Format( "Ctrl+Enter" )} queues)"
+				: session.IsBusy ? IsCompact ? "Queue a message…" : $"Queue a message… ({ShortcutLabels.Format( "Ctrl+Enter" )} steers)" : "Message Omp…",
 			PlaceholderColor = Theme.Current.Muted,
 			CaretColor = Color.Transparent,
 			FontFamily = ViewStyle.FontFamily,
@@ -645,6 +664,7 @@ public sealed partial class ChatContent
 		UpdatePromptLines();
 	}
 
-	/// <summary>Gets the prompt's visible line count: its explicit lines or wrapped rows, whichever is more, up to <see cref="PromptMaxLines"/>.</summary>
-	private int ReadPromptLines() => Math.Clamp( Math.Max( _composer.Document.LineCount, _promptRows ), 1, PromptMaxLines );
+	/// <summary>Gets the prompt's visible line count: its explicit lines or wrapped rows, whichever is more, up to <see cref="PromptMaxLines"/>, or
+	/// <see cref="CompactPromptMaxLines"/> on a phone.</summary>
+	private int ReadPromptLines() => Math.Clamp( Math.Max( _composer.Document.LineCount, _promptRows ), 1, IsCompact ? CompactPromptMaxLines : PromptMaxLines );
 }

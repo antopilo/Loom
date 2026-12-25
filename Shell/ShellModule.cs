@@ -37,7 +37,7 @@ internal sealed class ShellModule : ILoknModule
 			.Setting( ShellSettings.SidebarWidth )
 			.Setting( ShellSettings.ProfileIcon )
 			.Setting( DataBackups.Backups )
-			.PanelOnly( "settings", "Settings", context => new SettingsContent( context ) )
+			.PanelOnly( "settings", "Settings", context => new DesktopSettingsContent( context ) )
 			.Command( "open.settings", "Open Settings", context => OpenSettings( context.App ) )
 			.Route( SettingsRoute, request =>
 			{
@@ -70,7 +70,7 @@ internal sealed class ShellModule : ILoknModule
 				}, null,
 				context => context.App.Panels.ActivePanelId is not null && (context.App.Panels.Panes.Count > 1 || context.App.Panels.MaximizedPanelId is not null) )
 			.AddShellTools()
-			.AddShellSearch( this );
+			.AddShellSearch( ShowSetting );
 	}
 
 	/// <summary>Opens Settings in a popup window, or brings its open window to the front.</summary>

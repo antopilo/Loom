@@ -21,7 +21,15 @@ public static partial class SystemFonts
 	/// <summary>Gets the macOS folder of fonts installed for the current user.</summary>
 	private static string MacUserFonts => Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.UserProfile ), "Library", "Fonts" );
 
-	/// <summary>Gets the folders searched for a picked family on Windows and macOS, or null on Linux, where fontconfig finds it.</summary>
+	/// <summary>Gets the iOS folders of the system's own fonts, which split them by purpose, PingFang among FontServices' private ones; in the simulator
+	/// they lie under its runtime root, which <c>IPHONE_SIMULATOR_ROOT</c> names, rather than at the system paths.</summary>
+	private static string[] IosSystemFonts => field ??=
+	[
+		.. new[] { "Fonts/Core", "Fonts/CoreAddition", "Fonts/CoreUI", "Fonts/LanguageSupport", "Fonts/UnicodeSupport", "PrivateFrameworks/FontServices.framework/CorePrivate" }
+			.Select( folder => $"{Environment.GetEnvironmentVariable( "IPHONE_SIMULATOR_ROOT" )}/System/Library/{folder}" ),
+	];
+
+	/// <summary>Gets the folders searched for a picked family on Windows, macOS and iOS, or null on Linux, where fontconfig finds it.</summary>
 	private static string[]? ScannedFolders => OperatingSystem.IsWindows()
 		? [
 			Environment.GetFolderPath( Environment.SpecialFolder.Fonts ),
@@ -29,7 +37,17 @@ public static partial class SystemFonts
 		]
 		: OperatingSystem.IsMacOS()
 			? [MacSystemFonts, Path.Combine( MacSystemFonts, "Supplemental" ), MacLocalFonts, MacUserFonts]
-			: null;
+			: OperatingSystem.IsIOS()
+				? IosSystemFonts
+				: null;
+
+	/// <summary>Finds a system font file on macOS or iOS: the first of the system font folders that holds it, else its path in the first folder.</summary>
+	/// <param name="file">The file name, such as <c>SFNS.ttf</c>.</param>
+	private static string FindAppleSystemFont( string file )
+	{
+		string[] folders = OperatingSystem.IsIOS() ? IosSystemFonts : [MacSystemFonts];
+		return folders.Select( folder => Path.Combine( folder, file ) ).FirstOrDefault( File.Exists ) ?? Path.Combine( folders[0], file );
+	}
 
 	/// <summary>Holds each registered family by the name it was picked by, so a family is found and registered once.</summary>
 	private static readonly Dictionary<string, string?> Picked = new( StringComparer.OrdinalIgnoreCase );

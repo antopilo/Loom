@@ -75,12 +75,17 @@ public sealed class FilesModule : ILoknModule, IFileSideView
 	internal static PanelInfo? Find( LoknApplication app ) =>
 		app.Panels.Panels.FirstOrDefault( panel => panel.TypeId == PanelType && app.Panels.IsShown( panel.Id ) );
 
-	/// <summary>Closes the tree when it shows; otherwise opens one for the current folder at the left edge of the workspace, right of the sidebar.</summary>
+	/// <summary>Closes the tree when it shows; otherwise opens one for the current folder at the left edge of the workspace, right of the sidebar. On a
+	/// phone (<see cref="LoknApplication.IsCompact"/>), where the tree has the screen to itself and leaves it through the back button, an open tree comes
+	/// back instead of closing.</summary>
 	internal static void Toggle( LoknApplication app )
 	{
 		if ( Find( app ) is { } open )
 		{
-			app.Panels.Close( open.Id );
+			if ( app.IsCompact )
+				app.Panels.Activate( open.Id );
+			else
+				app.Panels.Close( open.Id );
 			return;
 		}
 

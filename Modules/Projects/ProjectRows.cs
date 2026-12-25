@@ -159,7 +159,7 @@ public sealed class ProjectRows( PanelContext context, SidebarRows sidebar, Proj
 	/// <param name="isCollapsed">Whether its rows are folded.</param>
 	/// <param name="accessibilityName">The heading's accessible name.</param>
 	/// <param name="trailing">Marks after the name, such as an activity dot.</param>
-	/// <param name="open">Runs when the name is clicked, such as opening the project's overview, or null to fold on a click anywhere.</param>
+	/// <param name="open">Runs when the name is clicked, such as opening the project's coordinator, or null to fold on a click anywhere.</param>
 	/// <param name="badge">A muted count after the name, such as its chats, or null for none; shown with <paramref name="open"/> only.</param>
 	/// <param name="drag">What dragging the name does, such as moving the project among the others, or null for nothing.</param>
 	public Blob BuildHeading( ProjectInfo project, Blob? icon, bool isCollapsed, string accessibilityName, IEnumerable<Blob>? trailing = null,

@@ -383,7 +383,8 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 		MarkChanged();
 		var epoch = ++_connectionEpoch;
 		_connectionCancel = CancellationTokenSource.CreateLinkedTokenSource( Lifetime );
-		_connection = BuildConnectionAsync( conversation.Profile, directory, sessionDirectory, epoch, _connectionCancel.Token );
+		var briefing = ProjectBriefing.Compose( conversation, conversation.ProjectId is { } projectId ? store.ProjectStore.Find( projectId ) : null );
+		_connection = BuildConnectionAsync( conversation.Profile, directory, sessionDirectory, briefing, epoch, _connectionCancel.Token );
 		return _connection;
 	}
 
@@ -393,9 +394,10 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 	/// <param name="profile">The account profile the process runs under.</param>
 	/// <param name="directory">The folder the process works in.</param>
 	/// <param name="sessionDirectory">The Omp session directory that keeps the conversation.</param>
+	/// <param name="briefing">What the chat's project adds to its system prompt, or empty.</param>
 	/// <param name="epoch">The connection's number, which <see cref="_connectionEpoch"/> leaves once the connection ended.</param>
 	/// <param name="cancellation">Cancelled once the connection ended.</param>
-	private async Task<OmpSession> BuildConnectionAsync( SettingsProfile profile, string directory, string sessionDirectory, int epoch, CancellationToken cancellation )
+	private async Task<OmpSession> BuildConnectionAsync( SettingsProfile profile, string directory, string sessionDirectory, string briefing, int epoch, CancellationToken cancellation )
 	{
 		OmpSession? session = null;
 		try
@@ -409,7 +411,7 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 
 				_session = starting;
 				starting.FrameReceived += MarkFrameReceived;
-			} );
+			}, briefing );
 			if ( _isDisposed || cancellation.IsCancellationRequested )
 				throw new OperationCanceledException( cancellation );
 
@@ -617,6 +619,8 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 
 		UpdateFollowFolder();
 		_isBusy = true;
+		// A chat no panel shows, such as a coordinator's thread, stops its process once the turn settles, as one whose last panel left does.
+		_isStopPending = PanelId is null;
 		_sentCommand = task is null && text.TrimStart().StartsWith( '/' ) ? text.Trim() : null;
 		_status = "Sending…";
 		MarkChanged();
@@ -814,6 +818,9 @@ public sealed partial class ChatSession( LoknApplication app, ConversationStore 
 				PromptRefused?.Invoke();
 				_isBusy = false;
 				_status = error is OperationCanceledException ? "Stopped" : DescribeFailure( error );
+				// With no panel to show the status, the failure reaches the user, or a thread's coordinator, as any other end of a turn does.
+				if ( PanelId is null && store.Find( conversationId ) is { } unsent )
+					AttentionRequested?.Invoke( unsent.Title, _status );
 				MarkChanged();
 			} );
 		}

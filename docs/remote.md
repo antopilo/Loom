@@ -462,6 +462,8 @@ the host sent before it took the last panel's `detach` is dropped, and the next 
 the last push applied. An `attach` answer replaces what the proxy showed, telling the tool rows and
 questions that changed meanwhile, and a prompt sent through a proxy shows the chat working at once,
 until the host's next state or its refusal.
+A client keeps the host's `waiting` set (from `sync` and each `waiting` push) in its mirror
+(`ConversationStore.AskingConversations`), so Loom for iPhone's Live Activity shows a chat that asks even when no panel shows it.
 
 `StoreOp = { s: "conversations" | "projects", op: "<method name>", a: { ... } }`, one per
 public mutator of `ConversationStore` and `ProjectStore`, with named arguments. A mirror

@@ -13,7 +13,7 @@
 		<RootNamespace>Lokn</RootNamespace>
 		<ApplicationIcon>assets\brand\loom.ico</ApplicationIcon>
 		<!-- The release version: the installer's package version, and the version Program reports to Goo. Raise it for every release. -->
-		<Version>0.4.45</Version>
+		<Version>0.4.46</Version>
 		<!-- A publish (scripts/publish.ps1, the installer) precompiles Loom, Core, Goo and their libraries to native code, so starting Loom compiles
 		     about 6,000 fewer methods before its first frame (docs/performance.md#startup). Modules gain nothing from it: they load from their bytes
 		     (Shell/ModuleHost.cs), where the runtime ignores precompiled code, so they stay IL. -->
@@ -41,16 +41,14 @@
 		<Reference Include="$(PkgMicrosoft_Windows_SDK_NET_Ref)\lib\net9.0\WinRT.Runtime.dll" />
 		<!-- Modules build Core without the app version too, so a publish builds it once; modules bind to Core by name, not version (Shell/ModuleHost.cs). -->
 		<ProjectReference Include="Core\Lokn.Core.csproj" GlobalPropertiesToRemove="Version" />
-		<!-- The relay is its own server project, never part of Loom. -->
-		<Compile Remove="Core\**\*.cs;tests\**\*.cs;Modules\**\*.cs;Relay\**\*.cs" />
-		<None Remove="Relay\**" />
-		<Content Remove="Relay\**" />
+		<!-- The relay is its own server project, and Loom for iPhone its own app (Mobile/), never part of Loom. -->
+		<Compile Remove="Core\**\*.cs;tests\**\*.cs;Modules\**\*.cs;Relay\**\*.cs;Mobile\**\*.cs" />
+		<None Remove="Relay\**;Mobile\**" />
+		<Content Remove="Relay\**;Mobile\**" />
 		<!-- The source-module compiler is part of the host; every other module is its own reloadable DLL. -->
 		<Compile Include="Modules\Hotload\**\*.cs" />
 		<EmbeddedResource Include="Modules\Hotload\ModuleGuide.md" LogicalName="ModuleGuide.md" />
 		<EmbeddedResource Include="assets\brand\loom-256.png" LogicalName="Loom.png" />
-		<!-- Tern's theme catalog, extracted from tern.exe; see ThemeCatalog. -->
-		<EmbeddedResource Include="Shell\Theming\TernThemes.json" LogicalName="TernThemes.json" />
 		<InternalsVisibleTo Include="Lokn.Tests" />
 	</ItemGroup>
 	<ItemGroup>
@@ -70,7 +68,6 @@
 		<ProjectReference Include="Modules\Git\Lokn.Modules.Git.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
 		<ProjectReference Include="Modules\Browser\Lokn.Modules.Browser.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
 		<ProjectReference Include="Modules\Design\Lokn.Modules.Design.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
-		<ProjectReference Include="Modules\Overview\Lokn.Modules.Overview.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
 		<ProjectReference Include="Modules\Notifications\Lokn.Modules.Notifications.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
 		<ProjectReference Include="Modules\Setup\Lokn.Modules.Setup.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />
 		<ProjectReference Include="Modules\Remote\Lokn.Modules.Remote.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version" />

@@ -32,7 +32,7 @@ public sealed record MenuNote( string Text ) : MenuEntry;
 
 /// <summary>Supplies a context menu with its anchor, entries, and the way to close it.</summary>
 /// <param name="Anchor">The element the menu opens beside.</param>
-/// <param name="Name">The menu's accessible name, such as "Project overview options".</param>
+/// <param name="Name">The menu's accessible name, such as "Lokn options".</param>
 /// <param name="Entries">The actions, separators and notes, top to bottom.</param>
 /// <param name="Dismiss">Closes the menu; called before a chosen action runs and on Escape or a press outside.</param>
 public sealed record ContextMenuInput( ElementHandle Anchor, string Name, IReadOnlyList<MenuEntry> Entries, Action Dismiss )
@@ -57,6 +57,12 @@ public sealed class ContextMenu : GuardedCell<ContextMenuInput>
 	/// <summary>Defines one action row's height in logical pixels.</summary>
 	private const int RowHeight = 26;
 
+	/// <summary>Defines one action row's height on a compact touch screen, where a finger chooses it, in logical pixels.</summary>
+	private const int CompactRowHeight = 36;
+
+	/// <summary>Gets one action row's height here.</summary>
+	private static int ActionHeight => ViewStyle.IsCompact ? CompactRowHeight : RowHeight;
+
 	/// <summary>Defines a note row's height in logical pixels.</summary>
 	private const int NoteHeight = 24;
 
@@ -68,6 +74,12 @@ public sealed class ContextMenu : GuardedCell<ContextMenuInput>
 
 	/// <summary>Defines how much rounder the card is than the theme's controls, in logical pixels.</summary>
 	private const int ExtraRadius = 3;
+
+	/// <summary>Defines the widest a menu gets on a compact touch screen, about the 320 points of iOS's widest menus, so it fits beside a finger on a phone.</summary>
+	private const int CompactMaxWidth = 245;
+
+	/// <summary>Gets the inset of an entry's text from the card's sides: the side margin on a compact touch screen.</summary>
+	private static int ItemInset => ViewStyle.IsCompact ? CompactMetrics.Margin : Theme.Current.Spacing + 2;
 
 	/// <summary>Defines the opacity of a disabled action.</summary>
 	private const double DisabledOpacity = 0.45;
@@ -90,7 +102,7 @@ public sealed class ContextMenu : GuardedCell<ContextMenuInput>
 			{
 				case MenuAction action:
 					rows.Add( BuildAction( index, action, input ) );
-					height += RowHeight;
+					height += ActionHeight;
 					break;
 				case MenuSeparator:
 					rows.Add( new Container
@@ -111,7 +123,7 @@ public sealed class ContextMenu : GuardedCell<ContextMenuInput>
 						Content = note.Text,
 						MinHeight = NoteHeight,
 						FlexShrink = 0,
-						Padding = new Edges( 0, theme.Spacing + 2 ),
+						Padding = new Edges( 0, ItemInset ),
 						FontSize = theme.FontSize - 1,
 						Color = theme.Muted,
 						TextWrap = TextWrap.NoWrap,
@@ -143,13 +155,42 @@ public sealed class ContextMenu : GuardedCell<ContextMenuInput>
 		};
 		return Cell.Mount<NativePopupInput, NativePopup>( "context-menu", new( input.Anchor, card, input.Dismiss )
 		{
-			AnchorRect = input.AnchorRect,
-			Placement = input.Placement,
-			Size = new LayoutSize( input.Width, height ),
+			AnchorRect = ComputeAnchorRect( input ),
+			Placement = ComputePlacement( input ),
+			Size = new LayoutSize( ViewStyle.IsCompact ? Math.Min( input.Width, CompactMaxWidth ) : input.Width, height ),
 			InitialFocus = _content,
 			Role = AccessibilityRole.Menu,
 			Name = input.Name,
 		} );
+	}
+
+	/// <summary>Reports whether a menu opened at a press on a compact touch screen ends at its anchor's trailing edge: the press was right of the anchor's
+	/// middle, such as a long press on a row's end.</summary>
+	private static bool IsTrailing( ContextMenuInput input ) =>
+		ViewStyle.IsCompact && input.AnchorRect is { } at && at.X > input.Anchor.BorderBox.Width / 2;
+
+	/// <summary>Gets where the menu opens in its anchor: the asked rectangle, except that on a compact touch screen a menu opened at a press lines up with
+	/// its anchor's leading or trailing edge under the press, as iOS's context menus line up with their item, so it never runs off the phone's screen.</summary>
+	private static ElementRect? ComputeAnchorRect( ContextMenuInput input )
+	{
+		if ( !ViewStyle.IsCompact || input.AnchorRect is not { } at )
+			return input.AnchorRect;
+
+		return at with { X = IsTrailing( input ) ? input.Anchor.BorderBox.Width : 0, Width = 0 };
+	}
+
+	/// <summary>Chooses the menu's side: the asked one, except that a compact menu lined up with its anchor's trailing edge ends there.</summary>
+	private static PortalPlacement ComputePlacement( ContextMenuInput input )
+	{
+		if ( !IsTrailing( input ) )
+			return input.Placement;
+
+		return input.Placement switch
+		{
+			PortalPlacement.BottomStart => PortalPlacement.BottomEnd,
+			PortalPlacement.TopStart => PortalPlacement.TopEnd,
+			_ => input.Placement,
+		};
 	}
 
 	/// <summary>Builds one action row: its label, then its key or shortcut on the right.</summary>
@@ -157,16 +198,17 @@ public sealed class ContextMenu : GuardedCell<ContextMenuInput>
 	{
 		var theme = Theme.Current;
 		var isHighlighted = action.IsEnabled && _highlight.Value == index;
-		var hint = (action.Shortcut is { } shortcut ? ShortcutLabels.Format( shortcut ) : null) ?? action.AccessKey?.ToString() ?? "";
+		// A touch screen has no keyboard to choose an entry by its letter, so only a shortcut's text, such as a host's state, shows there.
+		var hint = (action.Shortcut is { } shortcut ? ShortcutLabels.Format( shortcut ) : null) ?? (ViewStyle.IsCompact ? null : action.AccessKey?.ToString()) ?? "";
 		return new Button
 		{
 			Key = "action:" + index,
-			MinHeight = RowHeight,
+			MinHeight = ActionHeight,
 			FlexShrink = 0,
 			FlexDirection = FlexDirection.Row,
 			AlignItems = AlignItems.Center,
 			Gap = theme.Spacing,
-			Padding = new Edges( 0, theme.Spacing + 2 ),
+			Padding = new Edges( 0, ItemInset ),
 			BorderRadius = theme.Radius,
 			BackgroundColor = isHighlighted ? theme.Hover : Color.Transparent,
 			Opacity = action.IsEnabled ? 1 : DisabledOpacity,

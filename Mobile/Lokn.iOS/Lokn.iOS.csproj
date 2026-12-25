@@ -1,0 +1,77 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<!-- Loom for iPhone: one Goo view that draws Loom's own modules and panels, as the desktop does, in a phone shell. See docs/proposals/mobile.md.
+	     Build and run it with scripts/ios.ps1, which builds the native libraries below first. -->
+	<PropertyGroup>
+		<TargetFramework>net11.0-ios</TargetFramework>
+		<OutputType>Exe</OutputType>
+		<RootNamespace>Lokn.iOS</RootNamespace>
+		<AssemblyName>Lokn.iOS</AssemblyName>
+		<ApplicationId>dev.lokn.ios</ApplicationId>
+		<ApplicationTitle>Loom</ApplicationTitle>
+		<ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+		<ApplicationVersion>1</ApplicationVersion>
+		<SupportedOSPlatformVersion>17.0</SupportedOSPlatformVersion>
+		<LangVersion>14</LangVersion>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
+		<RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">iossimulator-arm64</RuntimeIdentifier>
+		<LoknIosNatives>$(MSBuildThisFileDirectory)..\..\artifacts\ios\natives\</LoknIosNatives>
+		<!-- The Live Activity's widget extension and the framework the app reaches ActivityKit through, built from Mobile/LiveActivity by scripts/ios.ps1 for
+		     the iPhone (iphoneos) or the simulator. -->
+		<LoknIosActivity>$(MSBuildThisFileDirectory)..\..\artifacts\ios\activity\</LoknIosActivity>
+		<LoknIosActivityOutput Condition="$(RuntimeIdentifier.StartsWith('iossimulator'))">Release-iphonesimulator</LoknIosActivityOutput>
+		<LoknIosActivityOutput Condition="'$(LoknIosActivityOutput)' == ''">Release-iphoneos</LoknIosActivityOutput>
+		<!-- The icon in Assets.xcassets, drawn by assets/brand/loom-ios.swift. -->
+		<AppIcon>AppIcon</AppIcon>
+		<!-- Only the SDK's own assemblies are trimmed: Loom and Goo serialize their types with reflection (System.Text.Json), so theirs stay whole, and
+		     the trim analysis that warns about that reflection does not apply to them. -->
+		<MtouchLink>SdkOnly</MtouchLink>
+		<SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\..\Core\Lokn.Core.csproj" />
+		<!-- Modules are built in, not deployed beside a desktop Loom: iOS loads no code at run time. Each is referenced directly, since modules
+		     reference each other without copying, and PhoneApp loads them from a fixed list. -->
+		<ProjectReference Include="..\..\Modules\Markdown\Lokn.Modules.Markdown.csproj" AdditionalProperties="DeployModule=false" />
+		<ProjectReference Include="..\..\Modules\Omp\Lokn.Modules.Omp.csproj" AdditionalProperties="DeployModule=false" />
+		<ProjectReference Include="..\..\Modules\Workspaces\Lokn.Modules.Workspaces.csproj" AdditionalProperties="DeployModule=false" />
+		<ProjectReference Include="..\..\Modules\Projects\Lokn.Modules.Projects.csproj" AdditionalProperties="DeployModule=false" />
+		<ProjectReference Include="..\..\Modules\Git\Lokn.Modules.Git.csproj" AdditionalProperties="DeployModule=false" />
+		<ProjectReference Include="..\..\Modules\Terminal\Lokn.Modules.Terminal.csproj" AdditionalProperties="DeployModule=false" />
+		<ProjectReference Include="..\..\Modules\Files\Lokn.Modules.Files.csproj" AdditionalProperties="DeployModule=false" />
+		<ProjectReference Include="..\..\Modules\Editor\Lokn.Modules.Editor.csproj" AdditionalProperties="DeployModule=false" />
+		<ProjectReference Include="..\..\Modules\Conversations\Lokn.Modules.Conversations.csproj" AdditionalProperties="DeployModule=false" />
+		<ProjectReference Include="..\..\Modules\Remote\Lokn.Modules.Remote.csproj" AdditionalProperties="DeployModule=false" />
+	</ItemGroup>
+	<ItemGroup>
+		<NativeReference Include="$(LoknIosNatives)MoltenVK.xcframework" Kind="Framework" />
+		<NativeReference Include="$(LoknIosNatives)goo-harfbuzz.xcframework" Kind="Framework" />
+		<NativeReference Include="$(LoknIosNatives)goo-harfbuzz-gpu.xcframework" Kind="Framework" />
+		<NativeReference Include="$(LoknIosActivity)$(LoknIosActivityOutput)\LoomLiveActivity.framework" Kind="Framework" />
+		<!-- The .NET build copies the extension into PlugIns and signs it with the app's identity; a -Device build gives it the entitlements of its own
+		     profile, which scripts/ios.ps1 writes beside it with the profile inside it. -->
+		<AdditionalAppExtensions Include="$(LoknIosActivity)">
+			<Name>LoomActivity</Name>
+			<BuildOutput>$(LoknIosActivityOutput)</BuildOutput>
+			<CodesignEntitlements Condition="Exists('$(LoknIosActivity)$(LoknIosActivityOutput)\LoomActivity.entitlements')">$(LoknIosActivity)$(LoknIosActivityOutput)\LoomActivity.entitlements</CodesignEntitlements>
+			<!-- The simulator runs it signed ad hoc, without entitlements. -->
+			<CodesignWarnIfNoEntitlements Condition="$(RuntimeIdentifier.StartsWith('iossimulator'))">false</CodesignWarnIfNoEntitlements>
+		</AdditionalAppExtensions>
+	</ItemGroup>
+	<Target Name="RequireLoknIosNatives" BeforeTargets="Build">
+		<Error Condition="!Exists('$(LoknIosNatives)MoltenVK.xcframework') Or !Exists('$(LoknIosNatives)goo-harfbuzz.xcframework') Or !Exists('$(LoknIosNatives)goo-harfbuzz-gpu.xcframework')"
+			Text="The iOS native libraries are missing from $(LoknIosNatives). Run pwsh scripts/ios.ps1, which builds them." />
+		<Error Condition="!Exists('$(LoknIosActivity)$(LoknIosActivityOutput)\LoomActivity.appex') Or !Exists('$(LoknIosActivity)$(LoknIosActivityOutput)\LoomLiveActivity.framework')"
+			Text="The Live Activity is missing from $(LoknIosActivity)$(LoknIosActivityOutput). Run pwsh scripts/ios.ps1, which builds it from Mobile/LiveActivity." />
+	</Target>
+	<!-- The Remote module's window streaming calls macOS frameworks iOS does not have (AppKit, ApplicationServices); those calls never run on a phone, but
+	     the iOS linker links every framework a P/Invoke names, so they are left out here, as the SDK itself leaves out BrowserEngineKit. -->
+	<Target Name="DropMacOnlyFrameworks" AfterTargets="_ComputeLinkNativeExecutableInputs">
+		<ItemGroup>
+			<_NativeExecutableFrameworks Remove="AppKit;ApplicationServices" />
+		</ItemGroup>
+	</Target>
+</Project>

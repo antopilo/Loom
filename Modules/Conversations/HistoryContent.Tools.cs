@@ -15,12 +15,6 @@ namespace Lokn.Modules.Conversations;
 /// </remarks>
 internal sealed partial class HistoryContent
 {
-	/// <summary>Defines the starters a folder's row offers as tools, in their order on the row.</summary>
-	private static readonly string[] ToolTitles = ["Files", "Git", "Terminal"];
-
-	/// <summary>Defines the title of a project's pull requests task.</summary>
-	private const string PullRequestsTitle = "Pull Requests";
-
 	/// <summary>Defines the GitHub module's pull request panel, opened by id so this module needs no reference to it.</summary>
 	private const string PullRequestsPanel = "github.dashboard";
 
@@ -42,20 +36,6 @@ internal sealed partial class HistoryContent
 	/// <summary>Holds whether each repository folder has a GitHub remote, read once per folder.</summary>
 	private readonly Dictionary<string, bool> _isGitHub = new( StringComparer.OrdinalIgnoreCase );
 
-	/// <summary>Reports whether a task is a folder's tool, which its row's icon stands for rather than a row of its own.</summary>
-	private static bool IsToolTask( ConversationInfo conversation ) =>
-		!conversation.HasChat && (ToolTitles.Contains( conversation.Title, StringComparer.Ordinal ) || conversation.Title == PullRequestsTitle);
-
-	/// <summary>Groups a project's chats as the sidebar shows them: by worktree as <see cref="ComputeWorktreeGroups"/> does, plus the main checkout on This PC
-	/// once there are worktree labels, so its tools have a row even when no chat works there.</summary>
-	private IReadOnlyList<WorktreeGroup> ComputeShownGroups( ProjectInfo project, IReadOnlyList<ConversationInfo> conversations, IReadOnlyList<WorktreeEntry>? worktrees )
-	{
-		var groups = ComputeWorktreeGroups( project, conversations, Host.IsLocal ? worktrees : null );
-		if ( !Host.IsLocal || groups.All( group => group.IsMain ) || groups.Any( group => group.IsMain ) )
-			return groups;
-		return [.. groups, new WorktreeGroup( project.Directory, IsMain: true, [] )];
-	}
-
 	/// <summary>Builds a folder's tool icons, Files, Git and Terminal while their modules are loaded; an icon whose task exists is drawn brighter, and the
 	/// open one in the accent color.</summary>
 	/// <param name="project">The project.</param>
@@ -64,8 +44,8 @@ internal sealed partial class HistoryContent
 	private Row BuildTools( ProjectInfo project, string directory, IReadOnlyList<ConversationInfo> tasks )
 	{
 		var starters = context.App.Extensions.Get<TaskStarter>( TaskStarter.Point )
-			.Where( starter => ToolTitles.Contains( starter.Title, StringComparer.Ordinal ) )
-			.OrderBy( starter => Array.IndexOf( ToolTitles, starter.Title ) );
+			.Where( starter => ChatList.ToolTitles.Contains( starter.Title, StringComparer.Ordinal ) )
+			.OrderBy( starter => Array.IndexOf( ChatList.ToolTitles, starter.Title ) );
 		var place = ConversationStore.IsSameFolder( directory, project.Directory ) ? project.Name : ComputeWorktreeName( directory );
 		var icons = starters.Select( starter => BuildTool( project, directory, tasks, starter.Title, starter.Glyph, $"{starter.Title} in {place}", starter.Open ) );
 		return new Row { Key = "tools", Gap = ToolGap, Children = [.. icons] };
@@ -77,7 +57,7 @@ internal sealed partial class HistoryContent
 		if ( context.App.Panels.Types.FirstOrDefault( type => type.Id == PullRequestsPanel ) is not { } panel || !IsGitHub( project.Directory ) )
 			return null;
 
-		return BuildTool( project, project.Directory, tasks, PullRequestsTitle, panel.Glyph ?? PullRequestsGlyph, $"Pull requests of {project.Name}",
+		return BuildTool( project, project.Directory, tasks, ChatList.PullRequestsTitle, panel.Glyph ?? PullRequestsGlyph, $"Pull requests of {project.Name}",
 			app => app.Panels.Open( PullRequestsPanel ) );
 	}
 
@@ -99,7 +79,7 @@ internal sealed partial class HistoryContent
 		button.DragSource = existing is not null
 			? SidebarRows.BuildPanelDrag( () => module.CanMoveTaskPanel( app, host.Ref( existing.Id ) ),
 				( pane, placement ) => context.Run( () => module.MoveTaskPanel( app, host.Ref( existing.Id ), pane, placement, isTool: true ) ) )
-			: SidebarRows.BuildPanelDrag( () => title == PullRequestsTitle
+			: SidebarRows.BuildPanelDrag( () => title == ChatList.PullRequestsTitle
 				|| app.Services.Get<IWorkingFolder>()?.Current is { } folder && ConversationStore.IsSameFolder( folder, directory ),
 				( pane, placement ) => context.Run( () => OpenToolAt( open, pane, placement ) ) );
 		button.Children =
@@ -185,6 +165,19 @@ internal sealed partial class HistoryContent
 	private Container BuildStateColumn( Guid id, string menuName, Blob? mark, IReadOnlyList<Blob>? buttons = null, bool hasMore = true )
 	{
 		var theme = Theme.Current;
+		// On a phone nothing hovers and a long press opens the row's menu, so the column holds only the mark, at the row's trailing edge.
+		if ( context.App.IsCompact )
+		{
+			return new Container
+			{
+				Key = "state",
+				Width = mark is not null ? StateWidth : 0,
+				FlexShrink = 0,
+				AlignItems = AlignItems.Center,
+				JustifyContent = JustifyContent.Center,
+				Children = mark is null ? [] : [mark],
+			};
+		}
 		var isRevealed = _sidebar.IsHovered( id ) || _sidebar.IsMenuOpen( id );
 		// Each button fades on its own, as the sidebar's icon buttons do; hidden ones stay focusable, and their focus or hover shows them.
 		foreach ( var button in (buttons ?? []).SelectMany( Flatten ).OfType<Button>() )
@@ -245,14 +238,14 @@ internal sealed partial class HistoryContent
 		_ => [blob],
 	};
 
-	/// <summary>Builds the state of a folded list: the working thread while one of its chats works, else the waiting dot while one waits; null otherwise.</summary>
-	private Blob? BuildStateMark( IReadOnlyList<ChatRef> chats )
+	/// <summary>Builds a row's mark: the working thread, the waiting dot or the pin; null for none.</summary>
+	private static Blob? BuildMark( ChatMark mark ) => mark switch
 	{
-		var store = Host.Store;
-		if ( chats.Any( chat => store.IsWorking( chat.ConversationId ) ) )
-			return BuildWorkingMark();
-		return chats.Any( _waiting.Contains ) ? BuildWaitingDot() : null;
-	}
+		ChatMark.Working => BuildWorkingMark(),
+		ChatMark.Waiting => BuildWaitingDot(),
+		ChatMark.Pinned => BuildPinMark(),
+		_ => null,
+	};
 
 	/// <summary>Builds the thread the chat shows while its agent works, sewing along the Loom weft.</summary>
 	private static Blob BuildWorkingMark() => Cell.Mount( "working", () => new StitchMark() );

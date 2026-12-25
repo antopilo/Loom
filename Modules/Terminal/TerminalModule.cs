@@ -57,8 +57,8 @@ public sealed class TerminalModule : ILoknModule, ITerminalLauncher
 	/// <summary>Gets the feature's display name.</summary>
 	public string Title => "Terminal";
 
-	/// <summary>Registers the settings, the terminal panel, the launcher, the terminal a new task can start with, the agents' tool that opens one, and
-	/// one command per installed shell.</summary>
+	/// <summary>Registers the settings, the terminal panel, the launcher, the terminal a new task can start with, the agents' tool that opens one, the
+	/// route that opens one in a folder, and one command per installed shell.</summary>
 	public void Register( ModuleBuilder builder )
 	{
 		builder
@@ -83,7 +83,9 @@ public sealed class TerminalModule : ILoknModule, ITerminalLauncher
 					"additionalProperties": false
 				}
 				""",
-				OpenForAgent );
+				OpenForAgent )
+			// lokn://terminal/open?cwd=%2Ftmp opens the host's shell in a folder of the host of the panel the link came from, such as the file tree's.
+			.Route( "open", request => Open( request.App, request.Query( "cwd" ), request.SourcePanelId ) );
 
 		foreach ( var profile in ShellProfile.Detect() )
 		{
@@ -96,26 +98,46 @@ public sealed class TerminalModule : ILoknModule, ITerminalLauncher
 	public void Start( ModuleContext context ) => _app = context.App;
 
 	/// <summary>Opens a terminal panel running a command line on this PC, such as Omp's sign-in, whichever host is current.</summary>
+	/// <remarks>A device that only shows paired hosts (<see cref="LoknApplication.IsClientOnly"/>) runs nothing of its own, so it reports that instead.</remarks>
 	public void Run( string title, string commandLine )
 	{
 		var app = _app ?? throw new InvalidOperationException( "The Terminal module has not started." );
+		if ( app.IsClientOnly )
+		{
+			app.ReportError( "Terminal", new InvalidOperationException( $"{title} runs on a computer: open Loom there to run it." ) );
+			return;
+		}
+
 		app.Panels.Open( "terminal.shell", input: new ShellProfile( title, commandLine ), hostId: LoknHost.LocalId );
 	}
 
 	/// <summary>Reports whether the language names a shell family that runs here. On Windows every family does, since Bash snippets fall back to PowerShell;
-	/// elsewhere Bash always does, PowerShell when it is installed, and the Command Prompt never.</summary>
-	public bool CanRunSnippet( string language ) => ShellSnippet.FindKind( language ) is { } kind
+	/// elsewhere Bash always does, PowerShell when it is installed, and the Command Prompt never. A device that only shows paired hosts runs none.</summary>
+	public bool CanRunSnippet( string language ) => _app is not { IsClientOnly: true } && ShellSnippet.FindKind( language ) is { } kind
 		&& (OperatingSystem.IsWindows() || kind == ShellKind.Bash || (kind == ShellKind.PowerShell && ShellProfile.FindPowerShell() is not null));
 
 	/// <summary>Opens a terminal on this PC beside the active panel that runs the snippet and stays open.</summary>
-	/// <remarks>The snippet's script and shell paths are this PC's, so it runs here whichever host is current, as <see cref="Run"/> does.</remarks>
+	/// <remarks>The snippet's script and shell paths are this PC's, so it runs here whichever host is current, as <see cref="Run"/> does; a device that
+	/// only shows paired hosts offers no snippet to run (<see cref="CanRunSnippet"/>).</remarks>
 	public void RunSnippet( string code, string language )
 	{
 		var app = _app ?? throw new InvalidOperationException( "The Terminal module has not started." );
-		if ( ShellSnippet.Build( code, language ) is { } profile )
+		if ( !app.IsClientOnly && ShellSnippet.Build( code, language ) is { } profile )
 			app.Panels.Open( "terminal.shell", input: profile, hostId: LoknHost.LocalId );
 		else
 			app.ReportError( "Terminal", new InvalidOperationException( $"No installed shell runs {language} code." ) );
+	}
+
+	/// <summary>Opens a terminal running the host's shell in a folder, beside the panel the link came from and on its host, else on the current host,
+	/// and brings it forward.</summary>
+	/// <param name="app">The application.</param>
+	/// <param name="directory">The folder to start in, a full path on that host; the panel falls back to its usual folders when it is null or missing.</param>
+	/// <param name="sourcePanelId">The panel the link came from, or null.</param>
+	private static void Open( LoknApplication app, string? directory, Guid? sourcePanelId )
+	{
+		var launch = new TerminalLaunch( null, directory, null, HasCommand: false );
+		var id = sourcePanelId is { } source ? app.Panels.OpenBeside( "terminal.shell", source, launch ) : app.Panels.Open( "terminal.shell", input: launch );
+		app.Panels.Activate( id );
 	}
 
 	/// <summary>Runs an agent's launch on this PC: in a terminal its conversation opened before that is free, else in a new one beside its conversation

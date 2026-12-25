@@ -50,7 +50,8 @@ public sealed partial class ChatContent
 		}
 	}
 
-	/// <summary>Gets how far a step's mark sits left of the reading column: the mark and the gap after it, so the step's text starts on the column's edge.</summary>
+	/// <summary>Gets how far a step's mark sits left of the reading column: the mark and the gap after it, so the step's text starts on the column's edge.
+	/// On a phone, whose side margin has no room for the gutter, the step is indented by as much instead and its mark sits on the column's edge.</summary>
 	internal static int StepInset => ChatIcons.MarkSize + Theme.Current.Spacing;
 
 	/// <summary>Holds the steps already shown; a step not in it grows the line down to it once.</summary>
@@ -87,7 +88,7 @@ public sealed partial class ChatContent
 
 	/// <summary>Builds a reasoning or tool step with the line in the gutter that joins it to the steps before and after it.</summary>
 	/// <remarks>A tool's own head draws its mark in the gutter, so the line leaves room for it; reasoning has no head, so the line holds its mark.
-	/// A step new since the chat loaded grows the line down to it.</remarks>
+	/// A step new since the chat loaded grows the line down to it. On a phone the step is indented by the gutter's width, which holds the line.</remarks>
 	/// <param name="key">The step's block key.</param>
 	/// <param name="step">The built step.</param>
 	/// <param name="isThinking">Whether the step is reasoning, which the line marks itself.</param>
@@ -98,7 +99,7 @@ public sealed partial class ChatContent
 	{
 		var enters = _shownSteps.Add( key ) && (_isRowEntering || _isRowLive);
 		var rail = Cell.Mount<StepRailInput, StepRail>( "step-rail", new( isThinking, joinsAbove, joinsBelow, gapAbove, enters ) );
-		return new Container { Key = "step:" + key, Children = [rail, step] };
+		return new Container { Key = "step:" + key, Padding = IsCompact ? new Edges( 0, 0, 0, StepInset ) : 0, Children = [rail, step] };
 	}
 
 	/// <summary>Builds one tool as its module's card, or as an icon and the agent's intent with its command or path; its code and output open on demand.</summary>

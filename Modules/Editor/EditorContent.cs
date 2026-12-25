@@ -26,6 +26,9 @@ internal sealed class EditorContent : PanelContent
 	/// <summary>Defines the header's icon button size in logical pixels.</summary>
 	private const int IconSize = 28;
 
+	/// <summary>Defines the header's icon button size on a phone: a fingertip's, 44 points.</summary>
+	private const int CompactIconSize = CompactMetrics.TouchTarget;
+
 	/// <summary>Stores the panel's context.</summary>
 	private readonly PanelContext _context;
 
@@ -123,7 +126,8 @@ internal sealed class EditorContent : PanelContent
 				BuildIcon( "\uE72A", "Forward", () => Move( 1 ), _index < _history.Count - 1 ),
 				new Text
 				{
-					Content = (file.IsDirty ? "● " : "") + (_error ?? (Current.Length == 0 ? "Untitled" : Current)),
+					// A phone's narrow header shows the file's name, which the end of its path would cut off.
+					Content = (file.IsDirty ? "● " : "") + (_error ?? (Current.Length == 0 ? "Untitled" : _context.App.IsCompact ? name : Current)),
 					Color = _error is not null ? theme.Error : file.IsDirty ? theme.Text : theme.Muted,
 					Margin = new Edges( 0, theme.Spacing / 2 ),
 					FlexGrow = 1,
@@ -215,55 +219,65 @@ internal sealed class EditorContent : PanelContent
 		};
 	}
 
-	/// <summary>Builds the Save as bar of a file on a paired host: the path on the host, why it was refused, Save and Cancel; Enter saves, Escape cancels.</summary>
+	/// <summary>Builds the Save as bar of a file on a paired host: the path on the host, why it was refused, Save and Cancel; Enter saves, Escape cancels.
+	/// On a phone the path takes its own line, between its label and the buttons.</summary>
 	private Container BuildSaveAs( string typed )
 	{
 		var theme = Theme.Current;
+		var isCompact = _context.App.IsCompact;
 		var host = _context.Host.Name;
 		var save = theme.BuildButton( _isSaveAsChecking ? "Checking…" : "Save", () => _context.Run( ConfirmSaveAs ), !_isSaveAsChecking && typed.Trim().Length > 0 );
 		save.Key = "save-as-save";
 		var cancel = theme.BuildButton( "Cancel", () => _context.Run( CloseSaveAs ), !_isSaveAsChecking );
 		cancel.Key = "save-as-cancel";
+		if ( isCompact )
+		{
+			save.Height = CompactIconSize;
+			cancel.Height = CompactIconSize;
+		}
+		var label = new Text { Key = "save-as-label", Content = $"Save as on {host}", FlexShrink = 0 };
+		var entry = new TextEntry
+		{
+			Key = "save-as-path",
+			Value = typed,
+			Controlled = true,
+			AutoFocus = true,
+			Placeholder = @"C:\path\to\file.txt",
+			AccessibilityName = $"Path on {host}",
+			FlexGrow = isCompact ? 0 : 1,
+			MinWidth = 0,
+			Height = isCompact ? CompactIconSize : theme.ControlHeight,
+			Padding = new Edges( 0, theme.Spacing ),
+			BackgroundColor = theme.Raised,
+			BorderColor = theme.Border,
+			BorderWidth = theme.BorderWidth,
+			BorderRadius = theme.Radius,
+			FocusStyle = new Style { BorderColor = theme.Accent },
+			OnChange = text => _context.Run( () =>
+			{
+				_saveAsPath = text;
+				_saveAsError = null;
+				_version.Value++;
+			} ),
+			OnSubmit = _ => _context.Run( ConfirmSaveAs ),
+			KeyBindings = [new( Key.Escape, KeyModifiers.None, () => _context.Run( CloseSaveAs ) )],
+		};
 		var children = new List<Blob>
 		{
-			new Row
-			{
-				Key = "save-as-row",
-				AlignItems = AlignItems.Center,
-				Gap = theme.Spacing,
-				Children =
-				[
-					new Text { Content = $"Save as on {host}", FlexShrink = 0 },
-					new TextEntry
-					{
-						Key = "save-as-path",
-						Value = typed,
-						Controlled = true,
-						AutoFocus = true,
-						Placeholder = @"C:\path\to\file.txt",
-						AccessibilityName = $"Path on {host}",
-						FlexGrow = 1,
-						MinWidth = 0,
-						Height = theme.ControlHeight,
-						Padding = new Edges( 0, theme.Spacing ),
-						BackgroundColor = theme.Raised,
-						BorderColor = theme.Border,
-						BorderWidth = theme.BorderWidth,
-						BorderRadius = theme.Radius,
-						FocusStyle = new Style { BorderColor = theme.Accent },
-						OnChange = text => _context.Run( () =>
-						{
-							_saveAsPath = text;
-							_saveAsError = null;
-							_version.Value++;
-						} ),
-						OnSubmit = _ => _context.Run( ConfirmSaveAs ),
-						KeyBindings = [new( Key.Escape, KeyModifiers.None, () => _context.Run( CloseSaveAs ) )],
-					},
-					save,
-					cancel,
-				],
-			},
+			isCompact
+				? new Container
+				{
+					Key = "save-as-row",
+					Gap = theme.Spacing / 2,
+					Children = [label, entry, new Row { Key = "save-as-buttons", Gap = theme.Spacing, Children = [save, cancel] }],
+				}
+				: new Row
+				{
+					Key = "save-as-row",
+					AlignItems = AlignItems.Center,
+					Gap = theme.Spacing,
+					Children = [label, entry, save, cancel],
+				},
 		};
 		if ( _saveAsError is { } refusal )
 			children.Add( new Text { Key = "save-as-error", Content = refusal, Color = theme.Error, Selectable = true, TextWrap = TextWrap.Wrap } );
@@ -389,8 +403,8 @@ internal sealed class EditorContent : PanelContent
 		{
 			Key = name,
 			Handle = handle,
-			Width = IconSize,
-			Height = IconSize,
+			Width = _context.App.IsCompact ? CompactIconSize : IconSize,
+			Height = _context.App.IsCompact ? CompactIconSize : IconSize,
 			FlexShrink = 0,
 			AlignItems = AlignItems.Center,
 			JustifyContent = JustifyContent.Center,
@@ -422,17 +436,20 @@ internal sealed class EditorContent : PanelContent
 		var hasPath = Current.Length > 0;
 		var root = hasPath ? File.Repository : null;
 		var wraps = _context.App.Settings.Get( EditorModule.WrapLines );
-		MenuEntry[] entries =
-		[
-			new MenuAction( "Save", () => Choose( () => _ = SaveAsync( saveAs: false ) ) ) { Shortcut = "Ctrl+S" },
-			new MenuAction( "Save as…", () => Choose( () => _ = SaveAsync( saveAs: true ) ) ) { Shortcut = "Ctrl+Shift+S" },
+		// A phone has no keys for the shortcuts, and a device that only shows paired hosts has no file manager of their disks.
+		var isCompact = _context.App.IsCompact;
+		var entries = new List<MenuEntry>
+		{
+			new MenuAction( "Save", () => Choose( () => _ = SaveAsync( saveAs: false ) ) ) { Shortcut = isCompact ? null : "Ctrl+S" },
+			new MenuAction( "Save as…", () => Choose( () => _ = SaveAsync( saveAs: true ) ) ) { Shortcut = isCompact ? null : "Ctrl+Shift+S" },
 			new MenuSeparator(),
 			new MenuAction( wraps ? "✓ Wrap lines" : "Wrap lines", () => Choose( () => _context.App.Settings.Set( EditorModule.WrapLines, SettingsScope.Global, !wraps ) ) ),
 			new MenuSeparator(),
-			new MenuAction( OperatingSystem.IsWindows() ? "Show in Explorer" : $"Show in {FileManager.Name}", () => Choose( () => ShowInFileManager( Current ) ) ) { IsEnabled = hasPath && _context.Host.IsLocal },
-			new MenuAction( "Copy path", () => Choose( () => Copy( Current ) ) ) { IsEnabled = hasPath },
-			new MenuAction( "Copy relative path", () => Choose( () => Copy( HostPath.GetRelativePath( root!, Current ) ) ) ) { IsEnabled = root is not null },
-		];
+		};
+		if ( !_context.App.IsClientOnly )
+			entries.Add( new MenuAction( OperatingSystem.IsWindows() ? "Show in Explorer" : $"Show in {FileManager.Name}", () => Choose( () => ShowInFileManager( Current ) ) ) { IsEnabled = hasPath && _context.Host.IsLocal } );
+		entries.Add( new MenuAction( "Copy path", () => Choose( () => Copy( Current ) ) ) { IsEnabled = hasPath } );
+		entries.Add( new MenuAction( "Copy relative path", () => Choose( () => Copy( HostPath.GetRelativePath( root!, Current ) ) ) ) { IsEnabled = root is not null } );
 		button.Children =
 		[
 			.. button.Children,

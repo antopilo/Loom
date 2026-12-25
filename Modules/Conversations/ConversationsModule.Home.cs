@@ -75,21 +75,6 @@ public sealed partial class ConversationsModule
 		return bare == ChatsKey ? Hosts.Find( hostId ) : null;
 	}
 
-	/// <summary>Reads the host and project whose overview a session key stands for: <c>overview:&lt;project&gt;</c> on This PC, with <c>@&lt;host&gt;</c> on a
-	/// paired host (the Overview module's keys); null for any other session.</summary>
-	internal static (string HostId, Guid ProjectId)? ReadOverviewSession( string? key )
-	{
-		if ( key is null || !key.StartsWith( OverviewPrefix, StringComparison.Ordinal ) )
-			return null;
-
-		var rest = key[OverviewPrefix.Length..];
-		var at = rest.IndexOf( '@' );
-		return Guid.TryParseExact( at < 0 ? rest : rest[..at], "N", out var id ) ? (at < 0 ? LoknHost.LocalId : rest[(at + 1)..], id) : null;
-	}
-
-	/// <summary>Gets the project whose overview is open, as the sidebar's selection, or null when another session is open.</summary>
-	internal (string HostId, Guid ProjectId)? GetSelectedOverview( LoknApplication app ) => ReadOverviewSession( FindWorkspaces( app )?.CurrentSession );
-
 	/// <summary>Reports whether a session key belongs to one host: a chat's, a project's or the chats outside projects; Home, the feed and other sessions belong to every host.</summary>
 	private static bool IsHostSession( string key )
 	{
@@ -283,7 +268,13 @@ public sealed partial class ConversationsModule
 
 			if ( project.Host.Projects.Find( project.ProjectId ) is not { } info || info.Profile != profile )
 				return false;
-			OpenProject( app, project.Host, info );
+			// A project's own session, from before its coordinator stood for it or while Conversations was off, comes back as it was left.
+			Projects.OpenProject( app, info, project.Host.Id, () =>
+			{
+				app.Panels.HideAll();
+				OpenConversation( app, EnsureCoordinator( project.Host, info.Id ) );
+			} );
+			FollowSessionHost( app );
 		}
 		else if ( ReadChatsSession( key ) is { } host )
 		{
@@ -294,16 +285,10 @@ public sealed partial class ConversationsModule
 		}
 		else if ( key == HomeSession )
 			OpenHome( app );
-		// A project's overview page is the Overview module's session, opened by its link so this module does not reference it.
-		else if ( key is not null && key.StartsWith( OverviewPrefix, StringComparison.Ordinal ) && app.Modules.Any( module => module.Id == "overview" ) )
-			app.OpenLink( LoknLinks.Create( "overview", "project", key[OverviewPrefix.Length..] ) );
 		else
 			return false;
 		return true;
 	}
-
-	/// <summary>Defines the prefix of the session key of a project's overview page (<c>overview:&lt;project&gt;[@host]</c>).</summary>
-	private const string OverviewPrefix = "overview:";
 
 	/// <summary>Opens a session of a host whose chats are still to come, under the name it was last opened with, and makes the host current.</summary>
 	private static void OpenPendingSession( LoknApplication app, string key, ChatHost host, Action createLayout )
@@ -342,21 +327,6 @@ public sealed partial class ConversationsModule
 		// Home stays one empty panel even when it was split, or a chat was opened in it, while it was current.
 		if ( !IsHomeAlone( app ) )
 			ShowHomeAlone( app );
-	}
-
-	/// <summary>Opens a host's project's session with its workspaces and layout through the Projects module; a first opening shows its latest chat.</summary>
-	internal void OpenProject( LoknApplication app, ChatHost host, ProjectInfo project )
-	{
-		app.Hosts.SetCurrent( host.Id );
-		Projects.OpenProject( app, project, host.Id, () =>
-		{
-			app.Panels.HideAll();
-			if ( host.Store.Conversations( project.Profile, project.Id ).Where( conversation => conversation.HasChat ).MaxBy( conversation => conversation.UpdatedAt ) is { } latest )
-				OpenConversation( app, host.Ref( latest.Id ) );
-			else
-				CreateConversation( app, host, project.Id );
-		} );
-		FollowSessionHost( app );
 	}
 
 	/// <summary>Opens the session of a host's chats outside projects; a first opening shows the latest of them full window.</summary>
@@ -414,17 +384,19 @@ public sealed partial class ConversationsModule
 	{
 		var profile = app.Settings.ActiveProfile;
 		var opened = (FindWorkspaces( app )?.Sessions ?? []).ToDictionary( session => session.Key, session => session.LastOpened, StringComparer.Ordinal );
-		DateTimeOffset? Latest( string key, IReadOnlyList<ConversationInfo> conversations )
+		DateTimeOffset? Latest( string? key, IReadOnlyList<ConversationInfo> conversations )
 		{
-			var last = new[] { opened.GetValueOrDefault( key ), conversations.MaxBy( conversation => conversation.UpdatedAt )?.UpdatedAt ?? DateTimeOffset.MinValue }.Max();
+			var last = new[] { key is null ? DateTimeOffset.MinValue : opened.GetValueOrDefault( key ), conversations.MaxBy( conversation => conversation.UpdatedAt )?.UpdatedAt ?? DateTimeOffset.MinValue }.Max();
 			return last == DateTimeOffset.MinValue ? null : last;
 		}
 
 		var entries = host.Projects.Projects( profile ).Select( project =>
 		{
-			var key = ProjectSession( host, project.Id );
+			// A project was last open when its coordinator's workspace was.
+			var coordinator = host.Store.FindCoordinator( profile, project.Id );
 			var conversations = host.Store.Conversations( profile, project.Id );
-			return new HomeEntry( key, project.Name, project.Directory, Latest( key, conversations ), conversations.Count, project, host );
+			var last = Latest( coordinator is null ? null : ConversationSession( host.Ref( coordinator.Id ) ), conversations );
+			return new HomeEntry( ProjectSession( host, project.Id ), project.Name, project.Directory, last, conversations.Count, project, host );
 		} ).ToList();
 
 		var loose = host.Store.Conversations( profile );
@@ -444,7 +416,7 @@ public sealed partial class ConversationsModule
 	internal void Open( LoknApplication app, HomeEntry entry )
 	{
 		if ( entry.Project is { } project )
-			OpenProject( app, entry.Host, project );
+			OpenCoordinator( app, entry.Host, project.Id );
 		else
 			OpenChats( app, entry.Host );
 	}
@@ -456,7 +428,7 @@ public sealed partial class ConversationsModule
 		var profile = app.Settings.ActiveProfile;
 		var project = host.Projects.Projects( profile ).FirstOrDefault( item => HostPath.IsSame( item.Directory, directory ) )
 			?? host.Projects.Create( profile, HostPath.GetFileName( directory ) is { Length: > 0 } name ? name : directory, directory );
-		OpenProject( app, host, project );
+		OpenCoordinator( app, host, project.Id );
 	}
 
 	/// <summary>Reports whether one empty conversation panel is all that shows.</summary>

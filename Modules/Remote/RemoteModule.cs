@@ -313,7 +313,8 @@ public sealed partial class RemoteModule : ILoknModule
 	/// <summary>Starts the gateway and the status of its notification-area icon in the daemon. In Loom it rewrites the former <c>remote</c> role,
 	/// takes This PC's chats or links with the daemon, starts a link to every paired host, keeps the sign-in entry in step with its setting and
 	/// the role, follows the <see cref="Role"/> setting, and lets browsers open <c>loom://</c> links in it. In the <c>local</c> role and the daemon it
-	/// first takes the data folder's single-writer lock, so the daemon and this Loom never both write the chats.</summary>
+	/// first takes the data folder's single-writer lock, so the daemon and this Loom never both write the chats. A client-only Loom, such as Loom for
+	/// iPhone, holds no chats of its own: it only links its paired hosts.</summary>
 	/// <exception cref="InvalidOperationException">In the daemon: Loom on this PC runs its chats itself, so the daemon must not.</exception>
 	public void Start( ModuleContext context )
 	{
@@ -345,6 +346,12 @@ public sealed partial class RemoteModule : ILoknModule
 			_memoryTrim = new MemoryTrim( app );
 			FollowLoginItem();
 			StartWindowTools( app, dataFolder );
+			return;
+		}
+
+		if ( app.IsClientOnly )
+		{
+			StartLinks( dataFolder );
 			return;
 		}
 

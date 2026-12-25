@@ -145,7 +145,7 @@ internal static class RemoteUiChecks
 		var client = module.Daemon!;
 		screen.PumpUntil( () => client.Status == ClientState.Connected, "The daemon-role client connects to the gateway." );
 		bool IsAccessOpen() => app.Panels.Panels.Any( panel => panel.TypeId == "shell.settings" );
-		screen.ClickUntil( node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( $"Daemon: {Environment.MachineName}. ", StringComparison.Ordinal ) == true,
+		screen.ClickUntil( node => node.Role == AccessibilityRole.Button && node.Name?.StartsWith( $"Daemon: {DeviceName.Current}. ", StringComparison.Ordinal ) == true,
 			"the status bar's daemon connection", IsAccessOpen, "The status bar's daemon connection opens Remote access in Settings." );
 		screen.PumpUntil( () => screen.HasButton( "Off, selected" ), "Remote access opens serving over nothing." );
 		CoreChecks.Check( !screen.HasButton( "Pair to control\u2026" ), "While Off, Remote access offers no pairing." );
@@ -224,7 +224,7 @@ internal static class RemoteUiChecks
 			"The live link, still shown by the daemon's window, pairs through the relay and the host connects at once." );
 		var client = module.Links.Single();
 		var device = gateway.Devices.Devices.Single();
-		CoreChecks.Check( device.Name == Environment.MachineName && device.Scopes.SequenceEqual( DeviceScopes.Paired ) && !client.Scopes.Contains( DeviceScopes.Control )
+		CoreChecks.Check( device.Name == DeviceName.Current && device.Scopes.SequenceEqual( DeviceScopes.Paired ) && !client.Scopes.Contains( DeviceScopes.Control )
 			&& PairedHosts.Read( dataFolder ).Single().HostId == gateway.Keys.HostId && app.Hosts.Find( gateway.Keys.HostId ) is not null,
 			"The paired PC is stored under its name with view only, and the host is saved and registered." );
 		screen.PumpUntil( () => screen.HasText( "via relay" ) && screen.HasButton( "Remove\u2026" ), "Remote access shows the host's connection through the relay and Remove." );
@@ -276,7 +276,7 @@ internal static class RemoteUiChecks
 		screen.PumpUntil( () => gateway.LiveOffer is null, "Closing Loom while it showed a link withdrew it on the daemon." );
 		screen.PumpUntil( () => module.Daemon!.Status == ClientState.Connected, "The daemon-role client connects again." );
 		module.OpenAccess( app );
-		var name = Environment.MachineName;
+		var name = DeviceName.Current;
 		screen.PumpUntil( () => screen.HasButton( "Revoke " + name ), "The devices list shows the paired PC with Revoke." );
 		screen.ClickButton( "Revoke " + name, () => screen.HasText( $"{name} is signed out." ) && !screen.HasButton( "Revoke " + name ), "Revoke signs the device out and drops it from the list." );
 		CoreChecks.Check( gateway.Devices.Find( deviceId ) is null && app.LastError is null, $"The daemon forgets the removed device and the daemon role reports no failure ({app.LastError})." );

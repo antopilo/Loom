@@ -232,8 +232,9 @@ internal sealed partial class ShellView : Cell
 			return true;
 		}
 
+		// The open palette takes its keys itself, after this handler and before focused controls; no command runs behind it.
 		if ( _isPaletteOpen )
-			return UpdatePaletteKey( key, modifiers );
+			return false;
 
 		// A popup is modal: its keys go to its controls, not to commands acting on panels behind it.
 		if ( _app.Popups.Top is not null )

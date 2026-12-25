@@ -28,11 +28,14 @@ internal sealed partial class AccessContent
 	/// <summary>Stores the nearby PC a pairing request waits on, with the code both screens show, or null.</summary>
 	private (string HostId, string Code)? _requesting;
 
-	/// <summary>Builds Connected: This PC, a row per paired host and Add a host in one card, and the Remove dialog while open.</summary>
+	/// <summary>Builds Connected: This PC unless this Loom is client-only, a row per paired host and Add a host in one card, and the Remove dialog while
+	/// open.</summary>
 	private IEnumerable<Blob> BuildHosts( Theme theme )
 	{
 		yield return BuildSection( "Connected", theme );
-		var rows = new List<Blob> { BuildThisPc( theme ) };
+		var rows = new List<Blob>();
+		if ( !_context.App.IsClientOnly )
+			rows.Add( BuildThisPc( theme ) );
 		rows.AddRange( _module.Links.Select( link => (Blob)BuildHost( link, theme ) ) );
 		rows.Add( BuildAddHost( theme ) );
 		yield return BuildGroup( theme, rows );
@@ -47,7 +50,7 @@ internal sealed partial class AccessContent
 	private IEnumerable<Blob> BuildNearby( Theme theme )
 	{
 		var local = _context.App.Hosts.Local.Name;
-		var found = (_nearby ?? []).Where( host => _module.FindLink( host.HostId ) is null && host.Name != local && host.Name != Environment.MachineName ).ToArray();
+		var found = (_nearby ?? []).Where( host => _module.FindLink( host.HostId ) is null && host.Name != local && host.Name != DeviceName.Current ).ToArray();
 		yield return BuildSection( "Nearby on this network", theme );
 		var rows = new List<Blob>();
 		foreach ( var host in found )

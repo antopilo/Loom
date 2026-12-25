@@ -315,7 +315,7 @@ internal static partial class TerminalInput
 	private static string EncodeTilde( int code, int parameter ) => parameter == 1 ? $"\x1b[{code}~" : $"\x1b[{code};{parameter}~";
 
 	/// <summary>Maps a character typed with Ctrl to its control code, as xterm does.</summary>
-	private static string? ComputeControl( char character )
+	internal static string? ComputeControl( char character )
 	{
 		character = char.ToLowerInvariant( character );
 		var code = character switch

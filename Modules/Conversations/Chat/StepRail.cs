@@ -92,7 +92,8 @@ internal sealed class StepRail : GuardedCell<StepRailInput>
 		{
 			Key = "step-rail",
 			Position = PositionType.Absolute,
-			Left = -ChatContent.StepInset,
+			// On a phone the step is indented by the gutter, so the rail starts at its edge.
+			Left = ViewStyle.IsCompact ? 0 : -ChatContent.StepInset,
 			Top = -above,
 			Bottom = 0,
 			Width = ChatIcons.MarkSize,

@@ -1,4 +1,5 @@
 using Goo;
+using Goo.Gestures;
 
 namespace Lokn.Modules.Terminal;
 
@@ -60,6 +61,15 @@ internal sealed partial class TerminalContent
 	/// <summary>Accumulates fractional wheel movement from precise touchpads.</summary>
 	private double _wheelSteps;
 
+	/// <summary>Accumulates fractional lines of a finger's drag, which scrolls as the wheel does.</summary>
+	private double _panLines;
+
+	/// <summary>Tracks whether a finger is down on the grid without having dragged, so lifting it is a tap, which focuses the grid.</summary>
+	private bool _isTouchTap;
+
+	/// <summary>Stores the grid's touch recognizers, kept across rebuilds as Goo asks: a vertical drag scrolls the history.</summary>
+	private GestureRecognizer[]? _gestures;
+
 	/// <summary>Claims every key while the grid is focused, so shells receive keys such as Ctrl+W and Ctrl+K; the primary modifier with Shift (Ctrl+Shift,
 	/// on macOS Cmd+Shift) and Super (Windows, Cmd on macOS) stay with the application.</summary>
 	public override bool ClaimsKey( Key key, KeyModifiers modifiers ) => _isFocused && !(modifiers.HasPrimary && modifiers.Shift) && !modifiers.Super;
@@ -108,19 +118,32 @@ internal sealed partial class TerminalContent
 			return;
 		}
 
-		var sequence = TerminalInput.EncodeKey( e.Key, modifiers, _terminal.IsApplicationCursorKeys, _terminal.IsNewLineMode, TerminalInput.TranslateKey );
+		// A modifier held on the key row applies to this key; a key that types text leaves it held for the text, which arrives next.
+		var isHeld = _isCtrlHeld.Value || _isAltHeld.Value;
+		var typed = isHeld ? modifiers with { Ctrl = modifiers.Ctrl || _isCtrlHeld.Value, Alt = modifiers.Alt || _isAltHeld.Value } : modifiers;
+		var sequence = TerminalInput.EncodeKey( e.Key, typed, _terminal.IsApplicationCursorKeys, _terminal.IsNewLineMode, TerminalInput.TranslateKey );
 		if ( sequence is null )
 			return;
 
+		if ( isHeld )
+			ReleaseHeld();
 		Consume( e );
 		Send( sequence );
 	}
 
-	/// <summary>Sends committed text, including input method results.</summary>
+	/// <summary>Sends committed text, including input method results, with the modifiers held on the key row; a touch keyboard's line break is
+	/// Enter, a carriage return, and restarts a shell that ended.</summary>
 	private void UpdateText( string text )
 	{
-		if ( !_hasExited )
-			Send( text );
+		text = text.Replace( "\r\n", "\r", StringComparison.Ordinal ).Replace( '\n', '\r' );
+		if ( _hasExited )
+		{
+			if ( text == "\r" )
+				UpdateRestart();
+			return;
+		}
+
+		Send( ApplyHeld( text ) );
 	}
 
 	/// <summary>Tracks focus for the cursor and reports it to programs that asked.</summary>
@@ -137,9 +160,15 @@ internal sealed partial class TerminalContent
 		UpdateVersion();
 	}
 
-	/// <summary>Reports a press to a tracking program, or starts a selection, copies or pastes.</summary>
+	/// <summary>Reports a press to a tracking program, or starts a selection, copies or pastes; a finger only notes a possible tap, as a drag scrolls.</summary>
 	private void UpdatePointerDown( PointerEvent e )
 	{
+		if ( e.Device == PointerDevice.Touch )
+		{
+			_isTouchTap = e.Button == PointerButton.Primary;
+			return;
+		}
+
 		_grid.Focus();
 		if ( IsReportingPointer( e.Modifiers ) )
 		{
@@ -198,6 +227,9 @@ internal sealed partial class TerminalContent
 	/// <summary>Reports motion to a tracking program, or extends the selection, scrolling at the edges.</summary>
 	private void UpdatePointerMove( PointerEvent e )
 	{
+		if ( e.Device == PointerDevice.Touch )
+			return;
+
 		if ( IsReportingPointer( e.Modifiers ) || _reportedButton >= 0 )
 		{
 			var tracking = _terminal.MouseTracking;
@@ -217,7 +249,7 @@ internal sealed partial class TerminalContent
 		if ( !_isSelecting )
 			return;
 
-		var row = (int)Math.Floor( e.Position.Y / _cellHeight );
+		var row = (int)Math.Floor( (e.Position.Y - GridInset) / _cellHeight );
 		if ( row < 0 )
 			UpdateScroll( 1 );
 		else if ( row >= _terminal.Rows )
@@ -228,9 +260,18 @@ internal sealed partial class TerminalContent
 		UpdateVersion();
 	}
 
-	/// <summary>Reports a release to a tracking program, or ends the selection drag.</summary>
+	/// <summary>Reports a release to a tracking program, or ends the selection drag; a finger lifted without dragging focuses the grid, which raises
+	/// the keyboard.</summary>
 	private void UpdatePointerUp( PointerEvent e )
 	{
+		if ( e.Device == PointerDevice.Touch )
+		{
+			if ( _isTouchTap )
+				_grid.Focus();
+			_isTouchTap = false;
+			return;
+		}
+
 		if ( _reportedButton >= 0 )
 		{
 			if ( _terminal.MouseTracking is not (MouseTracking.None or MouseTracking.Press) )
@@ -261,11 +302,38 @@ internal sealed partial class TerminalContent
 			return;
 
 		e.StopPropagation();
-		if ( IsReportingPointer( e.Modifiers ) )
+		ScrollBy( steps, WheelLines, e.Position, e.Modifiers );
+	}
+
+	/// <summary>Scrolls by a finger's vertical drag, line by line as it moves: down shows older lines, as the wheel turned toward the history does.</summary>
+	private void UpdatePan( PanGestureEvent pan )
+	{
+		_isTouchTap = false;
+		if ( pan.Phase == GesturePhase.Started )
+			_panLines = 0;
+		if ( pan.Phase is not (GesturePhase.Started or GesturePhase.Changed) || _cellHeight <= 0 )
+			return;
+
+		_panLines += pan.Delta.Y / _cellHeight;
+		var lines = (int)Math.Truncate( _panLines );
+		_panLines -= lines;
+		if ( lines != 0 )
+			ScrollBy( lines, 1, pan.Position, KeyModifiers.None );
+	}
+
+	/// <summary>Scrolls history by steps toward older lines, or newer ones when negative, or sends a full-screen program one wheel report per step, or
+	/// arrow keys when it does not track the pointer.</summary>
+	/// <param name="steps">The steps, positive toward older lines.</param>
+	/// <param name="linesPerStep">How many lines a step scrolls the history or arrows a program.</param>
+	/// <param name="position">Where the pointer is on the grid, for the reports.</param>
+	/// <param name="modifiers">The held modifiers, for the reports.</param>
+	private void ScrollBy( int steps, int linesPerStep, Point position, KeyModifiers modifiers )
+	{
+		if ( IsReportingPointer( modifiers ) )
 		{
-			var (column, row) = ComputeCell( e.Position );
+			var (column, row) = ComputeCell( position );
 			for ( var step = 0; step < Math.Abs( steps ); step++ )
-				SendPointer( steps > 0 ? TerminalInput.WheelUpButton : TerminalInput.WheelDownButton, e.Modifiers, column, row, isRelease: false );
+				SendPointer( steps > 0 ? TerminalInput.WheelUpButton : TerminalInput.WheelDownButton, modifiers, column, row, isRelease: false );
 
 			return;
 		}
@@ -274,11 +342,11 @@ internal sealed partial class TerminalContent
 		{
 			// Full-screen programs without pointer tracking scroll with the arrow keys, as other terminals do.
 			var key = TerminalInput.EncodeKey( steps > 0 ? Key.Up : Key.Down, KeyModifiers.None, _terminal.IsApplicationCursorKeys, false, TerminalInput.TranslateKey );
-			Write( string.Concat( Enumerable.Repeat( key, Math.Abs( steps ) * WheelLines ) ) );
+			Write( string.Concat( Enumerable.Repeat( key, Math.Abs( steps ) * linesPerStep ) ) );
 			return;
 		}
 
-		UpdateScroll( steps * WheelLines );
+		UpdateScroll( steps * linesPerStep );
 	}
 
 	/// <summary>Scrolls the view back by a number of lines, or forward when negative.</summary>
@@ -345,8 +413,8 @@ internal sealed partial class TerminalContent
 		var box = _grid.ContentBox;
 		_grid.SetTextInputArea( new ElementRect
 		{
-			X = box.X + _terminal.CursorColumn * _cellWidth,
-			Y = box.Y + (_terminal.CursorRow + _scrollOffset) * _cellHeight,
+			X = box.X + GridInset + _terminal.CursorColumn * _cellWidth,
+			Y = box.Y + GridInset + (_terminal.CursorRow + _scrollOffset) * _cellHeight,
 			Width = _cellWidth,
 			Height = _cellHeight,
 		} );
@@ -389,17 +457,17 @@ internal sealed partial class TerminalContent
 	/// <summary>Maps a pointer position to a selection position: a cell boundary, or the cell under it for words and lines.</summary>
 	private TerminalPosition ComputePosition( Point point, SelectionUnit unit )
 	{
-		var row = Math.Clamp( (int)Math.Floor( point.Y / _cellHeight ), 0, _terminal.Rows - 1 );
+		var row = Math.Clamp( (int)Math.Floor( (point.Y - GridInset) / _cellHeight ), 0, _terminal.Rows - 1 );
 		var column = unit == SelectionUnit.Cell
-			? Math.Clamp( (int)Math.Round( point.X / _cellWidth ), 0, _terminal.Columns )
-			: Math.Clamp( (int)Math.Floor( point.X / _cellWidth ), 0, _terminal.Columns - 1 );
+			? Math.Clamp( (int)Math.Round( (point.X - GridInset) / _cellWidth ), 0, _terminal.Columns )
+			: Math.Clamp( (int)Math.Floor( (point.X - GridInset) / _cellWidth ), 0, _terminal.Columns - 1 );
 		return new( _terminal.FirstScreenLine - _scrollOffset + row, column );
 	}
 
 	/// <summary>Maps a pointer position to the screen cell under it.</summary>
 	private (int Column, int Row) ComputeCell( Point point ) => (
-		Math.Clamp( (int)Math.Floor( point.X / _cellWidth ), 0, _terminal.Columns - 1 ),
-		Math.Clamp( (int)Math.Floor( point.Y / _cellHeight ), 0, _terminal.Rows - 1 ));
+		Math.Clamp( (int)Math.Floor( (point.X - GridInset) / _cellWidth ), 0, _terminal.Columns - 1 ),
+		Math.Clamp( (int)Math.Floor( (point.Y - GridInset) / _cellHeight ), 0, _terminal.Rows - 1 ));
 
 	/// <summary>Reports whether pointer input goes to the program; Shift keeps it for selection.</summary>
 	private bool IsReportingPointer( KeyModifiers modifiers ) => _terminal.MouseTracking != MouseTracking.None && !modifiers.Shift && !_hasExited;

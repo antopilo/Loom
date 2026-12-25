@@ -210,8 +210,8 @@ internal static class SearchChecks
 		var chat = store.CreateConversation( profile, project.Id, "Meshlet renderer" );
 		var types = app.Search.ComputeTypes().Select( type => type.Id ).Where( id => id != "panels" ).ToArray();
 		CoreChecks.Check( types is ["projects", "chats", "actions", "settings"], "With Conversations, its chats replace the tasks." );
-		CoreChecks.Check( app.Search.Search( "ferrite", "projects" ) is [{ Hits: [{ Item.Actions: [{ Label: "New chat" }, { Label: "New task" }] }] }],
-			"Projects lists each project once, from Conversations, which starts chats and tasks in it." );
+		CoreChecks.Check( app.Search.Search( "ferrite", "projects" ) is [{ Hits: [{ Item.Actions: [{ Label: "New task" }] }] }],
+			"Projects lists each project once, from Conversations, which opens its coordinator and starts tasks in it." );
 		var found = app.Search.Search( "meshlet", "chats" )[0].Hits[0];
 		CoreChecks.Check( found.Item is { Title: "Meshlet renderer", Detail: "Ferrite" }, "Chats list each chat with its project's name." );
 		app.Search.Run( found, found.Item.Actions[0] );

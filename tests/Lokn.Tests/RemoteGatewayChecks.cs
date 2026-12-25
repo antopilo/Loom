@@ -396,7 +396,7 @@ internal static class RemoteGatewayChecks
 			var linkB = remote.FindLink( idB )!;
 			CoreChecks.Check( PumpUntil( () => linkA.Status == ClientState.Connected && linkB.Status == ClientState.Connected )
 				&& client.Hosts.Find( idA ) is { State: LoknHostState.Connected, Name: "Alpha", CanControl: true }
-				&& client.Hosts.Find( idB ) is { State: LoknHostState.Connected } bravo && bravo.Name == Environment.MachineName && client.Hosts.Local.State == LoknHostState.Local,
+				&& client.Hosts.Find( idB ) is { State: LoknHostState.Connected } bravo && bravo.Name == DeviceName.Current && client.Hosts.Local.State == LoknHostState.Local,
 				"Both hosts connect at once; a host keeps the name the user gave it, else shows the one it reports, and This PC stays local." );
 
 			var conversations = client.GetModule<ConversationsModule>();
@@ -446,7 +446,7 @@ internal static class RemoteGatewayChecks
 			remote.RenameHost( idB, "Bravo" );
 			CoreChecks.Check( client.Hosts.Find( idB )!.Name == "Bravo" && PairedHosts.Read( clientData ).Single( host => host.HostId == idB ).Name == "Bravo", "A rename shows at once and is saved." );
 			remote.RenameHost( idB, "" );
-			CoreChecks.Check( client.Hosts.Find( idB )!.Name == Environment.MachineName, "An empty name shows the name the host reports again." );
+			CoreChecks.Check( client.Hosts.Find( idB )!.Name == DeviceName.Current, "An empty name shows the name the host reports again." );
 
 			var probe = client.Panels.Open( "browser.probe", hostId: idB );
 			CoreChecks.Check( client.Panels.GetHostId( probe ) == idB, "A host-bound panel opens on the host it is asked for." );
@@ -559,7 +559,7 @@ internal static class RemoteGatewayChecks
 			var conversations = client.GetModule<ConversationsModule>();
 			var (alpha, bravo) = (client.Hosts.Find( idA )!, client.Hosts.Find( idB )!);
 			var (chatsA, chatsB) = (conversations.Hosts.Find( idA )!, conversations.Hosts.Find( idB )!);
-			CoreChecks.Check( PairedHosts.Read( clientData ).All( host => host.HostName == Environment.MachineName ),
+			CoreChecks.Check( PairedHosts.Read( clientData ).All( host => host.HostName == DeviceName.Current ),
 				"Each host's reported name is saved with its entry, so it shows while the host is offline." );
 			CoreChecks.Check( alpha.Platform == HostPlatforms.Current && bravo.Platform == HostPlatforms.Current,
 				"Each host's operating system reaches the client, which picks its paths, shells and keys by it." );
@@ -606,7 +606,7 @@ internal static class RemoteGatewayChecks
 			// Pairing with Bravo again while a project of This PC is open keeps This PC current, so panels opened from the palette stay on it, and Bravo's
 			// window stream carries on over the new link.
 			var localProject = clientStore.ProjectStore.Create( SettingsProfile.Personal, "Local repository", repository );
-			conversations.OpenProject( client, conversations.Hosts.Local, localProject );
+			conversations.OpenCoordinator( client, conversations.Hosts.Local, localProject.Id );
 			var streamOfBravo = remote.FindLink( idB )!.Stream;
 			var repairing = remote.AddHostAsync( "pair-b", CancellationToken.None );
 			CoreChecks.Check( PumpUntil( () => repairing.IsCompleted ) && repairing.IsCompletedSuccessfully && ReferenceEquals( client.Hosts.Current, client.Hosts.Local )
@@ -614,7 +614,8 @@ internal static class RemoteGatewayChecks
 				&& PumpUntil( () => remote.FindLink( idB ) is { Status: ClientState.Connected } ),
 				$"Adding a host while This PC's project is open keeps This PC current and the host's window stream ({repairing.Exception?.GetBaseException().Message})." );
 
-			// A Files tree and a Git panel on Bravo while This PC's project is open get no folder: none of This PC's paths reach Bravo.
+			// While This PC's project is open, a Files tree on Bravo opens Bravo's home folder, as Bravo reports it, and a Git panel there gets no folder: none
+			// of This PC's paths reach Bravo.
 			diskA.Clear();
 			diskB.Clear();
 			var away = client.Panels.Open( "files.tree", hostId: idB );
@@ -622,16 +623,19 @@ internal static class RemoteGatewayChecks
 			var noFolderGit = client.Panels.Open( GitModule.PanelType, hostId: idB );
 			awayContent.Build();
 			Settle();
-			CoreChecks.Check( ((IFileTreeView)awayContent).Root.Length == 0 && client.Panels.Sessions.Single( session => session.Info.Id == noFolderGit ).Content is not GitContent
-				&& !diskB.Has( "list " ) && !diskB.Has( "watch " ) && !diskB.Has( "run " ),
-				"A Files tree and a Git panel on a paired host without a project open there show no folder, and send the host no path of This PC's." );
+			var bravoHome = client.Hosts.Find( idB )?.Home;
+			CoreChecks.Check( bravoHome is { Length: > 0 } && ((IFileTreeView)awayContent).Root == bravoHome
+				&& client.Panels.Sessions.Single( session => session.Info.Id == noFolderGit ).Content is not GitContent
+				&& !diskB.Has( "list " + folder ) && !diskB.Has( "watch " + folder ) && !diskB.Has( "run " ),
+				$"A Files tree on a paired host without a project open there shows the host's home folder ({((IFileTreeView)awayContent).Root}), a Git panel "
+				+ "there shows no folder, and neither sends the host a path of This PC's." );
 			client.Panels.Close( away );
 			client.Panels.Close( noFolderGit );
 
 			// Once a project of Bravo is open, a Files tree and a Git panel there reach Bravo's disk only.
 			var onBravo = chatsB.Projects.Create( SettingsProfile.Personal, "Repository", repository );
 			CoreChecks.Check( PumpUntil( () => storeB.ProjectStore.Find( onBravo.Id ) is not null ), "A project created in Bravo's list is created on Bravo." );
-			conversations.OpenProject( client, chatsB, onBravo );
+			conversations.OpenCoordinator( client, chatsB, onBravo.Id );
 			diskA.Clear();
 			diskB.Clear();
 			var tree = client.Panels.Open( "files.tree", hostId: idB );

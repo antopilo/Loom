@@ -117,6 +117,7 @@ internal static class ConversationChecks
 		CheckNotifications();
 		CheckBackgroundChats();
 		CheckMirrorStarts();
+		CheckRunningChats();
 		CheckTidy( directory );
 		CheckArchive( directory );
 		CheckBackgroundMessages( directory );
@@ -153,10 +154,10 @@ internal static class ConversationChecks
 		store.SetWorktree( parallel.Id, worktree );
 		Check( store.GetDirectory( parallel.Id ) == worktree && store.GetDirectory( inProject.Id ) == project.Directory,
 			"A project chat moved into a worktree works there, and the project's other chats stay in its directory." );
-		var groups = HistoryContent.ComputeWorktreeGroups( project, [store.Get( parallel.Id ), store.Get( inProject.Id )] );
+		var groups = ChatList.ComputeWorktreeGroups( project, [store.Get( parallel.Id ), store.Get( inProject.Id )] );
 		Check( groups is [{ IsMain: false } first, { IsMain: true } last] && first.Conversations.Single().Id == parallel.Id && last.Conversations.Single().Id == inProject.Id,
 			"The sidebar lists a project's chats under their worktree, then the main checkout's last." );
-		Check( HistoryContent.ComputeWorktreeGroups( project, [store.Get( inProject.Id )] ).Count == 1, "Chats that all work in the project's directory stay in one flat list." );
+		Check( ChatList.ComputeWorktreeGroups( project, [store.Get( inProject.Id )] ).Count == 1, "Chats that all work in the project's directory stay in one flat list." );
 
 		store.Flush();
 		var reopened = new ConversationStore( new ProjectStore( Path.Combine( directory, "folder-projects.json" ) ), path );
@@ -189,6 +190,30 @@ internal static class ConversationChecks
 		Check( !File.ReadAllText( legacyPath ).Contains( "Kept from one file" ) && migrated.LastError is null
 			&& migrated.GetMessages( legacyId ).Single().Text == "Kept from one file" && migrated.GetMessages( startedId ).Count == 0,
 			"History kept in one file moves each chat's messages into a file of their own, and reads them back." );
+	}
+
+	/// <summary>Checks what Loom for iPhone's Live Activity sums up of the chats that run: one chat by its title, several by their count with the chat to
+	/// open (the one that asks, else the one that started last), counting from the first start, and a final Done that keeps the start.</summary>
+	private static void CheckRunningChats()
+	{
+		var start = new DateTimeOffset( 2026, 1, 1, 9, 0, 0, TimeSpan.Zero );
+		RunningChat Chat( string title, bool isAsking, int minutes ) =>
+			new( title, "Desk", new Uri( $"lokn://conversations/open/{title}" ), isAsking, start.AddMinutes( minutes ) );
+		Check( RunningChatsFeed.Compute( [] ) is null, "Nothing shows while no chat runs." );
+		var one = RunningChatsFeed.Compute( [Chat( "Fix", false, 0 )] );
+		Check( one is { Title: "Fix", Detail: null, State: RunningChatsState.Working, HostName: "Desk", Ended: null } && one.Started == start,
+			"One chat shows its title, working since it started." );
+		var several = RunningChatsFeed.Compute( [Chat( "Fix", false, 0 ), Chat( "Ask", true, 1 ), Chat( "Late", false, 5 )] );
+		Check( several is { Title: "3 chats running", Detail: "Ask", State: RunningChatsState.NeedsYou } && several.Started == start
+			&& several.Link.AbsoluteUri.EndsWith( "/Ask", StringComparison.Ordinal ),
+			"Several chats show their count, need the user while one asks, open that one and count from the first start." );
+		Check( RunningChatsFeed.Compute( [Chat( "Fix", false, 0 ), Chat( "Late", false, 5 )] ) is { Detail: "Late", State: RunningChatsState.Working },
+			"Chats that only work open the one that started last." );
+		var done = RunningChatsFeed.Finish( one!, 1, start.AddMinutes( 3 ) );
+		Check( done is { Title: "Fix", State: RunningChatsState.Done } && done.Started == start && done.Ended == start.AddMinutes( 3 ),
+			"The last chat ends done, counting from its start to its end." );
+		Check( RunningChatsFeed.Finish( several!, 3, start ) is { Title: "3 chats done", Detail: null, State: RunningChatsState.Done },
+			"Chats that end together end done as their count." );
 	}
 
 	/// <summary>Checks feature-owned panel reuse and account-boundary enforcement.</summary>
@@ -385,11 +410,11 @@ internal static class ConversationChecks
 		Check( store.Get( chatTask.ConversationId ) is { Title: "New chat", HasChat: true, IsTitleChosen: false } && workspaces.CurrentSession == ConversationsModule.ConversationSession( chatTask ),
 			"A task started with the grid's Chat becomes a new chat in that task, named by its first prompt rather than after the starter." );
 
-		// A chat started from an empty conversation panel inside a task's workspace belongs with that task, not to the chats outside projects.
+		// A prompt from an empty conversation panel inside a task's workspace goes to that task's project, not to the chats outside projects.
 		module.SelectConversation( app, task );
 		var extra = module.StartConversation( app, module.Hosts.Local, "hi", module.ComputeSessionProject( app ), app.Panels.Open( ConversationsModule.ChatPanelType ) );
-		Check( extra != task && store.Get( extra.ConversationId ).ProjectId == project.Id,
-			"A second chat started inside a task's workspace is a new task in the same project, not one outside projects." );
+		Check( extra != task && store.Get( extra.ConversationId ) is { IsCoordinator: true } sentTo && sentTo.ProjectId == project.Id,
+			"A prompt written inside a task's workspace goes to the coordinator of the same project." );
 		var bare = module.NewTask( app, projectId: project.Id );
 		var bareHome = app.Panels.Open( ConversationsModule.ChatPanelType );
 		var started = module.StartConversation( app, module.Hosts.Local, "hi", module.ComputeSessionProject( app ), bareHome );

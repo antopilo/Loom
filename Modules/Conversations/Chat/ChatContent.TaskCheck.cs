@@ -102,7 +102,7 @@ public sealed partial class ChatContent
 		UpdateSend( isChecked: true );
 	}
 
-	/// <summary>Sends the prompt and its attachments in a new chat of the same project, or of the same folder outside projects, and empties this chat's composer.</summary>
+	/// <summary>Sends the prompt and its attachments to the project's coordinator, or in a new chat of the same folder outside projects, and empties this chat's composer.</summary>
 	private void UpdateSendInNewChat()
 	{
 		var conversation = store.Get( conversationId );
@@ -131,14 +131,15 @@ public sealed partial class ChatContent
 		UpdateSendHere();
 	}
 
-	/// <summary>Builds the card above the prompt that offers a new chat for a prompt that looks like a new task, or null when there is none.</summary>
+	/// <summary>Builds the card above the prompt that offers a new chat, or the project's coordinator, for a prompt that looks like a new task, or null when there is none.</summary>
 	private Blob? BuildNewTaskCard()
 	{
 		if ( !_isNewTaskSuggested )
 			return null;
 
 		var theme = Theme.Current;
-		var newChat = theme.BuildButton( "New chat", () => context.Run( UpdateSendInNewChat ) );
+		var isProject = store.Get( conversationId ).ProjectId is not null;
+		var newChat = theme.BuildButton( isProject ? "Send to coordinator" : "New chat", () => context.Run( UpdateSendInNewChat ) );
 		newChat.Key = "new-task-new-chat";
 		newChat.Color = theme.Accent;
 		var here = theme.BuildButton( "Send here", () => context.Run( UpdateSendHere ) );
@@ -162,7 +163,8 @@ public sealed partial class ChatContent
 			[
 				new Text
 				{
-					Content = "This looks like a new task. A new chat starts with a clean context, which is faster and costs less. Enter sends it here.",
+					Content = isProject ? "This looks like a new task. The coordinator can start a thread for it, with a clean context. Enter sends it here."
+						: "This looks like a new task. A new chat starts with a clean context, which is faster and costs less. Enter sends it here.",
 					FontSize = ViewStyle.SmallSize,
 					Color = theme.Text,
 				},

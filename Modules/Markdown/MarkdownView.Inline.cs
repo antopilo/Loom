@@ -156,19 +156,9 @@ public static partial class MarkdownView
 		if ( openLink is null || links.Count == 0 )
 			return view;
 
-		// The press lives outside this declaration: a rebuild between press and release replaces these handlers, and a press
-		// remembered only in this build's closure was lost, so the link did nothing.
-		view.OnPointerDown = e => _linkPress = e.Button == PointerButton.Primary ? e.WindowPosition : null;
-		view.OnPointerUp = e =>
+		// Opens the link under a point of the window, if the point is on one.
+		void OpenAt( Point end, bool isExternal )
 		{
-			var pressed = _linkPress;
-			_linkPress = null;
-			if ( pressed is not { } start || e.Button != PointerButton.Primary )
-				return;
-
-			var end = e.WindowPosition;
-			if ( Math.Abs( end.X - start.X ) > ClickSlop || Math.Abs( end.Y - start.Y ) > ClickSlop )
-				return;
 			// The drawn links say where a mention really is; Goo's own point-to-text ignores the code font and letter spacing.
 			int offset;
 			if ( CodeBoxes.FindLinkAt( handle, end ) is { } drawn )
@@ -183,7 +173,7 @@ public static partial class MarkdownView
 				if ( offset >= from && offset < to )
 				{
 					// Ctrl, or Cmd on macOS, asks for the system's own app; the handler reads that while it runs.
-					IsOpeningExternally = e.Modifiers.HasPrimary;
+					IsOpeningExternally = isExternal;
 					try
 					{
 						openLink( link );
@@ -195,6 +185,34 @@ public static partial class MarkdownView
 					return;
 				}
 			}
+		}
+
+		// A finger opens a link on release alone: a touch that becomes a scroll is canceled and never released here, so a scroll that starts on a
+		// link runs no handler, where a press handler ran on every touch and Goo rebuilt the whole chat after it.
+		if ( ViewStyle.IsCompact )
+		{
+			view.OnPointerUp = e =>
+			{
+				if ( e.Button == PointerButton.Primary )
+					OpenAt( e.WindowPosition, isExternal: false );
+			};
+			return view;
+		}
+
+		// The press lives outside this declaration: a rebuild between press and release replaces these handlers, and a press
+		// remembered only in this build's closure was lost, so the link did nothing.
+		view.OnPointerDown = e => _linkPress = e.Button == PointerButton.Primary ? e.WindowPosition : null;
+		view.OnPointerUp = e =>
+		{
+			var pressed = _linkPress;
+			_linkPress = null;
+			if ( pressed is not { } start || e.Button != PointerButton.Primary )
+				return;
+
+			var end = e.WindowPosition;
+			if ( Math.Abs( end.X - start.X ) > ClickSlop || Math.Abs( end.Y - start.Y ) > ClickSlop )
+				return;
+			OpenAt( end, e.Modifiers.HasPrimary );
 		};
 		return view;
 	}

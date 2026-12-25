@@ -22,6 +22,10 @@ namespace Lokn.Modules.Conversations;
 /// archive, or when it is opened any other way.</param>
 /// <param name="Emoji">The emoji that matches what the chat is about, picked by the model with its generated title and shown before the title; null until one
 /// is picked, which a title the user chose keeps.</param>
+/// <param name="IsCoordinator">Whether the chat is its project's coordinator: the one conversation the project opens on, whose agent starts and follows
+/// the project's other chats as its threads.</param>
+/// <param name="CoordinatorId">The coordinator that started this chat as one of its threads, which hears back when the thread's turns end; null for a
+/// chat the user started.</param>
 public sealed record ConversationInfo(
 	Guid Id,
 	SettingsProfile Profile,
@@ -40,7 +44,9 @@ public sealed record ConversationInfo(
 	bool IsTaskCheckOff = false,
 	int? Position = null,
 	bool IsArchived = false,
-	string? Emoji = null );
+	string? Emoji = null,
+	bool IsCoordinator = false,
+	Guid? CoordinatorId = null );
 
 /// <summary>Stores a conversation message and optional backend-defined rich JSON content.</summary>
 public sealed record ConversationMessage(

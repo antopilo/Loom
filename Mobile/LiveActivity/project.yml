@@ -1,0 +1,36 @@
+# Loom for iPhone's Live Activity, which only Swift can reach (docs/proposals/mobile.md): the widget extension that draws it (LoomActivity.appex,
+# embedded in the app's PlugIns) and the framework the app starts and updates it through (LoomLiveActivity.framework, embedded in its Frameworks),
+# both compiling Shared/. scripts/ios.ps1 builds both, unsigned, into artifacts/ios/activity; the .NET build embeds and signs them.
+# After changing this file: cd Mobile/LiveActivity && xcodegen
+name: LoomActivity
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: YES
+    SKIP_INSTALL: YES
+targets:
+  LoomActivity:
+    type: app-extension
+    platform: iOS
+    sources: [Activity, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.lokn.ios.activity
+        INFOPLIST_FILE: Activity/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Loom
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+  LoomLiveActivity:
+    type: framework
+    platform: iOS
+    sources: [Bridge, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.lokn.LoomLiveActivity

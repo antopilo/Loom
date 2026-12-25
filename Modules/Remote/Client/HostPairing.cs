@@ -1,4 +1,5 @@
 using System.Net.WebSockets;
+using Lokn.Core;
 
 namespace Lokn.Modules.Remote;
 
@@ -41,7 +42,7 @@ internal static class HostPairing
 		using var keys = RemoteKeys.LoadOrCreate( ComputeDeviceKeyPath( dataFolder ) );
 		var deviceId = Guid.NewGuid().ToString( "N" );
 		var (scopes, _) = await DialEachAsync( link.Addrs, link.Relay, link.HostId,
-			( carrier, token ) => SecureChannel.PairAsync( carrier, keys, deviceId, Environment.MachineName, link, token ), cancellationToken ).ConfigureAwait( false );
+			( carrier, token ) => SecureChannel.PairAsync( carrier, keys, deviceId, DeviceName.Current, link, token ), cancellationToken ).ConfigureAwait( false );
 		return (new PairedHost( link.HostId, link.HostKey, link.Addrs, link.Relay, deviceId, "", DateTimeOffset.UtcNow ), scopes);
 	}
 
@@ -77,7 +78,7 @@ internal static class HostPairing
 			// The host's user answers on the host, so the request waits as long as the host lets it.
 			using var answer = CancellationTokenSource.CreateLinkedTokenSource( cancellationToken );
 			answer.CancelAfter( SecureChannel.KnockTimeout + TimeSpan.FromSeconds( 10 ) );
-			var scopes = await SecureChannel.KnockAsync( carrier, keys, deviceId, Environment.MachineName, host.HostId, answer.Token ).ConfigureAwait( false );
+			var scopes = await SecureChannel.KnockAsync( carrier, keys, deviceId, DeviceName.Current, host.HostId, answer.Token ).ConfigureAwait( false );
 			return (new PairedHost( host.HostId, host.HostKey, host.Addrs, null, deviceId, "", DateTimeOffset.UtcNow ), scopes);
 		}
 		throw new IOException( "The PC did not answer. " + string.Join( "; ", failures ) );

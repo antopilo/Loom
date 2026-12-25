@@ -82,8 +82,8 @@ internal static class WorkspaceGuard
 		if ( !Path.IsPathFullyQualified( path ) )
 			throw new RemoteException( RemoteErrors.BadRequest, "The path is not a full local path." );
 		var full = Path.GetFullPath( path );
-		// A colon past the drive names an alternate data stream.
-		if ( IsNetworkPath( full ) || full.IndexOf( ':', 2 ) >= 0 )
+		// A colon past the drive names an alternate data stream; a root such as / is too short to hold one.
+		if ( IsNetworkPath( full ) || full.Length > 2 && full.IndexOf( ':', 2 ) >= 0 )
 			throw new RemoteException( RemoteErrors.BadRequest, "Network, device and stream paths cannot be reached remotely." );
 		return full;
 	}

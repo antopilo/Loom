@@ -2,7 +2,7 @@ using Goo;
 
 namespace Lokn.Modules.Conversations;
 
-/// <summary>Holds the painting of each weekday that Home and a project's overview show.</summary>
+/// <summary>Holds the painting of each weekday that Home shows.</summary>
 /// <remarks>The paintings are public domain works from the National Gallery of Denmark (SMK, open.smk.dk), shipped with the module as
 /// <c>Home\Paintings\&lt;weekday&gt;.jpg</c>.</remarks>
 public static class DailyPainting

@@ -17,6 +17,10 @@
 		<InternalsVisibleTo Include="Lokn.Modules.Markdown" />
 		<InternalsVisibleTo Include="Lokn.Modules.Notifications" />
 		<InternalsVisibleTo Include="Lokn.Modules.Worktrees" />
+		<!-- Loom for iPhone is an application like Loom itself: it hosts the modules and draws the panels (Mobile/Lokn.iOS). -->
+		<InternalsVisibleTo Include="Lokn.iOS" />
 		<EmbeddedResource Include="..\assets\fonts\LoomFluentIcons.ttf" LogicalName="LoomFluentIcons.ttf" />
+		<!-- Tern's theme catalog, extracted from tern.exe; see ThemeCatalog. -->
+		<EmbeddedResource Include="Theming\TernThemes.json" LogicalName="TernThemes.json" />
 	</ItemGroup>
 </Project>

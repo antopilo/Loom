@@ -216,6 +216,9 @@ public sealed class LoknHosts
 	/// <summary>Stores the host the user is on now.</summary>
 	private readonly Goo.State<LoknHost> _current;
 
+	/// <summary>Tracks whether This PC is left out because the process only shows paired hosts' chats (<see cref="LoknApplication.IsClientOnly"/>).</summary>
+	private bool _isClientOnly;
+
 	/// <summary>Creates the list with This PC.</summary>
 	/// <param name="app">The owning application.</param>
 	/// <param name="localTabs">This PC's browser tabs.</param>
@@ -234,24 +237,35 @@ public sealed class LoknHosts
 		get;
 	}
 
-	/// <summary>Gets This PC first, then the paired hosts in the order added. Observable.</summary>
+	/// <summary>Gets This PC first, then the paired hosts in the order added; only the paired hosts when the process is client-only. Observable.</summary>
 	public IReadOnlyList<LoknHost> All
 	{
 		get
 		{
 			_ = _version.Value;
-			return [.. _hosts];
+			return _isClientOnly ? [.. _hosts.Where( host => !host.IsLocal )] : [.. _hosts];
 		}
 	}
 
-	/// <summary>Gets the host the user is on now: the host of the current session, This PC by default. Observable.</summary>
+	/// <summary>Leaves This PC out, for a process that only shows paired hosts' chats: it is not listed, its workspace is offline so nothing acts on
+	/// this device's disk or processes in a host's place, and the first paired host is current whenever one exists.</summary>
+	internal void LeaveOutLocal()
+	{
+		_isClientOnly = true;
+		Local.SetWorkspace( new OfflineWorkspaceHost( Local.Name ) );
+		_version.Value++;
+	}
+
+	/// <summary>Gets the host the user is on now: the host of the current session, This PC by default, or the first paired host when the process is
+	/// client-only. Observable.</summary>
 	public LoknHost Current => _current.Value;
 
-	/// <summary>Makes a host the current one; null or an unknown identifier makes This PC current. Raises <see cref="Changed"/> when it differs.</summary>
+	/// <summary>Makes a host the current one; null or an unknown identifier makes This PC current, or the first paired host when the process is
+	/// client-only. Raises <see cref="Changed"/> when it differs.</summary>
 	/// <param name="hostId">The host identifier.</param>
 	public void SetCurrent( string? hostId )
 	{
-		var next = Find( hostId ) ?? Local;
+		var next = Find( hostId ) is { } found && !(_isClientOnly && found.IsLocal) ? found : FallbackHost;
 		var previous = _current.Value;
 		if ( ReferenceEquals( previous, next ) )
 			return;
@@ -261,6 +275,9 @@ public sealed class LoknHosts
 		if ( !ReferenceEquals( previous.Workspace, next.Workspace ) )
 			_app.RaiseWorkspaceChanged();
 	}
+
+	/// <summary>Gets the host that is current when no other is chosen: This PC, or the first paired host when the process is client-only and has one.</summary>
+	private LoknHost FallbackHost => _isClientOnly ? _hosts.FirstOrDefault( host => !host.IsLocal ) ?? Local : Local;
 
 	/// <summary>Finds a host in the list: null or <see cref="LoknHost.LocalId"/> is This PC; an unknown identifier gives null.</summary>
 	/// <param name="hostId">The host identifier.</param>
@@ -324,6 +341,9 @@ public sealed class LoknHosts
 		_hosts.Add( host );
 		_version.Value++;
 		RaiseChanged();
+		// A client-only process shows a paired host's chats as soon as it has one.
+		if ( _isClientOnly && _current.Value.IsLocal )
+			SetCurrent( hostId );
 		return host;
 	}
 

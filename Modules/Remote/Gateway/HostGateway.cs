@@ -284,7 +284,7 @@ public sealed class HostGateway
 			pipe.Start();
 			_pipe = pipe;
 		}
-		var discovery = new LanDiscovery( Keys.HostId, Keys.PublicKeyText, Environment.MachineName, () => [.. ListLan( Network )] );
+		var discovery = new LanDiscovery( Keys.HostId, Keys.PublicKeyText, DeviceName.Current, () => [.. ListLan( Network )] );
 		_discovery = discovery.Start() ? discovery : null;
 
 		RequestNetwork( new( settings.Network, settings.Port, settings.RelayUrl ), isForced: true );

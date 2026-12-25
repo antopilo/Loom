@@ -46,11 +46,16 @@ public sealed partial class ChatContent : PanelContent
 	/// <summary>Gets the session this view shows.</summary>
 	internal IChatSession Session => session;
 
-	/// <summary>Defines the transcript inset in logical pixels: wide enough for the gutter where reasoning and tool steps show their marks.</summary>
-	internal static int ContentPadding => Theme.Current.Spacing * 3;
+	/// <summary>Defines the transcript inset in logical pixels: wide enough for the gutter where reasoning and tool steps show their marks; on a phone
+	/// (<see cref="LoknApplication.IsCompact"/>) the screen's side margin, as the steps keep their marks inside the column there.</summary>
+	internal static int ContentPadding => ViewStyle.IsCompact ? CompactMetrics.Margin : Theme.Current.Spacing * 3;
 
 	/// <summary>Defines the vertical space between transcript messages in logical pixels.</summary>
 	private static int MessageGap => Theme.Current.Spacing * 3;
+
+	/// <summary>Reports whether the chat draws for a phone (<see cref="LoknApplication.IsCompact"/>): one column at the screen's margins, no hover, the
+	/// shell's navigation bar naming the chat.</summary>
+	private bool IsCompact => context.App.IsCompact;
 
 	/// <summary>Defines the composer height in logical pixels.</summary>
 	private const int ComposerHeight = 92;
@@ -149,7 +154,7 @@ public sealed partial class ChatContent : PanelContent
 				// Only rows near the viewport are built and laid out, so long transcripts stay cheap to stream into and resize.
 				Key = "conversation-transcript",
 				Handle = _transcript.Handle,
-				Source = new MeasuredRowsSource<TranscriptRow>( rows, _buildRow, EstimateRowHeight, _transcript.IsFollowing, _placeRows ),
+				Source = new MeasuredRowsSource<TranscriptRow>( rows, _buildRow, EstimateRowHeight, _transcript.IsFollowingNow, _placeRows ),
 				AccessibilityName = "Conversation transcript",
 				FlexGrow = 1,
 				MinHeight = 0,
@@ -176,23 +181,19 @@ public sealed partial class ChatContent : PanelContent
 		stack.Add( BuildComposer( conversation, BuildTodoPin( todo, isBeside: false ) ) );
 
 		var area = new List<Blob> { view };
-		if ( rows.Count > 0 )
+		// The marks along the scrollbar answer the pointer; a phone has none, and its scroll indicator only shows while scrolling.
+		if ( rows.Count > 0 && !IsCompact )
 			area.Add( Cell.Mount<TranscriptMarksInput, TranscriptMarksView>( "transcript-marks", new( _marks, _transcript.Handle ) ) );
 		if ( BuildTodoPin( todo, isBeside: true ) is { } margin )
 			area.Add( margin );
 		area.Add( BuildFloating( stack ) );
-		if ( !_transcript.IsFollowing )
-		{
-			var latest = BuildLatest( _transcript.ScrollToEnd );
-			latest.Bottom = ReadFloatingHeight();
-			area.Add( latest );
-		}
+		area.Add( Cell.Mount<LatestInput, LatestButton>( "conversation-latest", new( _transcript, ReadFloatingHeight() ) ) );
 		var children = new List<Blob>();
 		// A subagent's conversation names its chat, which a click goes back to; an empty chat, new or just cleared, looks like Home, which has no title;
-		// a chat still loading keeps it, as its transcript will.
+		// a chat still loading keeps it, as its transcript will. On a phone the navigation bar above the chat names it.
 		if ( session is SubagentSession subagent )
 			children.Add( BuildSubagentHeader( subagent ) );
-		else if ( rows.Count > 0 || isLoading )
+		else if ( (rows.Count > 0 || isLoading) && !IsCompact )
 			children.Add( new Text
 			{
 				Key = "conversation-title",
@@ -205,18 +206,23 @@ public sealed partial class ChatContent : PanelContent
 				TextTrimming = TextTrimming.Ellipsis,
 			} );
 		_middleScroll ??= new MiddleScroll( _transcript.Handle, context.Post );
-		children.Add( new Container
+		var transcriptArea = new Container
 		{
 			Key = "conversation-transcript-area",
 			Handle = _transcriptArea,
 			FlexGrow = 1,
 			MinHeight = 0,
-			// The middle button scrolls the transcript, as in other Windows apps.
-			OnPointerDown = _middleScroll.OnPointerDown,
-			OnPointerMove = _middleScroll.OnPointerMove,
-			OnPointerUp = _middleScroll.OnPointerUp,
 			Children = area,
-		} );
+		};
+		// The middle button scrolls the transcript, as in other Windows apps. A touch screen has none, and handlers here would run on every touch of
+		// the transcript, each rebuilding the whole panel after it, since Goo rebuilds a panel's cell after any callback on its elements.
+		if ( !IsCompact )
+		{
+			transcriptArea.OnPointerDown = _middleScroll.OnPointerDown;
+			transcriptArea.OnPointerMove = _middleScroll.OnPointerMove;
+			transcriptArea.OnPointerUp = _middleScroll.OnPointerUp;
+		}
+		children.Add( transcriptArea );
 		// Overlays cover the whole chat, so they come last and draw on top.
 		if ( BuildModelPicker() is { } picker )
 			children.Add( picker );
@@ -250,11 +256,12 @@ public sealed partial class ChatContent : PanelContent
 	/// <summary>Holds the empty chat's painting and kicker line, created when the chat first shows empty.</summary>
 	private HomeFront? _front;
 
-	/// <summary>Builds the empty chat, new or cleared, as Home shows it: the day's painting under Loom's mark, centered above the composer.</summary>
+	/// <summary>Builds the empty chat, new or cleared, as Home shows it: the day's painting under Loom's mark, centered above the composer; on a phone,
+	/// where the painting is an ornament that crowds the screen, Home's calm empty state instead.</summary>
 	private Column BuildEmpty()
 	{
 		_front ??= new HomeFront( context );
-		List<Blob> children = [new Spacer(), _front.Build( EmptyPaintingHeight ), new Spacer()];
+		List<Blob> children = [new Spacer(), IsCompact ? _front.BuildCompact( "Message Omp below to start." ) : _front.Build( EmptyPaintingHeight ), new Spacer()];
 
 		return new Column
 		{

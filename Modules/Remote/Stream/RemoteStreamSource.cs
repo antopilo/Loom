@@ -22,8 +22,10 @@ public sealed class RemoteStreamSource : IStreamSource
 	/// <summary>Stores whether a <c>cap.start</c> awaits its answer.</summary>
 	private bool _isStarting;
 
-	/// <summary>Stores the last frame received while a start awaited its answer, with its stream id.</summary>
-	private (long Cap, StreamFrame Frame)? _early;
+	/// <summary>Stores the frames received while a start awaited its answer, with their stream ids, in arrival order. The host captures before it
+	/// answers, so a stream's first frames may come first; each is delivered once the start knows its stream's id. Dropping one would lose a frame an
+	/// H.264 stream's next ones refer to, and take for good one of the <see cref="CaptureSession.MaxInFlight"/> frames the host sends unacknowledged.</summary>
+	private readonly List<(long Cap, StreamFrame Frame)> _early = [];
 
 	/// <summary>Stores the handle of the window the running stream shows, or of the last one.</summary>
 	private long _window;
@@ -92,7 +94,7 @@ public sealed class RemoteStreamSource : IStreamSource
 		lock ( _lock )
 		{
 			_isStarting = true;
-			_early = null;
+			_early.Clear();
 		}
 
 		var request = Frame.Create( "cap.start" );
@@ -121,24 +123,37 @@ public sealed class RemoteStreamSource : IStreamSource
 			lock ( _lock )
 			{
 				_isStarting = false;
-				_early = null;
+				_early.Clear();
 			}
 
 			throw;
 		}
 
-		StreamFrame? early;
 		lock ( _lock )
 		{
-			_isStarting = false;
 			_cap = cap;
 			_window = window;
-			early = _early is { } held && held.Cap == cap ? held.Frame : null;
-			_early = null;
 		}
 
-		if ( early is not null )
-			FrameReceived?.Invoke( early );
+		// Frames stay held until none is left, so one that arrives while the held ones are delivered never overtakes them; the stream's id is known
+		// already, so each is acknowledged.
+		while ( true )
+		{
+			StreamFrame[] early;
+			lock ( _lock )
+			{
+				early = [.. _early.Where( held => held.Cap == cap ).Select( held => held.Frame )];
+				_early.Clear();
+				if ( early.Length == 0 )
+				{
+					_isStarting = false;
+					break;
+				}
+			}
+
+			foreach ( var frame in early )
+				FrameReceived?.Invoke( frame );
+		}
 		return note;
 	}
 
@@ -220,7 +235,7 @@ public sealed class RemoteStreamSource : IStreamSource
 		{
 			if ( _isStarting )
 			{
-				_early = (cap, received);
+				_early.Add( (cap, received) );
 				return;
 			}
 

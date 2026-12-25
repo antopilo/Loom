@@ -1,5 +1,6 @@
 using Goo;
 using Lokn.Core;
+using Lokn.Modules.Chat;
 using Lokn.Modules.Workspaces;
 
 namespace Lokn.Modules.Conversations;
@@ -29,10 +30,14 @@ internal sealed class HomeContent( PanelContext context, ConversationsModule mod
 	/// <summary>Holds the painting, the kicker line and the margins.</summary>
 	private readonly HomeFront _front = new( context );
 
-	/// <summary>Builds the painting centered, the date and time along the margins, and the prompt bar along the bottom.</summary>
+	/// <summary>Builds the painting centered, the date and time along the margins, and the prompt bar along the bottom; on a phone, a calm empty state
+	/// over a message box pinned at the bottom (<see cref="BuildCompact"/>).</summary>
 	public override Blob Build()
 	{
 		var host = module.Hosts.Current;
+		if ( context.App.IsCompact )
+			return BuildCompact( host );
+
 		var content = new List<Blob> { new Spacer(), _front.Build( PaintingHeight ) };
 		// Project-trusted modules load on This PC alone.
 		if ( host.IsLocal && module.Projects.BuildModulePrompt( context ) is { } modules )
@@ -91,7 +96,7 @@ internal sealed class HomeContent( PanelContext context, ConversationsModule mod
 		};
 	}
 
-	/// <summary>Builds the prompt bar as a project's overview draws it: paper, a hairline outline and soft corners; Enter starts a chat outside projects with what was typed.</summary>
+	/// <summary>Builds the prompt bar: paper, a hairline outline and soft corners; Enter starts a chat outside projects with what was typed.</summary>
 	private Blob BuildPrompt()
 	{
 		var theme = Theme.Current;
@@ -118,6 +123,83 @@ internal sealed class HomeContent( PanelContext context, ConversationsModule mod
 			FocusStyle = new Style { BorderColor = theme.Muted },
 			OnChange = value => context.Run( () => _prompt.Value = value ),
 			OnSubmit = value => context.Run( () => UpdateSubmit( value ) ),
+		};
+	}
+
+	/// <summary>Builds Home on a phone (<see cref="LoknApplication.IsCompact"/>): the front's calm empty state centered in the free space, and the message
+	/// box at the bottom between the screen's margins, a capsule with a send button a finger can hit, as Messages draws it. It leaves out the shortcut
+	/// hint, which names keys a phone lacks, and opens no keyboard until the user taps the box.</summary>
+	private Container BuildCompact( ChatHost host )
+	{
+		var theme = Theme.Current;
+		var hasText = !string.IsNullOrWhiteSpace( _prompt.Value );
+		var entry = (TextEntry)BuildPrompt();
+		entry.AutoFocus = false;
+		entry.Width = Length.Auto;
+		entry.MaxWidth = Length.Auto;
+		entry.FlexGrow = 1;
+		entry.MinWidth = 0;
+		entry.MinHeight = CompactMetrics.TouchTarget;
+		entry.Padding = new Edges( 0, theme.Spacing );
+		entry.FontSize = theme.FontSize;
+		entry.BackgroundColor = Color.Transparent;
+		entry.BorderWidth = 0;
+		entry.FocusStyle = null;
+		entry.Placeholder = "Message Omp…";
+		void Send() => context.Run( () => UpdateSubmit( _prompt.Value ) );
+		var send = new Button
+		{
+			Key = "home-send",
+			AccessibilityName = "Send",
+			Width = CompactMetrics.TouchTarget,
+			Height = CompactMetrics.TouchTarget,
+			FlexShrink = 0,
+			AlignItems = AlignItems.Center,
+			JustifyContent = JustifyContent.Center,
+			BorderRadius = CompactMetrics.TouchTarget / 2.0,
+			BackgroundColor = hasText ? theme.Accent : theme.Hover,
+			Disabled = !hasText,
+			Focusable = true,
+			OnClick = Send,
+			Children = [ChatIcons.BuildArrow( hasText ? theme.Panel : theme.Muted )],
+		};
+		var content = new List<Blob> { new Spacer(), _front.BuildCompact( $"Chats run on {host.Name}." ) };
+		if ( host.IsLocal && module.Projects.BuildModulePrompt( context ) is { } modules )
+			content.Add( modules );
+		content.Add( new Spacer() );
+		return new Container
+		{
+			AccessibilityRole = AccessibilityRole.Group,
+			AccessibilityName = "Home",
+			FlexGrow = 1,
+			MinHeight = 0,
+			Color = theme.Text,
+			Children =
+			[
+				new Column
+				{
+					Key = "home-content",
+					FlexGrow = 1,
+					MinHeight = 0,
+					Padding = new Edges( 0, CompactMetrics.Margin ),
+					OverflowY = Overflow.Scroll,
+					Children = [new Column { MinHeight = Length.Percent( 100 ), FlexShrink = 0, AlignItems = AlignItems.Center, Gap = theme.Spacing * 2, Children = content }],
+				},
+				new Row
+				{
+					Key = "home-prompt-bar",
+					FlexShrink = 0,
+					AlignItems = AlignItems.Center,
+					Gap = theme.Spacing / 2,
+					Margin = new Edges( theme.Spacing, CompactMetrics.Margin ),
+					Padding = theme.Spacing * 3 / 4,
+					BorderRadius = (CompactMetrics.TouchTarget + theme.Spacing * 3 / 2) / 2.0,
+					BorderWidth = theme.BorderWidth,
+					BorderColor = theme.Border,
+					BackgroundColor = theme.Raised,
+					Children = [entry, send],
+				},
+			],
 		};
 	}
 

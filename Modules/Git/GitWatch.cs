@@ -270,7 +270,7 @@ internal sealed class GitSource
 		}
 	}
 
-	/// <summary>Starts a watch, or returns null when the folder cannot be watched.</summary>
+	/// <summary>Starts a watch, or returns null when the folder cannot be watched, or nothing can be on this platform, such as iOS.</summary>
 	/// <param name="folder">The folder.</param>
 	/// <param name="changed">Receives the changed path's full path, on a watcher thread.</param>
 	/// <param name="recursive">Whether the watch includes subdirectories.</param>
@@ -287,7 +287,7 @@ internal sealed class GitSource
 					changed( path );
 			} );
 		}
-		catch ( Exception error ) when ( error is IOException or ArgumentException or UnauthorizedAccessException )
+		catch ( Exception error ) when ( error is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException )
 		{
 			return null;
 		}

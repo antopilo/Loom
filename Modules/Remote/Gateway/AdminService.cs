@@ -44,7 +44,7 @@ internal sealed class AdminService( HostGateway gateway ) : IHostService
 			["relayUrl"] = settings.RelayUrl,
 			["addresses"] = Frame.BuildStrings( network.Addresses ),
 			["hostId"] = gateway.Keys.HostId,
-			["hostName"] = Environment.MachineName,
+			["hostName"] = DeviceName.Current,
 			["pid"] = Environment.ProcessId,
 			["version"] = RemoteProtocol.AppVersion,
 			["connected"] = new JsonArray( [.. gateway.Connections.Select( connection => (JsonNode)new JsonObject

@@ -172,10 +172,10 @@ else
 	if ( featureChecks || conversationChecks )
 	{
 		ConversationChecks.Run();
+		ThreadChecks.Run();
 		ProjectChecks.Run();
 		SearchChecks.RunFeatures();
 		MultiHostChatChecks.Run();
-		await OverviewChecks.RunAsync();
 	}
 	if ( featureChecks || ompChecks )
 	{

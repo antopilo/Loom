@@ -57,40 +57,6 @@ internal sealed partial class HistoryContent
 	/// <summary>Finds the worktree operations the Worktrees module contributes, or null while it is not loaded.</summary>
 	private WorktreeActions? FindWorktreeActions() => context.App.Extensions.Get<WorktreeActions>( WorktreeActions.Point ).FirstOrDefault();
 
-	/// <summary>Groups a project's chats by the folder they work in: the linked worktrees that hold chats, in git's order when the listing is known, then
-	/// the other worktrees its chats work in, in the order their first chat is listed, then the project's own directory when chats work there.</summary>
-	/// <param name="project">The project.</param>
-	/// <param name="conversations">The project's chats in the order the sidebar lists them, which each group keeps.</param>
-	/// <param name="worktrees">The working trees of the project's repository, or null when they are not known.</param>
-	internal static IReadOnlyList<WorktreeGroup> ComputeWorktreeGroups( ProjectInfo project, IReadOnlyList<ConversationInfo> conversations, IReadOnlyList<WorktreeEntry>? worktrees = null )
-	{
-		// The checkout the project's directory is in (the main one, or the project lies in a linked one) is the project's own group.
-		WorktreeEntry[] listed = worktrees is not null && worktrees.Any( worktree => !worktree.IsMain )
-			? [.. worktrees.Where( worktree => !HostPath.IsWithin( project.Directory, worktree.Path ) )]
-			: [];
-		var groups = listed.Select( worktree => new WorktreeGroup( worktree.Path, IsMain: false, [] ) ).ToList();
-		var main = new List<ConversationInfo>();
-		foreach ( var conversation in conversations )
-		{
-			if ( conversation.Worktree is not { } worktree || ConversationStore.IsSameFolder( worktree, project.Directory ) )
-			{
-				main.Add( conversation );
-				continue;
-			}
-
-			var group = groups.FirstOrDefault( candidate => ConversationStore.IsSameFolder( candidate.Directory, worktree ) );
-			if ( group is null )
-				groups.Add( group = new( worktree, IsMain: false, [] ) );
-			group.Conversations.Add( conversation );
-		}
-
-		// A worktree without chats is not listed; the Worktrees panel still shows it.
-		groups.RemoveAll( group => group.Conversations.Count == 0 );
-		if ( main.Count > 0 )
-			groups.Add( new( project.Directory, IsMain: true, main ) );
-		return groups;
-	}
-
 	/// <summary>Gets the working trees of a project's repository from the latest listing, and lists them again when Worktrees created or removed one
 	/// or the main checkout's watched git state changed; null without Worktrees or before the first listing, and empty outside a repository.</summary>
 	private IReadOnlyList<WorktreeEntry>? ReadWorktrees( ProjectInfo project, WorktreeActions? actions )
@@ -138,27 +104,25 @@ internal sealed partial class HistoryContent
 
 	/// <summary>Adds a project's chats below its heading, its tools' tasks left out: flat while they all work in the project's own directory, otherwise under a
 	/// label per worktree, the main checkout last, each with its tools and menu; a worktree's removal confirmation goes to the dialogs, outside the list.</summary>
-	/// <param name="project">The project.</param>
-	/// <param name="groups">The project's chats by worktree, from <see cref="ComputeShownGroups"/>.</param>
-	/// <param name="worktrees">The working trees of the project's repository, or null when they are not known.</param>
+	/// <param name="item">The project and its chats by worktree.</param>
 	/// <param name="actions">The worktree operations, or null while Worktrees is not loaded or the host is a paired one.</param>
 	/// <param name="indent">How far the flat list's rows are inset, such as <see cref="SidebarRows.ChildIndent"/>.</param>
 	/// <param name="rows">The rows to add to.</param>
 	/// <param name="dialogs">The dialogs to add to, shown outside the list.</param>
-	private void AddProjectChats( ProjectInfo project, IReadOnlyList<WorktreeGroup> groups, IReadOnlyList<WorktreeEntry>? worktrees, WorktreeActions? actions, int indent,
-		List<SidebarRow> rows, List<Blob> dialogs )
+	private void AddProjectChats( ChatListProject item, WorktreeActions? actions, int indent, List<SidebarRow> rows, List<Blob> dialogs )
 	{
 		// A paired host's worktrees are grouped by the folder its chats work in: its disk and its Worktrees panel are not this PC's, so neither the git
 		// listing nor the worktree actions apply there.
+		var project = item.Project;
 		var isLocal = Host.IsLocal;
-		if ( groups.All( group => group.IsMain ) )
+		if ( item.IsFlat )
 		{
-			AddChats( groups.SelectMany( group => group.Conversations ), "", indent, rows );
+			AddChats( [.. item.Groups.SelectMany( group => group.Chats )], "", indent, rows );
 			return;
 		}
 
-		var mainPath = worktrees?.FirstOrDefault( worktree => worktree.IsMain )?.Path ?? project.Directory;
-		foreach ( var group in groups )
+		var mainPath = item.Worktrees?.FirstOrDefault( worktree => worktree.IsMain )?.Path ?? project.Directory;
+		foreach ( var group in item.Groups )
 		{
 			var id = ComputeWorktreeId( group.Directory );
 			var name = ComputeWorktreeName( group.Directory );
@@ -176,37 +140,39 @@ internal sealed partial class HistoryContent
 			} ) );
 			if ( actions is not null && _removingWorktree.Value.Length > 0 && ConversationStore.IsSameFolder( _removingWorktree.Value, group.Directory ) )
 				dialogs.Add( BuildRemoveWorktree( project, group, name, actions, mainPath ) );
-			// Worktree labels keep the icon column for their branch icon, so their chats line up with them.
-			AddChats( group.Conversations, group.Directory, SidebarRows.ChildIndent, rows );
+			// A worktree's chats are one step under its label, their icons where its name starts.
+			AddChats( group.Chats, group.Directory, SidebarRows.ChildIndent, rows );
 		}
 	}
 
-	/// <summary>Adds a list's chats inset under their project's name, its tools' tasks left out; each keeps its place among the listed ones for dragging.</summary>
+	/// <summary>Adds a list's chats inset under their project's name; each keeps its place among the listed ones for dragging.</summary>
 	/// <remarks>Chats a workspace shows side by side merge into one row split in two, as Arc shows a split view, at the place of the first of them, whether
 	/// or not that workspace is on screen; their own rows give way to it.</remarks>
+	/// <param name="listed">The chats' rows, in order.</param>
+	/// <param name="list">The list they show in among their project's, such as a worktree's; empty for the only one.</param>
 	/// <param name="indent">How far the rows are inset, such as <see cref="SidebarRows.ChildIndent"/>.</param>
-	private void AddChats( IEnumerable<ConversationInfo> conversations, string list, int indent, List<SidebarRow> rows )
+	/// <param name="rows">The rows to add to.</param>
+	private void AddChats( IReadOnlyList<ChatListRow> listed, string list, int indent, List<SidebarRow> rows )
 	{
-		var listed = conversations.Where( conversation => !IsToolTask( conversation ) ).ToList();
 		var splits = module.ComputeSplits( context.App )
-			.Select( split => split.Where( shown => shown.Chat.HostId == Host.Id && listed.Any( conversation => conversation.Id == shown.Chat.ConversationId ) ).ToList() )
+			.Select( split => split.Where( shown => shown.Chat.HostId == Host.Id && listed.Any( row => row.Conversation.Id == shown.Chat.ConversationId ) ).ToList() )
 			.Where( split => split.Count >= 2 ).ToList();
 		var added = new HashSet<int>();
 		var index = 0;
-		foreach ( var conversation in listed )
+		foreach ( var item in listed )
 		{
 			var place = index++;
-			var at = splits.FindIndex( split => split.Any( shown => shown.Chat.ConversationId == conversation.Id ) );
+			var at = splits.FindIndex( split => split.Any( shown => shown.Chat.ConversationId == item.Conversation.Id ) );
 			if ( at >= 0 )
 			{
 				if ( added.Add( at ) )
 				{
-					var pair = splits[at].Select( shown => (listed.First( item => item.Id == shown.Chat.ConversationId ), shown.PanelId) ).ToList();
+					var pair = splits[at].Select( shown => (listed.First( row => row.Conversation.Id == shown.Chat.ConversationId ).Conversation, shown.PanelId) ).ToList();
 					rows.Add( new( $"split:{list}:{pair[0].Item2:N}", SidebarRows.RowGap, () => BuildSplitRow( pair, indent ) ) );
 				}
 				continue;
 			}
-			AddConversation( conversation, place, list, indent, rows );
+			AddConversation( item, place, list, indent, rows );
 		}
 	}
 
@@ -408,9 +374,9 @@ internal sealed partial class HistoryContent
 		],
 	};
 
-	/// <summary>Builds the label of a worktree: a branch icon in the project icon's column, its branch or folder name, then on This PC its tools, and its …
+	/// <summary>Builds the label of a worktree: a branch icon in the rows' icon column, its branch or folder name, then on This PC its tools, and its …
 	/// button on hover.</summary>
-	private Row BuildWorktreeHeading( ProjectInfo project, WorktreeGroup group, Guid id, string name )
+	private Row BuildWorktreeHeading( ProjectInfo project, ChatListGroup group, Guid id, string name )
 	{
 		var theme = Theme.Current;
 		var row = _sidebar.BuildHoverRow( id,
@@ -420,14 +386,14 @@ internal sealed partial class HistoryContent
 				FlexGrow = 1,
 				MinWidth = 0,
 				AlignItems = AlignItems.Center,
-				Gap = theme.Spacing / 2,
-				// The branch icon sits in the project icon's column, so the name starts where chat titles do.
-				Padding = new Edges( 0, 0, 0, SidebarRows.ChevronColumn + theme.Spacing / 2 ),
+				Gap = theme.Spacing,
+				// The branch icon sits in the rows' icon column, so the name starts where chat titles do and its chats' icons start under it.
+				Padding = new Edges( 0, 0, 0, theme.Spacing ),
 				Children =
 				[
 					new Container
 					{
-						Width = SidebarRows.GroupIconSize,
+						Width = SidebarRows.IconColumn,
 						FlexShrink = 0,
 						AlignItems = AlignItems.Center,
 						Children = [SidebarRows.BuildIcon( WorktreeGlyph )],
@@ -446,7 +412,7 @@ internal sealed partial class HistoryContent
 					},
 				],
 			},
-			BuildEndColumns( id, $"{name} options", Host.IsLocal ? BuildTools( project, group.Directory, group.Conversations ) : null, null, null ),
+			BuildEndColumns( id, $"{name} options", Host.IsLocal ? BuildTools( project, group.Directory, group.Tasks ) : null, null, null ),
 		] );
 		row.Height = WorktreeRowHeight;
 		return row;
@@ -458,7 +424,7 @@ internal sealed partial class HistoryContent
 	/// <param name="id">The label's row.</param>
 	/// <param name="name">The worktree's name.</param>
 	/// <param name="removal">The operations that remove it, or null when it cannot be removed here.</param>
-	private Blob BuildWorktreeMenu( ProjectInfo project, WorktreeGroup group, Guid id, string name, WorktreeActions? removal )
+	private Blob BuildWorktreeMenu( ProjectInfo project, ChatListGroup group, Guid id, string name, WorktreeActions? removal )
 	{
 		var entries = new List<MenuEntry>
 		{
@@ -489,9 +455,9 @@ internal sealed partial class HistoryContent
 	}
 
 	/// <summary>Builds the removal dialog: what removing deletes and keeps, git's refusal when it refused, and Cancel and Remove; it stays open while git works.</summary>
-	private Blob BuildRemoveWorktree( ProjectInfo project, WorktreeGroup group, string name, WorktreeActions actions, string mainPath )
+	private Blob BuildRemoveWorktree( ProjectInfo project, ChatListGroup group, string name, WorktreeActions actions, string mainPath )
 	{
-		var moved = group.Conversations.Count switch
+		var moved = group.Tasks.Count switch
 		{
 			0 => "",
 			1 => " Its chat moves back to the main checkout.",
@@ -711,12 +677,6 @@ internal sealed partial class HistoryContent
 		_shownWorktrees.Clear();
 	}
 }
-
-/// <summary>Holds the chats of a project that work in one folder.</summary>
-/// <param name="Directory">The worktree, or the project's own directory.</param>
-/// <param name="IsMain">Whether the folder is the project's own directory rather than a linked worktree.</param>
-/// <param name="Conversations">The chats working there, in sidebar order.</param>
-internal sealed record WorktreeGroup( string Directory, bool IsMain, List<ConversationInfo> Conversations );
 
 /// <summary>Holds one listing of a project's repository and what it was read against.</summary>
 /// <param name="Version">The Worktrees change count it was read at.</param>

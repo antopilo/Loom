@@ -187,6 +187,35 @@ public sealed class LoknApplication
 	/// <summary>Gets whether this process is the headless daemon, <c>Loom.exe --host</c>, which runs chats for its clients and shows no window.</summary>
 	public bool IsHost { get; init; }
 
+	/// <summary>Gets whether the shell shows one panel at a time on a narrow touch screen, as Loom for iPhone's does: views lay out for a phone's width,
+	/// with touch-sized rows, and open on a tap or a long press what they show on hover on the desktop.</summary>
+	public bool IsCompact
+	{
+		get;
+		init
+		{
+			field = value;
+			ViewStyle.IsCompact = value;
+		}
+	}
+
+	/// <summary>Gets whether this process only shows the chats of paired hosts and runs none itself, as Loom for iPhone does: This PC is not listed, its
+	/// workspace is offline, and the first paired host is the current one.</summary>
+	public bool IsClientOnly
+	{
+		get;
+		init
+		{
+			field = value;
+			if ( value )
+				Hosts.LeaveOutLocal();
+		}
+	}
+
+	/// <summary>Gets what shows the chats whose agents work or wait for the user outside the app, such as Loom for iPhone's Live Activity on the Lock
+	/// Screen and in the Dynamic Island; <see cref="NoLiveActivity"/>, which shows nothing, unless the app that starts Loom gives its system's.</summary>
+	public ILiveActivity LiveActivity { get; init; } = NoLiveActivity.Instance;
+
 	/// <summary>Gets whether an overlay requires native child surfaces, such as browser pages, to stay hidden.</summary>
 	public bool NativeSurfacesOccluded => _nativeCovers.Count > 0;
 

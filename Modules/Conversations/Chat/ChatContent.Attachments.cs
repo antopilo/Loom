@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
 using Goo;
 using Lokn.Core;
+using Lokn.Modules.Conversations;
+using Lokn.Modules.Markdown;
 
 namespace Lokn.Modules.Chat;
 
@@ -53,9 +55,25 @@ public sealed partial class ChatContent
 	}
 
 	/// <summary>Builds a sent prompt's text without its <c>@path</c> mentions, then shows the mentioned files: images as thumbnails, other files as chips.</summary>
-	/// <remarks>A <c>/plan</c> prompt shows a Plan label and its task, without the instructions sent with it.</remarks>
+	/// <remarks>A <c>/plan</c> prompt shows a Plan label and its task, without the instructions sent with it; threads' reports to a coordinator show as
+	/// one line per thread that opens it.</remarks>
 	private IEnumerable<Blob> BuildSentText( Guid messageId, string text )
 	{
+		if ( ThreadReports.Parse( text ) is { Count: > 0 } reports )
+		{
+			yield return new Text
+			{
+				Key = "sent-reports",
+				Content = reports.Count == 1 ? "Thread report" : "Thread reports",
+				FontSize = ViewStyle.SmallSize,
+				FontWeight = AuthorWeight,
+				Color = Theme.Current.Accent,
+			};
+			yield return MarkdownView.Build( string.Join( "\n", reports.Select( report =>
+				$"- [{report.Title.Replace( "[", "", StringComparison.Ordinal ).Replace( "]", "", StringComparison.Ordinal )}]({LoknLinks.Create( "conversations", "open", new ChatRef( context.HostId ?? LoknHost.LocalId, report.Thread ).ToString() )}) {report.State}" ) ), OpenLink );
+			yield break;
+		}
+
 		if ( ChatModes.IsPlanRequest( text ) )
 		{
 			text = ChatModes.StripPlanRequest( text );

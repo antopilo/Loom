@@ -205,6 +205,12 @@ internal static class ChatChecks
 		CoreChecks.Check( pending.Invoke( panel, null ) is true, "A finished plan waits for Implement or Revise." );
 		panel.Session.UpdateFrame( Parse( """{"type":"message_end","messageId":"plan-next","message":{"role":"user","content":"Something else"}}""" ) );
 		CoreChecks.Check( pending.Invoke( panel, null ) is false, "Once the user writes again, the plan no longer waits." );
+
+		// Threads' reports reach a coordinator as a prompt, which shows a line per thread rather than the message its agent reads.
+		var report = ThreadReports.Compose( [new( Guid.NewGuid(), "Fix [login]", "finished", "Long answer." )] );
+		var shown = ((IEnumerable<Blob>)typeof( ChatContent ).GetMethod( "BuildSentText", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance )!
+			.Invoke( panel, [Guid.NewGuid(), report] )!).ToArray();
+		CoreChecks.Check( shown is [Text { Content: "Thread report" }, _], "A thread's report shows as a labelled line, without its tags or text." );
 	}
 
 	/// <summary>Checks that a chat session connects to a real (fixture) Omp child and runs a whole turn with no chat panel open.</summary>

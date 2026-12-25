@@ -8,6 +8,10 @@ public static class WebSocketDialer
 	/// <summary>How often an idle socket pings, so NATs and proxies keep it open.</summary>
 	private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds( 20 );
 
+	/// <summary>How long a ping may go unanswered before the socket counts as dead. Without it the socket only sends one-way heartbeats and never notices
+	/// a host that vanished, as after this device sleeps or changes network: a running window stream then stays on its last frame for good.</summary>
+	private static readonly TimeSpan KeepAliveTimeout = TimeSpan.FromSeconds( 20 );
+
 	/// <summary>Builds a host's endpoint, <c>ws://&lt;address&gt;/loom</c>, from host:port (the default port when missing) or a full ws/wss address.</summary>
 	public static Uri BuildHostUri( string address, int defaultPort )
 	{
@@ -25,6 +29,7 @@ public static class WebSocketDialer
 	{
 		var socket = new ClientWebSocket();
 		socket.Options.KeepAliveInterval = KeepAlive;
+		socket.Options.KeepAliveTimeout = KeepAliveTimeout;
 		try
 		{
 			await socket.ConnectAsync( uri, cancellationToken ).ConfigureAwait( false );

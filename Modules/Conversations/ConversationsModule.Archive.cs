@@ -23,8 +23,8 @@ public sealed partial class ConversationsModule
 
 	/// <summary>Lists the chats to archive now in the stores this Loom writes: This PC's, unless it mirrors the daemon, which archives its own.</summary>
 	/// <remarks>
-	/// Per profile and list, from the most recent: pinned chats, chats open in a panel, the selected chat, working chats, chats with a draft and tasks
-	/// without a chat always stay and do not count; of the rest, the first <see cref="KeepChats"/> stay unless older than <see cref="ArchiveAfterDays"/>.
+	/// Per profile and list, from the most recent: coordinators, pinned chats, chats open in a panel, the selected chat, working chats, chats with a draft and
+	/// tasks without a chat always stay and do not count; of the rest, the first <see cref="KeepChats"/> stay unless older than <see cref="ArchiveAfterDays"/>.
 	/// </remarks>
 	internal IReadOnlyList<ConversationInfo> ComputeArchive( LoknApplication app, DateTimeOffset now )
 	{
@@ -51,7 +51,7 @@ public sealed partial class ConversationsModule
 				foreach ( var conversation in history.Conversations( profile, list ).Where( item => !item.IsArchived ).OrderByDescending( item => item.UpdatedAt ) )
 				{
 					var isInUse = open.Contains( conversation.Id ) || selected == host.Ref( conversation.Id ) || history.IsWorking( conversation.Id );
-					if ( isInUse || conversation is { IsPinned: true } or { HasChat: false } || conversation.Draft is not null )
+					if ( isInUse || conversation is { IsPinned: true } or { HasChat: false } or { IsCoordinator: true } || conversation.Draft is not null )
 						continue;
 
 					var isOld = days > 0 && now - conversation.UpdatedAt >= TimeSpan.FromDays( days );

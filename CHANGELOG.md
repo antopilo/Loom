@@ -3,6 +3,15 @@
 Each release's section becomes its release notes: `scripts/installer.ps1` passes the section whose heading is the
 version being packed. Write for users: what changed for them, not how.
 
+## 0.4.46
+
+- **A project is one chat.** Click a project to open its coordinator and give it the work, one task or ten. It starts a thread for each,
+  up to 8 at once, gives a thread its own worktree when it needs one, and tells you what is done and what needs you.
+- **Project instructions and memory.** Two files every chat of a project starts with, in the project's **…** menu.
+- **Quieter threads.** A thread that finished gets a dot; you are notified when the coordinator answers, or when a thread asks or fails.
+- **A tidier sidebar.** The fold arrow shows inside a project's row when you point at it, and threads line up with their project.
+- **The project overview page is gone.** The coordinator takes its place. Pull requests stay in their own panel.
+
 ## 0.4.45
 
 - **Longer battery life on a Mac while agents work.** A streaming reply no longer keeps Loom drawing at the display's full rate: the chat

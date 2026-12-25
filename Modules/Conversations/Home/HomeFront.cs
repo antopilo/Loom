@@ -5,7 +5,7 @@ using Lokn.Modules.Workspaces;
 
 namespace Lokn.Modules.Conversations;
 
-/// <summary>Builds the front of Home and of an empty chat, as a project's overview sets its page: a kicker line in small capitals, the day's painting
+/// <summary>Builds the front of Home and of an empty chat: a kicker line in small capitals, the day's painting
 /// with Loom's mark over it, and the painting's credit; Home also sets the date and the time along its margins.</summary>
 /// <remarks>Each panel owns one front: it decodes the painting off the UI thread, ticks on the minute until the panel closes, and disposes the painting then.</remarks>
 internal sealed class HomeFront
@@ -143,6 +143,69 @@ internal sealed class HomeFront
 					TextAlign = TextAlign.Right,
 					TextWrap = TextWrap.Wrap,
 					Padding = new Edges( 6, 0, 0, 0 ),
+				},
+			],
+		};
+	}
+
+	/// <summary>Defines the size of the round of painting under the mark on a phone, in logical pixels.</summary>
+	private const int CompactArtSize = 64;
+
+	/// <summary>Defines the mark's size over the round of painting on a phone, in logical pixels.</summary>
+	private const int CompactMarkSize = 34;
+
+	/// <summary>Defines the empty state's title size on a phone, in logical pixels: iOS's title 3, 20 points.</summary>
+	private const int CompactTitleSize = 15;
+
+	/// <summary>Builds the front on a phone (<see cref="LoknApplication.IsCompact"/>), where the newspaper's kicker, the tall painting and the margins
+	/// crowd the screen and push the message box away: a calm empty state of Loom's mark on a small round of the day's painting, a title and a hint.</summary>
+	/// <param name="hint">The line under the title, such as where the chat runs.</param>
+	public Blob BuildCompact( string hint )
+	{
+		var theme = Theme.Current;
+		Blob[] picture = _painting.Value is { } source
+			? [new Image { Key = "painting", Source = source, Fit = ImageFit.Cover, Position = PositionType.Absolute, Left = 0, Top = 0, Right = 0, Bottom = 0 }]
+			: [];
+		return new Column
+		{
+			Key = "home-front-compact",
+			Width = Length.Percent( 100 ),
+			FlexShrink = 0,
+			AlignItems = AlignItems.Center,
+			Gap = theme.Spacing,
+			Children =
+			[
+				new Container
+				{
+					Key = "art",
+					Width = CompactArtSize,
+					Height = CompactArtSize,
+					Margin = new Edges( 0, 0, theme.Spacing, 0 ),
+					BorderRadius = CompactArtSize / 2.0,
+					Overflow = Overflow.Hidden,
+					BackgroundColor = theme.Text.WithAlpha( 0.045 ),
+					AlignItems = AlignItems.Center,
+					JustifyContent = JustifyContent.Center,
+					AccessibilityRole = AccessibilityRole.Image,
+					AccessibilityName = "Loom",
+					Children = [.. picture, new Container { Key = "mark", Width = CompactMarkSize, Height = CompactMarkSize, Children = [Mark.Render( ShapeFit.Contain )] }],
+				},
+				new Text
+				{
+					Key = "title",
+					Content = "What should we work on?",
+					FontSize = CompactTitleSize,
+					FontWeight = CompactMetrics.TitleWeight,
+					TextAlign = TextAlign.Center,
+				},
+				new Text
+				{
+					Key = "hint",
+					Content = hint,
+					FontSize = ViewStyle.SmallSize,
+					Color = theme.Muted,
+					TextAlign = TextAlign.Center,
+					TextWrap = TextWrap.Wrap,
 				},
 			],
 		};

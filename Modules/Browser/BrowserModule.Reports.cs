@@ -5,7 +5,7 @@ using Lokn.Core;
 
 namespace Lokn.Modules.Browser;
 
-/// <summary>Lists the html reports agents showed, with the chat that showed each, so other features can find a chat's or a project's reports again.</summary>
+/// <summary>Lists the html reports agents showed, with the chat that showed each, so its comments go back to that chat and only such pages are shared.</summary>
 /// <remarks>The list is kept in <c>reports\reports.json</c> beside the report files. Reports saved before the list existed are not in it.</remarks>
 public sealed partial class BrowserModule
 {
@@ -18,21 +18,8 @@ public sealed partial class BrowserModule
 	/// <summary>Stores the listed reports, oldest first, once read.</summary>
 	private List<BrowserReport>? _reports;
 
-	/// <summary>Counts changes to the list, so readers rebuild when a report is added.</summary>
-	private readonly State<int> _reportsVersion = new( 0 );
-
 	/// <summary>Gets the file the list is kept in.</summary>
 	private string ReportsIndexPath => Path.Combine( ReportsPath, "reports.json" );
-
-	/// <summary>Gets the listed reports whose file still exists, newest first; reading it during a build rebuilds the reader when a report is added.</summary>
-	public IReadOnlyList<BrowserReport> Reports
-	{
-		get
-		{
-			_ = _reportsVersion.Value;
-			return [.. ReadReports().Where( report => File.Exists( report.Path ) ).Reverse()];
-		}
-	}
 
 	/// <summary>Reports whether a file is an artifact a chat made with <c>browser_report</c>, the only pages Loom shares as links, so a link never
 	/// hosts any file the user opens.</summary>
@@ -43,24 +30,12 @@ public sealed partial class BrowserModule
 		return ReadReports().Any( report => string.Equals( Path.GetFullPath( report.Path ), full, StringComparison.OrdinalIgnoreCase ) );
 	}
 
-	/// <summary>Opens a listed report in Loom's browser on Windows and macOS, or in the system browser on systems without a browser panel.</summary>
-	/// <param name="app">The application.</param>
-	/// <param name="report">The report.</param>
-	/// <param name="sourcePanelId">The panel to show it beside, or null to show it in view.</param>
-	public void ShowReport( LoknApplication app, BrowserReport report, Guid? sourcePanelId = null )
-	{
-		if ( OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() )
-			ShowBeside( app, app.Hosts.Local, new Uri( report.Path ).AbsoluteUri, sourcePanelId, replace: null );
-		else
-			Process.Start( new ProcessStartInfo( new Uri( report.Path ).AbsoluteUri ) { UseShellExecute = true } )?.Dispose();
-	}
-
 	/// <summary>Adds a report an agent's tool call saved to the list, with the chat that made the call.</summary>
 	internal void RecordReport( string path, string? title, AgentToolContext context )
 	{
 		var reports = ReadReports();
 
-		// A file shown again moves to the newest place instead of being listed twice: readers key reports by their path.
+		// A file shown again moves to the newest place instead of being listed twice.
 		var shown = Path.GetFullPath( path );
 		reports.RemoveAll( report => string.Equals( Path.GetFullPath( report.Path ), shown, StringComparison.OrdinalIgnoreCase ) );
 
@@ -78,7 +53,6 @@ public sealed partial class BrowserModule
 		{
 			context.App.ReportError( Title, new IOException( $"Could not save the list of reports: {error.Message}", error ) );
 		}
-		_reportsVersion.Value++;
 	}
 
 	/// <summary>Sends the comments a user wrote on a report to the chat whose agent made it, as one message asking for a revision. Each comment is the

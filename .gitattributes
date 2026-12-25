@@ -5,6 +5,12 @@
 *.entitlements text eol=lf
 *.plist text eol=lf
 
+# bash reads a carriage return as part of each line, so shell scripts keep LF everywhere.
+*.sh text eol=lf
+
+# Xcode writes its project files with LF and rewrites any other ending on save.
+*.pbxproj text eol=lf
+
 # Binary files are never converted.
 *.png binary
 *.jpg binary

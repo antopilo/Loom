@@ -51,8 +51,17 @@ public sealed partial class PanelWorkspace
 	/// <summary>Gets the pane receiving new panels and workspace commands.</summary>
 	public Guid ActivePaneId
 	{
-		get; private set;
+		get;
+		private set
+		{
+			field = value;
+			PaneFocused?.Invoke();
+		}
 	}
+
+	/// <summary>Raised on the UI thread each time a pane is focused, the active one again too, as when a module shows the panel the user picked; a shell
+	/// that shows one panel at a time, such as the phone's, follows it. It is raised mid-change, before the layout is complete, so a handler only notes it.</summary>
+	public event Action? PaneFocused;
 
 	/// <summary>Gets the active panel, or null when the active pane is empty.</summary>
 	public Guid? ActivePanelId => FindPane( Root, ActivePaneId )?.PanelId;
@@ -170,6 +179,7 @@ public sealed partial class PanelWorkspace
 		{
 			if ( isRestored )
 				_app.MarkChanged();
+			PaneFocused?.Invoke();
 			return true;
 		}
 

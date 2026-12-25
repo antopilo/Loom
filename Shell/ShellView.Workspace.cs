@@ -473,7 +473,7 @@ internal sealed partial class ShellView
 
 		// The content stays mounted under the overlay, so it keeps its state and comes back as it was once the host reconnects.
 		if ( !host.IsOnline )
-			layers.Add( BuildHostOverlay( session, host, hasHeader || hasStrip ? PaneHeaderHeight : 0 ) );
+			layers.Add( HostCover.Build( _app, session.Info.Id, host, hasHeader || hasStrip ? PaneHeaderHeight : 0 ) );
 		// With a header or the strip the chip sits in it.
 		if ( !hasHeader && !hasStrip )
 			layers.Add( BuildHostChip( host, isFloating: true ) );
@@ -533,46 +533,6 @@ internal sealed partial class ShellView
 		return chip;
 	}
 
-	/// <summary>Builds the cover over a panel whose paired host is not online: offline with the link's status, or removed with a way to close the panel.</summary>
-	/// <param name="session">The panel.</param>
-	/// <param name="host">The panel's host.</param>
-	/// <param name="top">The room left uncovered at the top, such as for the pane's header, so its buttons still work.</param>
-	private Blob BuildHostOverlay( PanelSession session, LoknHost host, double top )
-	{
-		var theme = Theme.Current;
-		var isRemoved = host.State is LoknHostState.Removed;
-		var title = isRemoved ? $"{host.Name} was removed" : $"{host.Name} is offline";
-		var children = new List<Blob>
-		{
-			new Text { Content = title, Color = theme.Text },
-		};
-		if ( host.StatusText.Length > 0 )
-			children.Add( new Text { Content = host.StatusText, Color = theme.Muted, FontSize = ViewStyle.SmallSize, TextWrap = TextWrap.Wrap } );
-		if ( isRemoved )
-		{
-			var panelId = session.Info.Id;
-			children.Add( theme.BuildButton( "Close panel", () => _app.Panels.Close( panelId ) ) );
-		}
-
-		return new Container
-		{
-			Key = "host-overlay",
-			Position = PositionType.Absolute,
-			Left = 0,
-			Top = top,
-			Right = 0,
-			Bottom = 0,
-			AlignItems = AlignItems.Center,
-			JustifyContent = JustifyContent.Center,
-			Gap = theme.Spacing,
-			Padding = theme.Spacing * 3,
-			BackgroundColor = theme.Panel.WithAlpha( HostOverlayAlpha ),
-			AccessibilityRole = AccessibilityRole.Group,
-			AccessibilityName = title,
-			Children = children,
-		};
-	}
-
 	/// <summary>Picks a host's status color: green while usable, the error color after a failed attempt, muted otherwise.</summary>
 	private static Color ComputeHostColor( LoknHost host ) => host.State switch
 	{
@@ -595,9 +555,6 @@ internal sealed partial class ShellView
 
 	/// <summary>Defines the widest a host chip's name grows before it is cut, in logical pixels.</summary>
 	private const int HostChipMaxWidth = 160;
-
-	/// <summary>Defines the opacity of the cover over a panel whose host is not online.</summary>
-	private const double HostOverlayAlpha = 0.92;
 
 	/// <summary>Builds a panel the current layout hides: same key, handle and content, so it keeps its state, but not drawn, not hit and not laid
 	/// out, since every switch otherwise lays out each hidden panel at full size (docs/performance.md#switching).</summary>

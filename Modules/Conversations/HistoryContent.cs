@@ -9,12 +9,6 @@ namespace Lokn.Modules.Conversations;
 /// <summary>Builds a compact project sidebar and conversation management controls for the host the user is on, under the host switcher.</summary>
 internal sealed partial class HistoryContent( PanelContext context, ConversationsModule module ) : PanelContent
 {
-	/// <summary>Defines how many chats outside projects show before View all; pinned chats and the open one always show.</summary>
-	private const int ScratchLimit = 5;
-
-	/// <summary>Defines the module whose link opens a project's overview, named rather than referenced so the overview stays optional.</summary>
-	private const string OverviewModuleId = "overview";
-
 	/// <summary>Identifies the Scratch heading's row and menu among the sidebar's rows.</summary>
 	private static readonly Guid ScratchMenuId = new( "6c1d9f5e-2b7a-4e0b-9d53-5a0f3c2e8b71" );
 
@@ -23,9 +17,6 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 
 	/// <summary>Holds what tidying a project's chats would do while the user is asked to confirm it, or <see cref="TidyPlan.None"/> when nobody is asked.</summary>
 	private readonly State<TidyPlan> _tidyPlan = new( TidyPlan.None );
-
-	/// <summary>Holds the chats waiting for the user, read once per build.</summary>
-	private HashSet<ChatRef> _waiting = [];
 
 	/// <summary>Tracks whether every chat outside projects shows, after View all, rather than the latest few.</summary>
 	private readonly State<bool> _isScratchExpanded = new( false );
@@ -66,46 +57,36 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 	{
 		var profile = context.App.Settings.ActiveProfile;
 		var host = _host = module.Hosts.Current;
-		_waiting = module.ComputeWaiting( context.App );
-		var actions = new List<Blob> { BuildHeader() };
+		var actions = new List<Blob> { context.App.IsCompact ? BuildCompactHeader() : BuildHeader() };
 		if ( Switcher.BuildBanner() is { } banner )
 			actions.Add( banner );
 
 		// Projects and chats belong to the profile, so only they swipe on a profile switch; the actions above are shared and keep still.
+		var worktreeActions = host.IsLocal ? FindWorktreeActions() : null;
+		var list = ChatList.Compute( host, profile, module.ComputeWaiting( context.App ), project => ReadWorktrees( project, worktreeActions ) );
 		var rows = new List<SidebarRow>();
 		var dialogs = new List<Blob>();
-		var shown = 0;
-		foreach ( var project in host.Projects.Projects( profile ) )
-		{
-			// Pinned chats lead, each group still most recent first; archived chats wait in the project's archive.
-			var all = host.Store.Conversations( profile, project.Id );
-			ConversationInfo[] conversations = [.. all.Where( conversation => !conversation.IsArchived ).OrderByDescending( conversation => conversation.IsPinned )];
-			AddProject( project, shown, conversations, [.. all.Where( conversation => conversation.IsArchived ).OrderByDescending( conversation => conversation.UpdatedAt )], rows, dialogs );
-			shown++;
-		}
+		for ( var index = 0; index < list.Projects.Count; index++ )
+			AddProject( list.Projects[index], index, worktreeActions, rows, dialogs );
 
-		var loose = host.Store.Conversations( profile );
-		ConversationInfo[] ungrouped = [.. loose.Where( conversation => !conversation.IsArchived ).OrderByDescending( conversation => conversation.IsPinned )];
-		ConversationInfo[] looseArchived = [.. loose.Where( conversation => conversation.IsArchived ).OrderByDescending( conversation => conversation.UpdatedAt )];
-		if ( ungrouped.Length > 0 || looseArchived.Length > 0 )
+		if ( !list.Scratch.IsEmpty )
 		{
 			// A line parts the project cards from the chats outside projects.
-			if ( shown > 0 )
+			if ( list.Projects.Count > 0 && !context.App.IsCompact )
 				rows.Add( new( "scratch-separator", Theme.Current.Spacing, SidebarRows.BuildSeparator ) );
-			AddScratch( ungrouped, looseArchived, rows );
+			AddScratch( list.Scratch, rows );
 		}
 
-		if ( shown == 0 && ungrouped.Length == 0 )
+		if ( list.IsEmpty )
 		{
 			var message = host.IsSynced ? "Start a chat or add a project to organize your work." : $"Waiting for {host.Name}'s chats…";
 			rows.Add( new( "empty", SidebarRows.RowGap, () => SidebarRows.BuildEmpty( message ) ) );
 		}
 
-		// An open project overview is the selection, like an open task: its project's heading is the selected row, and no chat is.
-		var overview = module.GetSelectedOverview( context.App );
-		var selected = overview is null ? module.GetSelected( context.App ) : null;
-		var selectedId = overview is { } page ? (page.HostId == host.Id ? page.ProjectId : (Guid?)null)
-			: selected is { } active && active.HostId == host.Id ? active.ConversationId : (Guid?)null;
+		// A project's heading is its coordinator's row, so it is the selected one while the coordinator is open.
+		var selectedId = module.GetSelected( context.App ) is { } active && active.HostId == host.Id
+			? list.Projects.FirstOrDefault( item => item.Coordinator?.Conversation.Id == active.ConversationId )?.Project.Id ?? active.ConversationId
+			: (Guid?)null;
 		var children = new List<Blob>
 		{
 			SidebarRows.BuildActions( actions ),
@@ -136,74 +117,75 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 
 	/// <summary>Adds a project's rows: its heading, then its archived chats while its archive is open, then its chats unless it is collapsed, flat or under a
 	/// label per worktree once its repository has a linked worktree or its chats work in several; its tidy confirmation goes to the dialogs, outside the list.</summary>
-	/// <param name="project">The project.</param>
+	/// <param name="item">The project and its chats.</param>
 	/// <param name="index">Its place among the profile's projects, top first, where dragging its heading moves it from.</param>
-	/// <param name="conversations">Its chats and tasks that are not archived.</param>
-	/// <param name="archived">Its archived chats.</param>
+	/// <param name="worktreeActions">The worktree operations, or null while Worktrees is not loaded or the host is a paired one.</param>
 	/// <param name="rows">The sidebar rows to add to.</param>
 	/// <param name="dialogs">The dialogs outside the list to add to.</param>
-	private void AddProject( ProjectInfo project, int index, IReadOnlyList<ConversationInfo> conversations, IReadOnlyList<ConversationInfo> archived, List<SidebarRow> rows, List<Blob> dialogs )
+	private void AddProject( ChatListProject item, int index, WorktreeActions? worktreeActions, List<SidebarRow> rows, List<Blob> dialogs )
 	{
-		var worktreeActions = Host.IsLocal ? FindWorktreeActions() : null;
-		var worktrees = ReadWorktrees( project, worktreeActions );
-		var groups = ComputeShownGroups( project, conversations, worktrees );
-		var isFlat = groups.All( group => group.IsMain );
-		// Chats keep one small inset under every project, with or without an icon, so lists line up from project to project.
-		var indent = SidebarRows.ChevronColumn;
+		var project = item.Project;
+		// A project's chats start at the row's edge, as those outside projects do: their icons line up with its name at rest, their titles with it on hover.
+		const int indent = 0;
+		var isCompact = context.App.IsCompact;
 		// Each project starts a visibly separate block.
 		var start = rows.Count;
-		rows.Add( new( "project:" + project.Id, Theme.Current.Spacing, () => BuildProject( project, index, conversations, archived.Count, isFlat, worktrees, worktreeActions ) ) );
+		rows.Add( new( "project:" + project.Id, isCompact ? Theme.Current.Spacing * 2 : Theme.Current.Spacing, () => BuildProject( item, index, worktreeActions ) ) );
 		if ( _tidyPlan.Value.ProjectId == project.Id )
 			dialogs.Add( BuildTidy( project, _tidyPlan.Value ) );
 		if ( _openArchive.Value == project.Id )
-			AddArchived( archived, rows, indent );
+			AddArchived( item.Archived, rows, indent );
 		if ( !_sidebar.IsCollapsed( project.Id ) )
-			AddProjectChats( project, groups, worktrees, worktreeActions, indent, rows, dialogs );
+		{
+			AddCoordinatorAgents( item, indent, rows );
+			AddProjectChats( item, worktreeActions, indent, rows, dialogs );
+		}
 		// The project's heading and chats share one rounded card.
 		SidebarRows.MarkCard( rows, start );
 	}
 
-	/// <summary>Builds a project's heading (its chevron in the left margin, icon, name that opens its overview, then its tools, pull requests and menu
-	/// floating over the row's end on hover), its menu, icon picker and New worktree form; its menu creates and manages worktrees while Worktrees is loaded,
-	/// for This PC's projects only. Dragging the name moves the project among the others.</summary>
-	private Container BuildProject( ProjectInfo project, int index, IReadOnlyList<ConversationInfo> conversations, int archived, bool isFlat,
-		IReadOnlyList<WorktreeEntry>? worktrees, WorktreeActions? worktreeActions )
+	/// <summary>Builds a project's heading, which is its coordinator's row (its chevron on hover, icon, name that opens the coordinator, then its tools,
+	/// pull requests and menu floating over the row's end on hover), its menu, icon picker and New worktree form; its menu creates and manages worktrees while
+	/// Worktrees is loaded, for This PC's projects only. Dragging the name moves the project among the others, or opens the coordinator on a pane.</summary>
+	private Container BuildProject( ChatListProject item, int index, WorktreeActions? worktreeActions )
 	{
 		var host = Host;
+		var project = item.Project;
 		var isCollapsed = _sidebar.IsCollapsed( project.Id );
 		var isTidying = module.IsTidying( project.Id );
-		var listed = conversations.Where( conversation => !IsToolTask( conversation ) ).ToArray();
-		var hasOverview = context.App.Modules.Any( loaded => loaded.Id == OverviewModuleId );
+		void Open() => module.OpenCoordinator( context.App, host, project.Id );
 		var icon = module.Projects.BuildProjectIcon( project, host.Id, SidebarRows.GroupIconSize );
 		var order = new RowOrder( "projects", index, dragged => host.Projects.Move( dragged, project.Id ), IsHeading: true );
+		// The heading shows whether the coordinator works or waits, and folded, whether any of the project's chats does; on a phone the mark sits before the
+		// heading's trailing chevron.
+		var state = isCollapsed ? item.Mark : item.Coordinator is { } coordinator ? coordinator.IsWorking ? ChatMark.Working : coordinator.IsWaiting ? ChatMark.Waiting : ChatMark.None : ChatMark.None;
+		var mark = BuildMark( state );
+		var isCompact = context.App.IsCompact;
+		List<Blob> marks = [.. isTidying ? [Cell.Mount<Color, ActivityOrb>( "tidying", Theme.Current.Accent )] : Array.Empty<Blob>(), .. isCompact && mark is not null ? [mark] : Array.Empty<Blob>()];
 		var heading = Projects.BuildHeading( project, icon, isCollapsed,
-			hasOverview ? $"{project.Name}, open overview{(isTidying ? ", tidying" : "")}" : $"{project.Name}, {(isCollapsed ? "collapsed" : "expanded")}",
-			isTidying ? [Cell.Mount<Color, ActivityOrb>( "tidying", Theme.Current.Accent )] : null,
-			// Without the overview, the name folds the project like its chevron, so the heading keeps its layout either way.
-			hasOverview ? () => OpenOverview( host, project ) : () => _sidebar.ToggleCollapsed( project.Id ),
-			drag: _sidebar.BuildRowDrag( project.Id, order ) );
-		// A folded project still shows whether one of its chats works or waits.
-		var mark = isCollapsed ? BuildStateMark( listed.Select( conversation => host.Ref( conversation.Id ) ).ToArray() ) : null;
-		var tools = isFlat && host.IsLocal ? BuildTools( project, project.Directory, conversations ) : null;
-		var pullRequests = host.IsLocal ? BuildPullRequests( project, conversations ) : null;
+			$"{project.Name}, open coordinator{(state == ChatMark.Working ? ", working" : state == ChatMark.Waiting ? ", waiting for you" : "")}{(isTidying ? ", tidying" : "")}",
+			marks.Count > 0 ? marks : null, Open,
+			drag: _sidebar.BuildRowDrag( project.Id, order,
+				( pane, placement ) => module.OpenConversationAt( context.App, ConversationsModule.EnsureCoordinator( host, project.Id ), pane, placement ) ) );
+		var tools = item.IsFlat && host.IsLocal ? BuildTools( project, project.Directory, item.Tasks ) : null;
+		var pullRequests = host.IsLocal ? BuildPullRequests( project, item.Tasks ) : null;
 		var row = _sidebar.BuildHoverRow( project.Id,
 		[
 			heading,
-			BuildEndColumns( project.Id, $"{project.Name} options", tools, pullRequests, mark ),
+			BuildEndColumns( project.Id, $"{project.Name} options", tools, pullRequests, isCompact ? null : mark ),
 		], order );
 		var children = new List<Blob> { row };
 		if ( _sidebar.IsMenuOpen( project.Id ) )
 		{
 			var entries = new List<MenuEntry>
 			{
-				new MenuAction( "New chat", () => context.Run( () => module.NewConversation( context.App, host, project.Id ) ) ) { AccessKey = Key.N },
+				new MenuAction( "Open", () => context.Run( Open ) ) { AccessKey = Key.O },
 				new MenuAction( "New task", () => context.Run( () => module.NewTask( context.App, host, project.Id ) ) ) { AccessKey = Key.T },
 			};
-			if ( hasOverview )
-				entries.Add( new MenuAction( "Overview", () => context.Run( () => OpenOverview( host, project ) ) ) { AccessKey = Key.O } );
-			AddWorktreeEntries( project, worktrees, worktreeActions, entries );
+			AddBriefingEntries( project, entries );
+			AddWorktreeEntries( project, item.Worktrees, worktreeActions, entries );
 			entries.Add( new MenuSeparator() );
-			AddArchiveEntry( project.Id, archived, entries );
+			AddArchiveEntry( project.Id, item.Archived.Count, entries );
 			entries.Add( new MenuAction( "Tidy chats", () => context.Run( () => BeginTidy( project ) ) ) { AccessKey = Key.Y } );
 			entries.Add( new MenuAction( "Rename", () => context.Run( () => Projects.BeginRename( project ) ) ) { AccessKey = Key.R } );
 			entries.Add( new MenuAction( "Change folder…", () => context.Run( () => Projects.BeginChangeFolder( project ) ) ) { AccessKey = Key.F } );
@@ -211,6 +193,8 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 			if ( !module.Projects.HasImageIcon( project, host.Id ) )
 				entries.Add( new MenuAction( project.Icon is null ? "Set icon…" : "Change icon…", () => context.Run( () => Projects.BeginChooseIcon( project ) ) ) { AccessKey = Key.I } );
 			entries.Add( new MenuSeparator() );
+			if ( item.Coordinator is { } started )
+				entries.Add( new MenuAction( "Delete coordinator chat", () => context.Run( () => module.DeleteConversation( context.App, started.Chat ) ) ) { AccessKey = Key.C, IsDestructive = true } );
 			entries.Add( new MenuAction( "Remove project", () => context.Run( () => host.Projects.Delete( project.Id ) ) ) { AccessKey = Key.D, IsDestructive = true } );
 			children.Add( _sidebar.BuildMenu( project.Id, $"{project.Name} options", entries ) );
 		}
@@ -231,7 +215,7 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		if ( Switcher.BuildRow() is { } switcher )
 			top.Add( switcher );
 		top.Add( new Container { Key = "header-space", FlexGrow = 1 } );
-		top.Add( _sidebar.BuildHeaderButton( SidebarRows.NewFolderGlyph, "New project", () => Projects.BeginCreate( project => module.OpenProject( context.App, Host, project ) ) ) );
+		top.Add( _sidebar.BuildHeaderButton( SidebarRows.NewFolderGlyph, "New project", () => Projects.BeginCreate( project => module.OpenCoordinator( context.App, Host, project.Id ) ) ) );
 		_sidebar.AddContributedHeaderButtons( top );
 		return new Container
 		{
@@ -255,19 +239,17 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		};
 	}
 
-	/// <summary>Opens a project's overview through the Overview module's link: <c>&lt;project&gt;</c> on This PC, <c>&lt;project&gt;@&lt;host&gt;</c> on a paired host.</summary>
-	private void OpenOverview( ChatHost host, ProjectInfo project ) =>
-		context.App.OpenLink( LoknLinks.Create( OverviewModuleId, "project", host.IsLocal ? project.Id.ToString( "N" ) : $"{project.Id:N}@{host.Id}" ), context.Id );
-
 	/// <summary>Adds the Scratch heading, whose menu shows its archived chats while it has some, and the chats outside projects: the latest few, pinned ones
 	/// and the open one, then View all when more are hidden; once expanded, every chat, then Show less.</summary>
-	/// <param name="ungrouped">The chats outside projects, pinned first, each group most recent first.</param>
-	/// <param name="archived">The archived chats outside projects, most recent first, which show under the heading while their archive is open.</param>
+	/// <param name="scratch">The chats outside projects and their archive.</param>
 	/// <param name="rows">The sidebar rows to add to.</param>
-	private void AddScratch( ConversationInfo[] ungrouped, ConversationInfo[] archived, List<SidebarRow> rows )
+	private void AddScratch( ChatListScratch scratch, List<SidebarRow> rows )
 	{
 		var title = ConversationsModule.ChatsTitle;
-		rows.Add( new( "scratch-heading", SidebarRows.RowGap, () => archived.Length == 0 ? (Blob)SidebarRows.BuildSectionHeading( title ) : _sidebar.BuildHoverRow( ScratchMenuId,
+		var archived = scratch.Archived;
+		var chats = scratch.Chats;
+		var isCompact = context.App.IsCompact;
+		rows.Add( new( "scratch-heading", isCompact ? Theme.Current.Spacing * 2 : SidebarRows.RowGap, () => archived.Count == 0 ? (Blob)SidebarRows.BuildSectionHeading( title ) : _sidebar.BuildHoverRow( ScratchMenuId,
 		[
 			SidebarRows.BuildSectionHeading( title ),
 			new Container { FlexGrow = 1 },
@@ -276,38 +258,37 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		if ( _sidebar.IsMenuOpen( ScratchMenuId ) )
 		{
 			var entries = new List<MenuEntry>();
-			AddArchiveEntry( Guid.Empty, archived.Length, entries );
+			AddArchiveEntry( Guid.Empty, archived.Count, entries );
 			rows.Add( new( "scratch-menu", 0, () => _sidebar.BuildMenu( ScratchMenuId, $"{title} options", entries ) ) );
 		}
+		// On a phone the chats outside projects, with their archive and View all, are one inset card under their section header.
+		var start = rows.Count;
 		if ( _openArchive.Value == Guid.Empty )
 			AddArchived( archived, rows, 0 );
 		var isExpanded = _isScratchExpanded.Value;
-		var selected = module.GetSelected( context.App );
-		var host = Host;
-		var hidden = 0;
-		for ( var index = 0; index < ungrouped.Length; index++ )
-		{
-			var conversation = ungrouped[index];
-			// The index stays the chat's place in the whole list, so dragging still orders it among every chat outside projects.
-			var place = index;
-			if ( isExpanded || index < ScratchLimit || conversation.IsPinned || host.Ref( conversation.Id ) == selected )
-				AddConversation( conversation, place, "", 0, rows );
-			else
-				hidden++;
-		}
+		var selected = module.GetSelected( context.App ) is { } chosen && chosen.HostId == Host.Id ? chosen.ConversationId : (Guid?)null;
+		var shown = scratch.ComputeShown( isExpanded, selected );
+		// The index stays the chat's place in the whole list, so dragging still orders it among every chat outside projects.
+		foreach ( var index in shown )
+			AddConversation( chats[index], index, "", 0, rows );
 
 		// Expanded, Show less stays only while folding would hide something.
-		if ( isExpanded ? ungrouped.Length <= ScratchLimit : hidden == 0 )
-			return;
-		rows.Add( new( "scratch-toggle", SidebarRows.RowGap, () =>
+		if ( isExpanded ? chats.Count > ChatListScratch.Limit : shown.Count < chats.Count )
 		{
-			var toggle = _sidebar.BuildAction( isExpanded ? "Show less" : $"View all ({ungrouped.Length})", () => _isScratchExpanded.Value = !isExpanded,
-				isExpanded ? $"Show fewer {title} chats" : $"View all {ungrouped.Length} {title} chats" );
-			toggle.Key = "scratch-toggle";
-			toggle.Color = Theme.Current.Muted;
-			toggle.FontSize = Theme.Current.FontSize - 1;
-			return toggle;
-		} ) );
+			rows.Add( new( "scratch-toggle", SidebarRows.RowGap, () =>
+			{
+				var toggle = _sidebar.BuildAction( isExpanded ? "Show less" : $"View all ({chats.Count})", () => _isScratchExpanded.Value = !isExpanded,
+					isExpanded ? $"Show fewer {title} chats" : $"View all {chats.Count} {title} chats" );
+				toggle.Key = "scratch-toggle";
+				toggle.Color = Theme.Current.Muted;
+				toggle.FontSize = Theme.Current.FontSize - 1;
+				if ( isCompact )
+					ApplyCompactToggle( toggle );
+				return toggle;
+			} ) );
+		}
+		if ( isCompact )
+			SidebarRows.MarkCard( rows, start );
 	}
 
 	/// <summary>Adds a list's archive entry to its menu, Show archived (n) or Hide archived, which shows or hides its archived chats under its heading;
@@ -343,7 +324,8 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 					$"Restore {conversation.Title}" );
 				restore.Key = "archived:" + conversation.Id;
 				restore.Color = Theme.Current.Muted;
-				restore.Margin = new Edges( 0, 0, 0, indent );
+				// On a phone an archived chat's title lines up with the titles past the icon column.
+				restore.Margin = new Edges( 0, 0, 0, context.App.IsCompact ? SidebarRows.CompactIconColumn + Theme.Current.Spacing : indent );
 				return restore;
 			} ) );
 		}
@@ -362,22 +344,22 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 	/// on a pinned task, and the … button instead while the pointer is on the row or its menu is open. Double-click the title, press F2 on it, or
 	/// choose Rename in its menu to rename it in place. Drag it onto another task of its list, pinned or not as it is, to move it there.
 	/// </remarks>
-	/// <param name="conversation">The task.</param>
+	/// <param name="item">The task's row.</param>
 	/// <param name="index">The task's place in the list it shows in, top first.</param>
 	/// <param name="list">The list it shows in among its project's, such as a worktree's; empty for the only one.</param>
 	/// <param name="indent">How far the row is inset, so a project's titles start where its name does.</param>
-	private Blob BuildConversation( ConversationInfo conversation, int index, string list = "", int indent = 0 )
+	private Blob BuildConversation( ChatListRow item, int index, string list = "", int indent = 0 )
 	{
 		var host = Host;
 		var history = host.Store;
-		var chat = host.Ref( conversation.Id );
+		var conversation = item.Conversation;
+		var chat = item.Chat;
 		// Pinned tasks lead, so a task moves only among those pinned as it is, and only within the list it shows in.
 		var order = new RowOrder( $"{conversation.ProjectId}:{list}:{conversation.IsPinned}", index,
 			dragged => history.MoveConversation( dragged, conversation.Id ),
 			// A chat dropped onto this one shows beside it, as Arc's split view does.
 			dragged => module.SplitConversations( context.App, host.Ref( dragged ), chat ) );
-		var isWorking = history.IsWorking( conversation.Id );
-		var isWaiting = !isWorking && _waiting.Contains( chat );
+		var mark = item.Mark;
 		var isMenuOpen = _sidebar.IsMenuOpen( conversation.Id );
 		Blob main;
 		if ( _sidebar.IsRenaming( conversation.Id ) )
@@ -393,8 +375,8 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		{
 			var button = _sidebar.BuildRowButton( conversation.Title, () => module.SelectConversation( context.App, chat ),
 				() => _sidebar.BeginRename( conversation.Id, conversation.Title ),
-				isWorking ? $"{conversation.Title}, working" : isWaiting ? $"{conversation.Title}, waiting for you"
-				: conversation.IsPinned ? $"{conversation.Title}, pinned" : null );
+				mark == ChatMark.Working ? $"{conversation.Title}, working" : mark == ChatMark.Waiting ? $"{conversation.Title}, waiting for you"
+				: mark == ChatMark.Pinned ? $"{conversation.Title}, pinned" : null );
 			// Dragged onto a pane, a chat opens there, beside the chat it lands next to; a task without a chat brings the panel its workspace shows.
 			Action<Guid, PanelPlacement>? openAt = conversation.HasChat ? ( pane, placement ) => module.OpenConversationAt( context.App, chat, pane, placement )
 				: module.CanMoveTaskPanel( context.App, chat ) ? ( pane, placement ) => module.MoveTaskPanel( context.App, chat, pane, placement, isTool: false )
@@ -413,11 +395,10 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		if ( _sidebar.JoinPreview is var (dragged, onto) && onto == conversation.Id )
 			main = BuildJoinPreview( conversation, dragged );
 
-		var mark = isWorking ? BuildWorkingMark() : isWaiting ? BuildWaitingDot() : conversation.IsPinned ? BuildPinMark() : null;
 		var row = _sidebar.BuildHoverRow( conversation.Id,
 		[
 			main,
-			BuildStateColumn( conversation.Id, $"{conversation.Title} options", mark, hasMore: false ),
+			BuildStateColumn( conversation.Id, $"{conversation.Title} options", BuildMark( mark ), hasMore: false ),
 		], order );
 		row.Margin = new Edges( 0, 0, 0, indent );
 		var children = new List<Blob> { row };
@@ -444,14 +425,11 @@ internal sealed partial class HistoryContent( PanelContext context, Conversation
 		};
 	}
 
-	/// <summary>Defines the width of the column a row's emoji sits in, in logical pixels.</summary>
-	private const int EmojiWidth = 18;
-
 	/// <summary>Builds the column before a row's title: the chat's emoji, or, until the model picks one, a muted chat or task glyph.</summary>
 	internal static Container BuildEmoji( ConversationInfo conversation ) => new()
 	{
 		Key = "emoji",
-		Width = EmojiWidth,
+		Width = ViewStyle.IsCompact ? SidebarRows.CompactIconColumn : SidebarRows.IconColumn,
 		FlexShrink = 0,
 		AlignItems = AlignItems.Center,
 		Children =

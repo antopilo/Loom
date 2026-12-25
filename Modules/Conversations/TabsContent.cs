@@ -52,12 +52,17 @@ internal sealed class TabsContent( PanelContext context, ConversationsModule mod
 		{
 			if ( projects.TryGetValue( group.Key, out var project ) )
 			{
+				// The project's label is its coordinator, with its mark, so the coordinator has no tab of its own.
+				var coordinator = host.Store.FindCoordinator( profile, project.Id )?.Id;
 				var icon = module.Projects.BuildProjectIcon( project, host.Id, ProjectIconSize );
-				children.Add( _tabs.BuildGroup( group, ConversationsModule.FormatTitle( project.Name, host ), icon, group.Key == current, selected,
-					() => module.OpenProject( app, host, project ),
+				if ( group.Tabs.FirstOrDefault( tab => tab.Id == coordinator ) is { Marks: { Count: > 0 } marks } )
+					icon = new Row { Key = "icon-marks", AlignItems = AlignItems.Center, Gap = 4, Children = [.. icon is null ? Array.Empty<Blob>() : [icon], .. marks] };
+				children.Add( _tabs.BuildGroup( group with { Tabs = [.. group.Tabs.Where( tab => tab.Id != coordinator )] }, ConversationsModule.FormatTitle( project.Name, host ), icon,
+					group.Key == current, selected,
+					() => module.OpenCoordinator( app, host, project.Id ),
 					conversation => module.SelectConversation( app, host.Ref( conversation ) ),
-					() => module.NewConversation( app, host, project.Id ),
-					$"New chat in {project.Name}" ) );
+					() => module.NewTask( app, host, project.Id ),
+					$"New task in {project.Name}" ) );
 			}
 			else
 			{

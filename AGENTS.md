@@ -124,14 +124,14 @@ their running app, or their users' copies of Loom:
 What a change needs before it is live:
 
 - **Source module:** nothing. Saving its file reloads it.
-- **Built-in module** (`Modules/Omp`, `Git` (with the Git panel and the side view's Changes and History modes), `Projects`, `Conversations` (with `Chat` and Home), `Files`, `Editor`, `Notifications`, `Worktrees`, `Terminal`, `Browser`, `Design` (HTML design studio and `design_*` tools), `Overview` (a project's overview page), `Workspaces`, `Setup` (Get started), `Remote` (daemon gateway, client, Remote access, Window stream), `Account` (GitHub sign-in to Loom's account service, shared links)):
+- **Built-in module** (`Modules/Omp`, `Git` (with the Git panel and the side view's Changes and History modes), `Projects`, `Conversations` (with `Chat` and Home), `Files`, `Editor`, `Notifications`, `Worktrees`, `Terminal`, `Browser`, `Design` (HTML design studio and `design_*` tools), `Workspaces`, `Setup` (Get started), `Remote` (daemon gateway, client, Remote access, Window stream), `Account` (GitHub sign-in to Loom's account service, shared links)):
   `reload-module.ps1 -Name <Module>`. It prints `RELOADED`, `FAILED` or `NO CHANGE`;
   the same lines are kept in `%TEMP%\Lokn\modules.log`. Modules that depend on the
   rebuilt one reload with it. A daemon started from the same build reloads the module
   too and the script prints its outcome from its `host.log` (`%TEMP%\Lokn\host.log`, or
   in its bare folder): `RELOADED`, `FAILED`, or `DEFERRED` while a chat works there, in
   which case the daemon reloads once no chat works and logs the result then.
-- **Core, the shell (with its theme in `Shell/Theming`), `Program.cs`, `Modules/Hotload`:** a restart.
+- **Core (with the theme in `Core/Theming`), the shell, `Program.cs`, `Modules/Hotload`:** a restart.
 
 Reloading Omp, Git, Projects or Conversations (which includes Chat) reopens the chat panels and
 stops their running agent turns; reloading Projects reloads Conversations with it. If you are an

@@ -450,7 +450,7 @@ public sealed class RemoteClient
 		var link = new ClientLink();
 		var closed = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
 		peer.Closed += _ => closed.TrySetResult();
-		foreach ( var type in (string[])["store", "working", "agents"] )
+		foreach ( var type in (string[])["store", "working", "agents", "waiting"] )
 			peer.OnPush( type, frame => _post( () => ApplyListPush( link, frame ) ) );
 		foreach ( var type in (string[])["state", "msg", "msgs", "tool", "evt"] )
 			peer.OnPush( type, frame => _post( () => ApplyChatPush( frame ) ) );
@@ -533,6 +533,7 @@ public sealed class RemoteClient
 			_store.SetWorking( conversation.Id, working.Contains( id ) );
 			_store.SetAgents( conversation.Id, agents.GetValueOrDefault( id ) ?? [] );
 		}
+		_store.SetAsking( ReadChats( Frame.ReadStrings( sync, "waiting" ) ) );
 		link.Revision = Frame.ReadLong( sync, "rev" ) ?? -1;
 		link.IsSynced = true;
 		foreach ( var push in link.Held )
@@ -1094,8 +1095,8 @@ public sealed class RemoteClient
 		}
 	}
 
-	/// <summary>Applies a <c>store</c>, <c>working</c> or <c>agents</c> push of a connection: held until its snapshot is loaded, then applied unless the
-	/// snapshot's revision already covers it.</summary>
+	/// <summary>Applies a <c>store</c>, <c>working</c>, <c>agents</c> or <c>waiting</c> push of a connection: held until its snapshot is loaded, then applied
+	/// unless the snapshot's revision already covers it (<c>waiting</c> has no revision and replaces the whole set).</summary>
 	private void ApplyListPush( ClientLink link, JsonObject frame )
 	{
 		if ( IsStopped )
@@ -1113,6 +1114,8 @@ public sealed class RemoteClient
 			ApplyWorkingPush( frame );
 		else if ( type == "agents" )
 			ApplyAgentsPush( frame );
+		else if ( type == "waiting" )
+			_store.SetAsking( ReadChats( Frame.ReadStrings( frame, "chats" ) ) );
 		else
 			ApplyStorePush( frame );
 	}
@@ -1147,6 +1150,10 @@ public sealed class RemoteClient
 		if ( Frame.ReadChannel( frame ) is { } id )
 			_store.SetAgents( id, WireJson.Read<ChatSubagent[]>( frame, "agents" ) ?? [] );
 	}
+
+	/// <summary>Reads the chats of a <c>waiting</c> set, <c>N</c> format ids, skipping any that is not one.</summary>
+	private static HashSet<Guid> ReadChats( IEnumerable<string>? ids ) =>
+		[.. (ids ?? []).Select( id => Guid.TryParseExact( id, "N", out var chat ) ? chat : Guid.Empty ).Where( chat => chat != Guid.Empty )];
 
 	/// <summary>Applies a chat push to its proxy, or holds it while the chat's attach awaits its answer; a push for a chat no panel shows any more, sent
 	/// before the host took its <c>detach</c>, is dropped, so a closed chat raises nothing here and its next attach asks from the last push applied.</summary>

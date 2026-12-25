@@ -1,4 +1,5 @@
 using Goo;
+using Goo.Gestures;
 using Lokn.Core;
 
 namespace Lokn.Modules.Workspaces;
@@ -21,11 +22,12 @@ public sealed partial class SidebarRows( PanelContext context )
 	/// <summary>Defines a group heading's icon width and height in logical pixels, such as a project's icon.</summary>
 	public const int GroupIconSize = 16;
 
-	/// <summary>Defines the width of a linked heading's chevron button in logical pixels, the first column of the sidebar's grid.</summary>
-	public const int ChevronColumn = 16;
+	/// <summary>Defines the width of the column before a row's title in logical pixels, which holds a chat's emoji, a worktree's branch icon or a linked
+	/// heading's chevron, so what follows it lines up from row to row.</summary>
+	public const int IconColumn = 18;
 
-	/// <summary>Defines how far a group's rows are inset so their titles start where the linked heading's name does: past the chevron and the icon column.</summary>
-	public const int ChildIndent = ChevronColumn + GroupIconSize;
+	/// <summary>Gets how far rows one step under another row are inset, so their icons start where its title does.</summary>
+	public static int ChildIndent => IconColumn + Theme.Current.Spacing;
 
 	/// <summary>Defines the fallback selection movement duration when the shell setting is unavailable, in milliseconds.</summary>
 	private const int DefaultMoveDuration = 140;
@@ -91,6 +93,8 @@ public sealed partial class SidebarRows( PanelContext context )
 		button.JustifyContent = JustifyContent.Center;
 		button.AlignItems = AlignItems.FlexStart;
 		button.AccessibilityName = accessibilityName ?? title;
+		if ( context.App.IsCompact )
+			ApplyTouch( button );
 		return button;
 	}
 
@@ -98,7 +102,7 @@ public sealed partial class SidebarRows( PanelContext context )
 	public Button BuildSearch() => BuildIconAction( "Search", SearchGlyph, context.App.Search.Open );
 
 	/// <summary>Builds a muted section heading over rows outside any group, such as Chats or Tasks.</summary>
-	public static Text BuildSectionHeading( string title ) => new()
+	public static Text BuildSectionHeading( string title ) => ViewStyle.IsCompact ? BuildCompactSectionHeading( title ) : new()
 	{
 		Content = title,
 		Color = Theme.Current.Muted,
@@ -106,7 +110,7 @@ public sealed partial class SidebarRows( PanelContext context )
 	};
 
 	/// <summary>Builds the muted line shown when the sidebar has no rows.</summary>
-	public static Text BuildEmpty( string message ) => new()
+	public static Text BuildEmpty( string message ) => ViewStyle.IsCompact ? BuildCompactEmpty( message ) : new()
 	{
 		Content = message,
 		Color = Theme.Current.Muted,
@@ -122,6 +126,9 @@ public sealed partial class SidebarRows( PanelContext context )
 	/// <param name="trailing">Marks after the chevron, such as an activity dot.</param>
 	public Button BuildGroupHeading( Guid id, string name, Blob? icon, bool isCollapsed, string accessibilityName, IEnumerable<Blob>? trailing = null )
 	{
+		if ( context.App.IsCompact )
+			return BuildCompactGroupHeading( id, name, icon, isCollapsed, accessibilityName, trailing );
+
 		var heading = BuildAction( name, () => ToggleCollapsed( id ), accessibilityName );
 		heading.FlexDirection = FlexDirection.Row;
 		heading.JustifyContent = JustifyContent.FlexStart;
@@ -152,14 +159,14 @@ public sealed partial class SidebarRows( PanelContext context )
 		return heading;
 	}
 
-	/// <summary>Builds a group's heading whose name opens the group, such as a project's overview: the name in the heading face, then the icon, with an
-	/// optional muted count, which opens it. The chevron that folds or unfolds the group hangs in the sidebar's left margin, outside the row, so the name
-	/// starts at the row's edge; it shows while the row is hovered or focused, and always while the group is folded.</summary>
+	/// <summary>Builds a group's heading whose name opens the group, such as a project's coordinator: the name in the heading face, then the icon, with an
+	/// optional muted count, which opens it. At rest the name starts where the rows' icons do; while the row is hovered or its menu is open, and always while
+	/// the group is folded, the chevron that folds or unfolds the group takes the icon column and the name slides to where the rows' titles start.</summary>
 	/// <param name="id">The group, whose folding <see cref="IsCollapsed"/> reports.</param>
 	/// <param name="name">The group's name.</param>
 	/// <param name="icon">The icon after the name, or null for none, which leaves no empty column.</param>
 	/// <param name="isCollapsed">Whether the chevron shows the group folded.</param>
-	/// <param name="accessibilityName">The name's accessible name, such as "Lokn, open overview".</param>
+	/// <param name="accessibilityName">The name's accessible name, such as "Lokn, open coordinator".</param>
 	/// <param name="open">Runs when the name is clicked.</param>
 	/// <param name="badge">A muted count after the name, or null for none.</param>
 	/// <param name="trailing">Marks after the name, such as an activity dot.</param>
@@ -167,35 +174,37 @@ public sealed partial class SidebarRows( PanelContext context )
 	public (Row Heading, Button Name) BuildLinkedGroupHeading( Guid id, string name, Blob? icon, bool isCollapsed, string accessibilityName, Action open, string? badge = null,
 		IEnumerable<Blob>? trailing = null )
 	{
+		if ( context.App.IsCompact )
+			return BuildCompactLinkedGroupHeading( id, name, icon, isCollapsed, accessibilityName, open, badge, trailing );
+
 		var theme = Theme.Current;
 		var isShown = isCollapsed || IsRevealed( id );
+		var slide = new LayoutTransition( RevealMs, Easing.EaseOut );
+		var chevronWidth = theme.Spacing + IconColumn;
 		var chevron = new Button
 		{
 			Key = "chevron",
-			Position = PositionType.Absolute,
-			Left = -ContentPadding,
-			Top = 0,
-			Width = ContentPadding,
+			Width = isShown ? chevronWidth : 0,
 			Height = theme.ControlHeight,
+			FlexShrink = 0,
+			Padding = new Edges( 0, 0, 0, isShown ? theme.Spacing : 0 ),
+			OverflowX = Overflow.Hidden,
 			AlignItems = AlignItems.Center,
 			JustifyContent = JustifyContent.Center,
-			BorderRadius = theme.Radius,
 			Cursor = Cursor.Pointer,
 			Focusable = true,
 			AccessibilityName = isCollapsed ? $"Expand {name}" : $"Collapse {name}",
-			// See-through rather than removed while hidden, so it keeps its place and the keyboard still reaches it.
+			// Narrowed to nothing rather than removed while hidden, so the keyboard still reaches it, which shows it.
 			Opacity = isShown ? 1 : 0,
-			TransitionMs = VisualEffects.IsNative ? 0 : RevealMs,
-			TransitionProperties = [TransitionProperty.Opacity],
-			HoverStyle = new Style { Opacity = 1 },
-			FocusStyle = new Style { Opacity = 1 },
+			LayoutTransition = slide,
+			FocusStyle = new Style { Opacity = 1, Width = chevronWidth },
 			OnClick = () => context.Run( () => ToggleCollapsed( id ) ),
 			KeyBindings =
 			[
 				new( Key.Enter, KeyModifiers.None, () => context.Run( () => ToggleCollapsed( id ) ) ),
 				new( Key.Space, KeyModifiers.None, () => context.Run( () => ToggleCollapsed( id ) ) ),
 			],
-			Children = [theme.BuildChevron( !isCollapsed )],
+			Children = [theme.BuildChevron( !isCollapsed, theme.Text )],
 		};
 		var label = BuildAction( name, open, accessibilityName );
 		label.FlexDirection = FlexDirection.Row;
@@ -204,7 +213,9 @@ public sealed partial class SidebarRows( PanelContext context )
 		label.Gap = theme.Spacing / 2;
 		label.FlexGrow = 1;
 		label.MinWidth = 0;
-		label.Padding = new Edges( 0, theme.Spacing / 2 );
+		// The whole row lights up under the pointer, chevron included, so the name adds no highlight of its own.
+		label.HoverStyle = null;
+		label.LayoutTransition = slide;
 		label.Children =
 		[
 			new Text
@@ -258,6 +269,9 @@ public sealed partial class SidebarRows( PanelContext context )
 	/// so the card has no holes. One delegate for every build.</summary>
 	private static readonly Func<SidebarRow, Blob> BuildListRow = row =>
 	{
+		if ( ViewStyle.IsCompact )
+			return BuildCompactListRow( row );
+
 		if ( row.Card == SidebarCard.None )
 			return new Container { Padding = new Edges( row.Gap, 0, 0, 0 ), Children = [row.Build()] };
 
@@ -324,18 +338,36 @@ public sealed partial class SidebarRows( PanelContext context )
 	};
 
 	/// <summary>Builds a sidebar's actions, which stay in place above its rows.</summary>
-	public static Container BuildActions( List<Blob> actions ) =>
-		new() { Key = "sidebar-actions", Padding = new Edges( ContentPadding, ContentPadding, 0, ContentPadding ), Gap = RowGap, Children = actions };
+	public static Container BuildActions( List<Blob> actions ) => new()
+	{
+		Key = "sidebar-actions",
+		Padding = ViewStyle.IsCompact ? new Edges( 0, CompactMetrics.Margin, Theme.Current.Spacing, CompactMetrics.Margin ) : new Edges( ContentPadding, ContentPadding, 0, ContentPadding ),
+		Gap = RowGap,
+		Children = actions,
+	};
 
-	/// <summary>Builds a sidebar's rows, which scroll and build only while in view, over the selection rectangle that moves to the active row.</summary>
+	/// <summary>Builds a sidebar's rows, which scroll and build only while in view, over the selection rectangle that moves to the active row; on a phone, where
+	/// lists light only the pressed row, there is no selection rectangle.</summary>
 	/// <remarks>The rows and the rectangle share one clipped layer, so an outer profile animation moves them together.</remarks>
 	/// <param name="rows">The rows, top first.</param>
 	/// <param name="selectedId">The active row, or null when no visible row is active.</param>
 	public Container BuildRows( List<SidebarRow> rows, Guid? selectedId )
 	{
-		var target = selectedId is { } id && _rows.TryGetValue( id, out var row ) ? row : null;
+		var isCompact = context.App.IsCompact;
+		var target = !isCompact && selectedId is { } id && _rows.TryGetValue( id, out var row ) ? row : null;
 		var duration = context.App.Settings.Definitions.FirstOrDefault( definition => definition.Id == "shell.move-duration" ) is { } motion
 			&& context.App.Settings.GetValue( motion ) is int configured ? configured : DefaultMoveDuration;
+		var list = new Virtual
+		{
+			Key = "list",
+			Handle = _surface,
+			Source = new MeasuredRowsSource<SidebarRow>( rows, BuildListRow, static _ => EstimatedRowHeight, FollowEnd: false ),
+			FlexGrow = 1,
+			MinHeight = 0,
+			Padding = isCompact ? new Edges( 0, CompactMetrics.Margin, Theme.Current.Spacing * 3, CompactMetrics.Margin ) : new Edges( 0, ContentPadding, ContentPadding, ContentPadding ),
+			OverflowX = Overflow.Hidden,
+			ScrollbarY = ViewStyle.GetScrollbar(),
+		};
 		return new Container
 		{
 			Key = "sidebar-rows",
@@ -345,39 +377,27 @@ public sealed partial class SidebarRows( PanelContext context )
 			OverflowY = Overflow.Hidden,
 			// A dragged row keeps following the pointer between the rows of its group, such as over a project's chats while its heading moves.
 			DropTarget = BuildListDrop(),
-			Children =
-			[
-				Cell.Mount<SidebarSelectionInput, SidebarSelection>( "selection", new( _surface, target, duration ) ),
-				new Virtual
-				{
-					Key = "list",
-					Handle = _surface,
-					Source = new MeasuredRowsSource<SidebarRow>( rows, BuildListRow, static _ => EstimatedRowHeight, FollowEnd: false ),
-					FlexGrow = 1,
-					MinHeight = 0,
-					Padding = new Edges( 0, ContentPadding, ContentPadding, ContentPadding ),
-					OverflowX = Overflow.Hidden,
-					ScrollbarY = ViewStyle.GetScrollbar(),
-				},
-			],
+			Children = isCompact ? [list] : [Cell.Mount<SidebarSelectionInput, SidebarSelection>( "selection", new( _surface, target, duration ) ), list],
 		};
 	}
 
-	/// <summary>Builds a row highlighted edge to edge under the pointer or while showing its menu or + grid, with its actions inside the highlight; right-clicking it opens its menu at the pointer.</summary>
+	/// <summary>Builds a row highlighted edge to edge under the pointer or while showing its menu or + grid, with its actions inside the highlight; right-clicking it opens its menu at the pointer,
+	/// and so does a long press on a compact touch screen, where nothing hovers and only the row whose menu is open is lit.</summary>
 	/// <param name="id">The row.</param>
 	/// <param name="children">The row's content and actions.</param>
 	/// <param name="order">The row's place among rows the user reorders by dragging, which then drop on it; null for a row that stays put.</param>
 	public Row BuildHoverRow( Guid id, List<Blob> children, RowOrder? order = null )
 	{
+		var isCompact = context.App.IsCompact;
 		var row = new Row
 		{
 			Handle = _rows.TryGetValue( id, out var known ) ? known : _rows[id] = new ElementHandle(),
 			AlignItems = AlignItems.Center,
-			BorderRadius = Theme.Current.Radius,
-			BackgroundColor = _hovered.Value == id || _menu.Value == id || _starters.Value == id ? Theme.Current.Hover : Color.Transparent,
+			BorderRadius = isCompact ? 0 : Theme.Current.Radius,
+			BackgroundColor = (!isCompact && _hovered.Value == id) || _menu.Value == id || _starters.Value == id ? Theme.Current.Hover : Color.Transparent,
 			DropTarget = order is null ? null : BuildRowDrop( order ),
-			OnPointerEnter = _ => UpdateHovered( id ),
-			OnPointerLeave = _ =>
+			OnPointerEnter = isCompact ? null : _ => UpdateHovered( id ),
+			OnPointerLeave = isCompact ? null : _ =>
 			{
 				if ( _hovered.Value == id )
 					UpdateHovered( Guid.Empty );
@@ -394,9 +414,29 @@ public sealed partial class SidebarRows( PanelContext context )
 			} ),
 			Children = children,
 		};
+		if ( isCompact )
+		{
+			// The same recognizer every build: a press rebuilds the row, and a new recognizer would drop the press it was timing.
+			if ( !_rowGestures.TryGetValue( id, out var gestures ) )
+				_rowGestures[id] = gestures = [new LongPressGesture( press => context.Run( () => OpenMenuAt( id, press ) ) )];
+			row.Gestures = gestures;
+		}
 		if ( order is not null )
 			ApplyDrag( row, id, order );
 		return row;
+	}
+
+	/// <summary>Holds each row's long-press recognizer on a compact screen, kept across builds.</summary>
+	private readonly Dictionary<Guid, GestureRecognizer[]> _rowGestures = [];
+
+	/// <summary>Opens a row's menu where a long press on it started, once the press is recognized.</summary>
+	private void OpenMenuAt( Guid id, PressGestureEvent press )
+	{
+		if ( press.Phase != GesturePhase.Started )
+			return;
+
+		_menuAt = new ElementRect { X = press.Position.X, Y = press.Position.Y };
+		_menu.Value = id;
 	}
 
 	/// <summary>Builds a row's … button, which opens the row's menu below it.</summary>
@@ -474,7 +514,7 @@ public sealed partial class SidebarRows( PanelContext context )
 		FlexGrow = 1,
 		MinWidth = 0,
 		Height = Theme.Current.ControlHeight,
-		Padding = new Edges( 0, Theme.Current.Spacing - Theme.Current.BorderWidth ),
+		Padding = new Edges( 0, (context.App.IsCompact ? CompactMetrics.Margin : Theme.Current.Spacing) - Theme.Current.BorderWidth ),
 		FontSize = Theme.Current.FontSize,
 		FontFamily = ViewStyle.FontFamily,
 		Color = Theme.Current.Text,
